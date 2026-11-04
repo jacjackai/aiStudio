@@ -122,6 +122,7 @@ GitHub 是两席唯一的共享真源。**未同步的版本不存在**——对
 - 发送后读回用 `document.body.innerText.lastIndexOf(消息开头)`；`[data-message-author-role]` 选择器在 gen-3 不可用。
 - 敲门消息文本避免包含「GitHub」字样，防 chip 校验假阳性（已改用 DOM 叶子校验后无碍，仍建议保持）。
 - 回读必须分席：两席共用一个 GitHub 账号，只能靠正文首标记判归属（自席 `[qoder]`）。判新旧一律用 `createdAt`（ISO8601 可直接字符串比较）：`gh --json comments` 的 `.id` 是 GraphQL 节点串，和 `gh issue comment` 打印的 REST 数字 id 不是一回事，混比会静默失败。
+- **对席可能「编辑自己已贴过的那条」而不新发一条**（实测发生：它声称「已补修并回写」，issue 却零新增评论，实为 03:04 更新了原两条 QODER_PLAN）。回读脚本必须把 `updated_at` 变化也算回帖；`gh issue view --json comments`（GraphQL）根本没有 `updatedAt`，判编辑只能走 REST `gh api repos/<repo>/issues/<n>/comments`。回读超时先查「是否被编辑型回帖」再判定通道故障。
 - `gh -q/--jq` 不认 `--arg`，带变量的 jq 表达式要走管道交给 `jq` 本体；比较条件写错时别再 `2>/dev/null`，否则“没回复”和“查询坏了”看不出区别。
 - 回读超时（默认 900s）不等于对方拒绝：先查页面是否仍显示「正在思考」——生成在服务端继续，bsk 会话空闲死亡不影响它出稿；仍在生成就不重发，只等 issue 评论。连续两次超时且页面已停，按通道故障处理并在回报里写明。
 - 字数计数别把对照表/自检段落混进正文；提取范围 = 章标题行到下一节标题前。
@@ -141,4 +142,4 @@ GitHub 是两席唯一的共享真源。**未同步的版本不存在**——对
 - `scripts/verify_chapter.py`：验收机检（去空白字数/汉字数/硬边界词/300字钩子），rc 0/1/2/3。
 - `scripts/check_shared_source.sh`：§3.5 共享真源闸机检——比对本地文件与远端 ref 的 blob SHA，rc 0=可投递，1=本地未推送，2=远端无此路径。要求对席读文件判定之前必跑。用法：`check_shared_source.sh <仓库内路径> [ref=main] [owner/repo]`。
 - `scripts/nudge.sh`：bsk 敲门投递（注入→挂 chip→重开思考→硬校验→发送）。用法：`nudge.sh <消息文件> <bsk短码>`。
-- `scripts/wait_reply.sh`：敲门后的后台回读，等对席新评论即退出并打印正文。用法（`run_in_background` 起）：`wait_reply.sh <issue号> [超时秒=900] [起始时间戳 ISO8601]`；rc 0=有回复，rc 2=超时。改完脚本先用已知时间戳跑 3 秒自测，确认能立刻命中历史回帖再挂后台。默认 `GH_REPO=jacjackai/gpt-novel`、自席标记 `[qoder]`，可用环境变量覆盖。
+- `scripts/wait_reply.sh`：敲门后的后台回读，对席**新评论或编辑既有评论**都算回帖，命中即退出并打印正文与 `kind=NEW|EDIT`。用法（`run_in_background` 起）：`wait_reply.sh <issue号> [超时秒=900] [起始时间戳 ISO8601]`；rc 0=有回复，rc 2=超时。改完脚本先用已知时间戳跑 3 秒自测（NEW、EDIT、默认三种起点各一次，确认能立刻命中历史回帖），再挂后台。默认 `GH_REPO=jacjackai/gpt-novel`、自席标记 `[qoder]`，可用环境变量覆盖。
