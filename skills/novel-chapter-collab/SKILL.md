@@ -102,10 +102,10 @@ description: 小说章节双席协作生产闭环——规划席（ChatGPT 网�
 
 GitHub 是两席唯一的共享真源。**未同步的版本不存在**——对席读不到工作区，只会读它自己连接器里的远端分支。
 
-- **投递前 SHA 核验（必做）**：任何要求对席「读某文件判定」的投递，先发这两条比对，一致才投递：
-  - 远端：`gh api repos/<owner>/<repo>/contents/<路径> --jq .sha`
-  - 本地：`git hash-object <路径>`
-  - 不一致 → 先提交并推送，再在 issue 里写明 `文件路径 @ commit <hash>`；**禁止**要求对席凭记忆或凭摘要判定，禁止把自己读到的原文转述当成对席的取材源。
+- **投递前 SHA 核验（必做，用机检脚本）**：任何要求对席「读某文件判定」的投递，先跑
+  - `scripts/check_shared_source.sh <仓库内路径> [ref=main]` → rc 0 才允许投递；rc 1 = 本地比远端新（先提交推送），rc 2 = 远端根本没有这个路径／ref。
+  - 脚本做的是 `git hash-object` 与 `gh api repos/<repo>/contents/<路径> --jq .sha` 的逐字节比对（GitHub Contents API 的 `.sha` 就是 blob SHA，两者可直接相等比较）。
+  - 不一致 → 先提交并推送，再在 issue 里写明 `文件路径 @ commit <hash>`＋blob SHA；**禁止**要求对席凭记忆或凭摘要判定，禁止把自己读到的原文转述当成对席的取材源。
 - **同步时效**：重要决定（章数/体量口径/事件时序/禁区）在**同一轮**内回写远端，不攒批。描述性讨论内容走 issue 评论；结构化真源走文件提交。
 - **未批准版本落协作分支**：作者拍板前的结构性改版（如 v9 提案）提交到协作分支（例 `outline/v9-review`），issue 里引用该分支与 SHA；拍板后才合入 main。**不要**为了「让对席看到」而直推 main。
 - **裁决归属字段（防误记）**：任何写入大纲/记忆/issue 的「决定」必须标注来源，三选一：
@@ -139,5 +139,6 @@ GitHub 是两席唯一的共享真源。**未同步的版本不存在**——对
 ## Resources
 
 - `scripts/verify_chapter.py`：验收机检（去空白字数/汉字数/硬边界词/300字钩子），rc 0/1/2/3。
+- `scripts/check_shared_source.sh`：§3.5 共享真源闸机检——比对本地文件与远端 ref 的 blob SHA，rc 0=可投递，1=本地未推送，2=远端无此路径。要求对席读文件判定之前必跑。用法：`check_shared_source.sh <仓库内路径> [ref=main] [owner/repo]`。
 - `scripts/nudge.sh`：bsk 敲门投递（注入→挂 chip→重开思考→硬校验→发送）。用法：`nudge.sh <消息文件> <bsk短码>`。
 - `scripts/wait_reply.sh`：敲门后的后台回读，等对席新评论即退出并打印正文。用法（`run_in_background` 起）：`wait_reply.sh <issue号> [超时秒=900] [起始时间戳 ISO8601]`；rc 0=有回复，rc 2=超时。改完脚本先用已知时间戳跑 3 秒自测，确认能立刻命中历史回帖再挂后台。默认 `GH_REPO=jacjackai/gpt-novel`、自席标记 `[qoder]`，可用环境变量覆盖。
