@@ -19,13 +19,17 @@ import re
 import sys
 
 W = {'NI': .25, 'CE': .50, 'GP': .25}
-# 冻结口径：类型取「下一章第一个行动」的最早行动动词；优先序只在同一短语并列时作 tie-break
+# 冻结口径（issue #19 六条规则，2026-11-05 修码）：钩子型取「首个含可识别行动动词的独立行动子句」内
+# 最早的行动动词，不是回扫整格取最早命中词；类别优先序只在同一短语并列时作 tie-break；
+# 动词前出现「其后／随后／之后／然后」的，属原文自标的后续事项，不得抢作首行动。
 LEX = [('威胁', ['突袭', '拒交', '反击', '摧毁', '夺回', '封路', '停摆', '开枪', '压制', '压向', '逼']),
        ('代价', ['接诊', '送', '安排', '分配', '处理', '结账', '承担', '撤离', '保护', '接管',
-             '转找', '取', '回应', '救治']),
+             '转找', '取', '回应', '救治', '组织']),
        ('线索', ['核对', '追查', '查记录', '质问', '对质', '拆开', '复述', '审定']),
-       ('关系', ['去留', '立场', '承认', '授权', '谈定'])]
+       ('关系', ['去留', '立场', '承认', '授权', '谈定', '带回', '索要'])]
 FRAMING = ['突袭第一波', '突袭第二波']
+CLAUSE_SEP = '，。；：、！？／/'
+SEQ_MARKS = ('其后', '随后', '之后', '然后')
 
 
 def die(msg):
@@ -70,20 +74,36 @@ def seam_table(md):
     return rows
 
 
+def clauses(txt):
+    """按分隔符切独立行动子句，返回 (起, 止) 且下标对齐 txt，便于报出整格内定位。"""
+    spans, start = [], 0
+    for i, ch in enumerate(txt):
+        if ch in CLAUSE_SEP:
+            spans.append((start, i))
+            start = i + 1
+    spans.append((start, len(txt)))
+    return spans
+
+
 def type_from_action(first):
     txt = first
     for f in FRAMING:
         txt = txt.replace(f, '')
-    hits = []
-    for name, kws in LEX:
-        for k in kws:
-            i = txt.find(k)
-            if i >= 0:
-                hits.append((i, [n for n, _ in LEX].index(name), name, k))
-    if not hits:
-        return None, '未命中'
-    i, _, name, k = sorted(hits)[0]
-    return name, f'第{i+1}字「{k}」'
+    for a, b in clauses(txt):
+        clause = txt[a:b]
+        if not clause.strip():
+            continue
+        hits = []
+        for ci, (name, kws) in enumerate(LEX):
+            for k in kws:
+                i = clause.find(k)
+                if i < 0 or any(m in clause[:i] for m in SEQ_MARKS):
+                    continue
+                hits.append((a + i, ci, name, k))
+        if hits:
+            i, _, name, k = sorted(hits)[0]
+            return name, f'第{i + 1}字「{k}」'
+    return None, '未命中'
 
 
 def runs_flag(seq, pred, minlen):
