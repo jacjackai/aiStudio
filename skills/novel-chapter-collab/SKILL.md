@@ -60,7 +60,7 @@ description: 小说章节生产闭环——唯一作者是 ChatGPT（网页版 +
 0'' 章末状态闸：每章章末至少一项「实际发生、可验证、有后续影响」的有效状态变化，登记进大纲章末状态栏（chapter_end_state），供下一章接缝引用；零有效变化不得落盘（§2.10）。卷级 pacing 闸已于 2026-11-06 退役，仅作历史复现
 0''' 镜头单元预检（v9-04 起，写前）：只问本章大纲段有没有可演的动作／阻力／选择／状态变化，缺的补足；要动结构的先报作者（§2.8）
 1 ChatGPT 读大纲并写：完整正文（章标题起）+ 六列对照表 + 对话任务单（`novel-dialogue`）+ `## 交稿自查`（C1—C5，指到句），回 issue；缺任一项＝未交付，Qoder 不得开工。对话任务单放在六列表之后，提取器在正文后第一个二级标题处截断
-2 Qoder 本机验收：姓名预检 → 来源哈希 → 字数/硬边界 → 交稿自查复核（C1／C2 机检只定位，命中回原文判语义）→ general-acceptance-ten-questions 十问（含 `novel-dialogue` 对话验收记录）→ 章末状态（chapter_end_state 字段完整、可回查正文行号、无隔离证据并证）→ 接缝/伏笔
+2 Qoder 本机验收：姓名预检 → POV 首现（`check_pov_order.py`）→ 来源哈希 → 字数/硬边界 → 交稿自查复核（C1／C2 机检只定位，命中回原文判语义）→ general-acceptance-ten-questions 十问（含 `novel-dialogue` 对话验收记录）→ 章末状态（chapter_end_state 字段完整、可回查正文行号、无隔离证据并证）→ 接缝/伏笔
 3 问题回 ChatGPT 改：Qoder 只给判词、证据和待改问题，不代写、不补句、不落地任何改动
 4 Qoder 复验：改稿必须是完整章节重贴；重新提取、重新哈希、重新机检；同一问题两轮无改善即退回重设
 5 落盘入库：只有复验 PASS 的 ChatGPT 正文才能留在 manuscript；sidecar 标 verified 后才可提交
@@ -221,7 +221,8 @@ GitHub 是双方唯一的共享真源。**未同步的版本不存在**——Cha
 - `scripts/check_names.py`：姓名预检。正文命中旧名/全名/同音错字即拦（默认含伊莲、阿棠、梁秋禾、早川秋穗、亚纶），rc 0/2/3。用法：`check_names.py <manuscript 目录或文件...>`。
 - `scripts/check_structure_names.py`：§3.5 改名同步闸（结构层）。扫大纲／验收变量／登记表／台账，报出「旧名被使用但所在段落未注记」的命中；历史段落靠注记豁免，不靠回改。rc 0=通过，1=有未注记命中。用法：`check_structure_names.py <文件...> --retired 退役名,逗号分隔`（清单取自《验收变量》§5）。
 - `scripts/verify_chapter.py`：验收机检（去空白字数/汉字数/硬边界词/结尾 300 字预览——预览只供人工看句，不是判据），rc 0/1/2/3。上限默认带 2 倍容差（`--over-tolerance`，见 §3 字数条），超目标上限但在容差内 rc 仍 0。
-- `scripts/check_selfcheck.py`：**交稿自查机检（复核席内部，不投递写手）**——扫 C1 段末复盘／C2 元免责句的词汇指示，输出行号＋命中词＋上下文，仅作定位；段末结构面仍须人工逐场判。用法：`check_selfcheck.py <章节.md...> [--strict] [--json]`；默认 rc 0（只报告），`--strict` 有强指示命中 rc 2。已用 v9-01—03 的 15 处取证标定，召回 15/15。
+- `scripts/check_selfcheck.py`：**交稿自查机检（复核席内部，不投递写手）**——扫 C1 段末复盘／C2 元免责句的词汇指示，输出行号＋命中词＋上下文，仅作定位；段末结构面仍须人工逐场判。用法：`check_selfcheck.py <章节.md...> [--strict] [--json]`；默认 rc 0（只报告），`--strict` 有强指示命中 rc 2。已用 v9-01—03 的 15 处取证标定，召回 15/15；2026-11-06 补「否定动作句＋抽象声明」弱指示（只定位，不进 strict）。
+- `scripts/check_pov_order.py`：**POV 命名时序定位**——名字首次出现在叙述、本行无介绍线索、后文存在自报／被介绍时报告；首次在对话或全篇无介绍不报。用法：`check_pov_order.py <章节.md...> --names 名单 [--pov 主角或前章已介绍] [--strict] [--json]`；默认 rc 0，`--strict` 有命中 rc 2。2026-11-06 归档三章标定 0 误报。
 - `scripts/check_terms.py`：术语漂移检查——把本章的「场所／器物／单据」类名词与既有章节正文比对，列出首现词与近似词（如「补给棚」≈「配给棚」）。判据压得很窄：同后缀、等长、只差首字、且既有词全书出现 ≥2 次，避免把「跳出仓库／找出仓库」这类短语当漂移。用法：`check_terms.py <章节.md> [--refs-dir 目录] [--refs 额外文件...] [--allow 已知新词,逗号分隔] [--list-new] [--strict]`；默认 rc 0（仅报告），`--strict` 下发现疑似漂移 rc 2。新词属章节大纲明写的新物件时用 `--allow` 放行。
 - `scripts/check_shared_source.sh`：§3.5 共享真源闸机检——比对本地文件与远端 ref 的 blob SHA，rc 0=可投递，1=本地未推送，2=远端无此路径。要求 ChatGPT 读文件判定之前必跑。用法：`check_shared_source.sh <仓库内路径> [ref=main] [owner/repo]`。
 - `scripts/check_pacing.py`：**已退役（2026-11-06），仅作历史复现**。原为 §2.7 卷级节奏前置闸机检（停滞区/平段/不换气/钩子三连/无翻转五闸＋双方读数收敛度），代码与历史 JSON 一律不动，**不得再作定稿前置**。用法（历史）：`check_pacing.py 评分A.json --scores2 评分B.json --outline 大纲.md [--hook-override N=型] [--exception 20-26] [--neutral 18,19]`；rc 0=可送作者，2=有硬伤，3=输入错。
