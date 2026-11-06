@@ -69,7 +69,15 @@ description: 小说章节生产闭环——唯一作者是 ChatGPT（网页版 +
 
 **硬闸（2026-11-05 作者纠正后写死）：** Qoder 对 `manuscript/**` 的唯一写权限是 `check_chapter_source.py --extract` 的逐字转载。任何「本地先写一版」「补一句过渡」「按判词直接改正文」都属越位；发现即停，草稿移出 manuscript，不得作为验收源。ChatGPT 的拍点、方案、逐条回应都不是正文，不能当草稿用。
 
-**传输层：** bsk 敲门（单句「请读 issue #N 的章节任务并回应」+ 链接，不附 Qoder 的定位/写作要求）与 `wait_reply.sh` 后台回读只负责送达和收件，不改变作者归属；敲完立刻挂后台，等 ChatGPT 新评论或编辑落地。
+**传输层：** 投递、探活、听回帖是**三件事**，不要合成一个长等待——三件混在一起，超时后分不清是「没送进去」「通道死了」还是「他还在写」。
+
+- **投递确认**（`nudge.sh` 收尾，一次性事实核对）：回读「这条进了 thread、composer 已清空」，确认即止，不参与等待。
+- **通道健康探针**（`probe_seat.sh`，2—3 分钟可跑一次）：只读页面状态——耗尽横幅／思考按钮 disabled／是否正在生成；回答「通道还活着吗、对方是否在处理」，**不回答「交没交」**。
+- **回帖监听**（`wait_reply.sh`，最小单位**一格 15 分钟**）：只认 GitHub 新评论或编辑；到期打印 `SLOT_TIMEOUT` 检查点再进下一格。**窗宽按工作量给格子数，不给一个长到看不见死线的大超时**（2026-11-06 实测：1 小时单窗，bsk 会话第 5 分钟已空闲自停，等到期也不知道）。
+
+三件都只负责送达与收件，不改变作者归属。注意探针报 `unreachable` 只代表**浏览器通道没挂**（bsk 会话空闲 5 分钟自停是常态），不代表对席死了——回帖仍以 GitHub 为准。敲门句仍是单句「请读 issue #N 的章节任务并回应」+ 链接，不附 Qoder 的定位／写作要求。
+
+**分席契约（对席必须遵守）**：两席共用一个 GitHub 账号，监听只能按正文首个标记分席，默认把 `[qoder]` 开头的评论当自席跳过。对席回帖必须带自己的标记（本仓为 `[gpt]`）；不带会被当自席忽略，表现为「对方明明回了却一直等到超时」。
 
 ## 2.5 通用验收十问（跨作品）
 
@@ -226,5 +234,6 @@ GitHub 是双方唯一的共享真源。**未同步的版本不存在**——Cha
 - `scripts/check_terms.py`：术语漂移检查——把本章的「场所／器物／单据」类名词与既有章节正文比对，列出首现词与近似词（如「补给棚」≈「配给棚」）。判据压得很窄：同后缀、等长、只差首字、且既有词全书出现 ≥2 次，避免把「跳出仓库／找出仓库」这类短语当漂移。用法：`check_terms.py <章节.md> [--refs-dir 目录] [--refs 额外文件...] [--allow 已知新词,逗号分隔] [--list-new] [--strict]`；默认 rc 0（仅报告），`--strict` 下发现疑似漂移 rc 2。新词属章节大纲明写的新物件时用 `--allow` 放行。
 - `scripts/check_shared_source.sh`：§3.5 共享真源闸机检——比对本地文件与远端 ref 的 blob SHA，rc 0=可投递，1=本地未推送，2=远端无此路径。要求 ChatGPT 读文件判定之前必跑。用法：`check_shared_source.sh <仓库内路径> [ref=main] [owner/repo]`。
 - `scripts/check_pacing.py`：**已退役（2026-11-06），仅作历史复现**。原为 §2.7 卷级节奏前置闸机检（停滞区/平段/不换气/钩子三连/无翻转五闸＋双方读数收敛度），代码与历史 JSON 一律不动，**不得再作定稿前置**。用法（历史）：`check_pacing.py 评分A.json --scores2 评分B.json --outline 大纲.md [--hook-override N=型] [--exception 20-26] [--neutral 18,19]`；rc 0=可送作者，2=有硬伤，3=输入错。
-- `scripts/nudge.sh`：bsk 敲门投递（**原生 fill**→挂 chip→重开思考→硬校验→发送→回读）。用法：`nudge.sh <消息文件> <bsk短码> [--dry-run] [--force]`。0.4.2 下打字只能走 `bsk fill --no-clear`，见 §4「禁在 evaluate 里打字」。
-- `scripts/wait_reply.sh`：敲门后的后台回读，ChatGPT **新评论或编辑既有评论**都算回帖，命中即退出并打印正文与 `kind=NEW|EDIT`。用法（`run_in_background` 起）：`wait_reply.sh <issue号> [超时秒=900] [起始时间戳 ISO8601]`；rc 0=有回复，rc 2=超时。改完脚本先用已知时间戳跑 3 秒自测（NEW、EDIT、默认三种起点各一次，确认能立刻命中历史回帖），再挂后台。默认 `GH_REPO=jacjackai/gpt-novel`、本机标记 `[qoder]`，可用环境变量覆盖。
+- `scripts/nudge.sh`：bsk 敲门投递（**原生 fill**→挂 chip→重开思考→硬校验→发送→**投递确认**）。用法：`nudge.sh <消息文件> <bsk短码> [--dry-run] [--force]`。成功末行打 `DELIVERY CONFIRMED`；thread 未命中或 composer 未清空时 rc 5 并提示「先查页面，不要重发」。0.4.2 下打字只能走 `bsk fill --no-clear`，见 §4「禁在 evaluate 里打字」。
+- `scripts/probe_seat.sh`：**通道健康探针**（只读，不产生人类活动记录）。读耗尽横幅／思考按钮 disabled／停止生成按钮／composer 长度。用法：`probe_seat.sh <bsk短码> [--json]`；rc 0=通道可用（空闲或正在生成）、2=通道已死（横幅或思考禁用）、3=拿不到页面（会话已停／未开）。**只作提示，不作闸**：`unreachable` 常因 bsk 会话空闲自停，不代表对席死了。
+- `scripts/wait_reply.sh`：**回帖监听**，ChatGPT **新评论或编辑既有评论**都算回帖，命中即退出并打印正文与 `kind=NEW|EDIT`。用法（`run_in_background` 起）：`wait_reply.sh <issue号> [--slot 秒=900] [--slots 次=1] [--since ISO8601] [--session bsk短码]`；总预算＝slot×slots，**最小单位 15 分钟一格**，每格到期打 `SLOT_TIMEOUT i/n` 检查点（带 `--session` 时附 `PROBE` 行）。rc 0=有回复，2=全部格子到期仍未回帖，4=参数错。旧写法 `<issue> <秒>` 仍可用，按该秒数作总预算、窗口仍切 15 分钟。改完脚本先用已知时间戳跑 3 秒自测（NEW、EDIT、默认三种起点各一次，确认能立刻命中历史回帖），再挂后台。默认 `GH_REPO=jacjackai/gpt-novel`、本机标记 `[qoder]`，可用环境变量覆盖。**已知边界**：只取 `per_page=100` 第一页，评论超 100 条会漏；真到那步改成分页或按 `since` 逐页翻，别让它默默漏。

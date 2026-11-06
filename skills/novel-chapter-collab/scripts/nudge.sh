@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# dev-collab 网页规划席投递：原生填充 → GitHub chip → 思考 → 发送 → 回读校验
+# dev-collab 网页规划席投递：原生填充 → GitHub chip → 思考 → 发送 → 投递确认
+# 投递确认只核「这条进了 thread、composer 已清空」；等回帖是 wait_reply.sh 的事，通道死活是 probe_seat.sh 的事。
 # 用法: nudge.sh <消息文本文件> <bsk短码> [--dry-run] [--force]
 #
 # 2026-11-06 重写（bsk 0.4.2）：旧版用 document.execCommand('insertText') 注入，
@@ -150,8 +151,13 @@ printf '%s' "$pre" | grep -q '"pressed":"true"' || { echo "ABORT: 思考未开�
 
 if [ "$dry" = "1" ]; then echo "DRY-RUN: 全部前置通过，未发送"; exit 0; fi
 
-# ---- 6 发送并回读 ----
+# ---- 6 发送并做「投递确认」（一次性事实核对，不等回帖：回帖监听是 wait_reply.sh 的事） ----
 echo "[5] $(act click "$(ref 'button "发送"$')")"
 sleep 6
 mark="$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1][:24]))' "$msg")"
-echo "[6] $(read_js "(() => JSON.stringify({in_thread: document.body.innerText.includes($mark), title: document.title}))()")"
+conf="$(read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).find(x => x.offsetParent); return JSON.stringify({in_thread: document.body.innerText.includes($mark), composer: e ? e.innerText.replace(/\n/g,'').length : -1, title: document.title}); })()")"
+echo "[6] $conf"
+printf '%s' "$conf" | grep -q '"in_thread":true' && printf '%s' "$conf" | grep -q '"composer":0' || {
+  echo "ABORT: 投递未确认（thread 未命中或 composer 未清空）——先查页面，不要重发" >&2
+  exit 5; }
+echo "DELIVERY CONFIRMED"
