@@ -50,6 +50,24 @@ QODER_PLAN_END
   `RECEIPT: DONE` 或 `RECEIPT: FAILED`（FAILED 同行附一句原因）。
 - 验收/返工由发起席回 `VERDICT: PASS|FAIL|REWORK|HOLD|UNCERTAIN`（dev-collab 判词词表）。
 
+### 3.1 机读回执行（2026-11-06 起）
+
+CLAIM / DONE 评论除标签外必须带机读行，供回执闸校验：
+
+```markdown
+[qoder2]｜CLAIM F1b @qoder2｜基线 a4a6f1a
+- **写集**：`outline/全书悬疑与证据链.md`、`outline/全书旅程与阶段势力.md`
+```
+
+```markdown
+[qoder2]｜DONE F1b @qoder2｜commit 6ccd248
+COMMIT: 6ccd248
+```
+
+- 写集行：`WRITE_SET:` 或 `写集：`，可带列表符号/加粗；`dir/` 表整目录，`*` 为 glob；多提交任务在 `COMMIT:` 后列多个 SHA。
+- 每个提交信息带 trailer：`git commit -m "主题" -m "Task: F1b" -m "Seat: qoder2"`。
+- 校验命令与边界见 §7 第 5 条。
+
 ## 4. 异步留言（通道 C：邮箱）
 
 `.collab/inbox/<to>/<msg-id>.md`：
@@ -97,6 +115,16 @@ $BUS register <seat> <session_id> [状态]                     # 手工登记/�
 2. **qoder→zcode 唤醒 = 人工接力**：jack 或被叫起的 zcode 会话先跑 `inbox zcode`；不做定时轮询。
 3. 不动对方席位未提交的改动；`COLLAB.md`/`registry.json` 属契约层，改动须留言说明。
 4. fail-closed：通道故障、回执缺失、解析失败必须如实报告，不得写成正常值。
+5. **身份与写集留痕（机检闸）**：提交须带 `Task:`/`Seat:` trailer；CLAIM 须含写集、先于提交发布；改动路径不得越出写集；不得与其他席位未释放 CLAIM 的写集重叠；DONE 须以 `COMMIT:` 覆盖提交 SHA。交付前跑：
+
+   ```bash
+   gh issue view 20 --repo jacjackai/gpt-novel --json comments > /tmp/c.json
+   python3 ~/.agents/skills/cli-seat-bus/scripts/check_collab_receipt.py . \
+     --from <基线SHA> --comments /tmp/c.json
+   ```
+
+   违例 rc=2，该提交不得算交付。闸证明**流程可追溯**，不证明密码学身份：同一 OS 用户下各席共用 git 身份，真身份隔离需独立账号/签名（另立方案）。
+6. **决策归属与指针**：每个决定只有一个家（本仓当前：#19 设定裁决、#20 任务与状态、#21 正文评审）；决定发布后须在其他活跃看板补一行指针（链接＋一句话），否则视为未发布。席位每轮开工先读自己的订阅看板与指针。
 
 ## 8. 安全红线
 
