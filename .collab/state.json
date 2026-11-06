@@ -1,0 +1,19 @@
+{
+  "updated": "2026-11-05T08:35:05Z",
+  "sent": {
+    "T-20261105-01-probe": {
+      "ts": "2026-11-05T08:34:28Z",
+      "session_id": "8cc3a83e-248d-46e7-b479-abcc9d19c042",
+      "receipt": "DONE",
+      "credits": "0.7479360616",
+      "seat_status": "ACTIVE"
+    },
+    "resume-8cc3a83e": {
+      "ts": "2026-11-05T08:35:05Z",
+      "session_id": "8cc3a83e-248d-46e7-b479-abcc9d19c042",
+      "receipt": "DONE",
+      "credits": "0.9578162693714286",
+      "seat_status": "ACTIVE"
+    }
+  }
+}

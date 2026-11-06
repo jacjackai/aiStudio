@@ -1,0 +1,14 @@
+# AGENTS.md — gpt-novel 协作工作区
+
+本仓库是 zcode × qoder 双 CLI 席位协作的小说工作区。
+
+**任何席位会话开工前必读 [COLLAB.md](COLLAB.md)**（协作契约：总线布局、任务票/留言格式、投递命令、回执协议、安全红线、挂起决策）。
+
+快速入口：
+
+- 投递工具：`~/.agents/skills/cli-seat-bus/scripts/collab_bus.sh`（zcode→qoder；`task` 开新会话 / `resume` 直达 / `inbox` 读邮箱）
+- 协作总线：`.collab/`（registry / inbox / tasks / state / replies）
+- 技能真源：`~/myProject/collab/cli-seat-bus/`（改协议只改真源后重跑 install.sh）
+- 通用写作规则：`system/`；项目资料：`projects/`
+
+红线速记：凭据不回显不入库；**不读 `~/.zcode/cli/config.json`**；qoder 调用一律 `--config-dir ~/.qoder`；不动对方席位未提交改动；回执末行 `RECEIPT: DONE` / `RECEIPT: FAILED`。

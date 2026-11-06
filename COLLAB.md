@@ -1,0 +1,111 @@
+# COLLAB.md — zcode × qoder 双席协作契约（v1 · 2026-11-05）
+
+> 本工作区是 cli-seat-bus 技能的实例（真源 `~/myProject/collab/cli-seat-bus/`，全局安装件
+> `~/.agents/skills/cli-seat-bus/scripts/collab_bus.sh`）。协议升级只改技能真源，本文件只记本工作区口径。
+
+任何席位会话开工前必读本文件。修改本契约须在对方收件箱留言说明。
+
+## 1. 席位与投递方向（事实口径 2026-11-05）
+
+| 方向 | 通道 | 事实依据 |
+|---|---|---|
+| zcode → qoder | CLI 直达：`task`（新会话）/ `resume`（既有会话） | qodercli-1.1.57 实测：`-p`、`-r`、`-o json` 回包含 `session_id`、`--permission-mode auto` 无人值守 |
+| qoder → zcode | 仅文件邮箱 `.collab/inbox/zcode/` | 2026-11-05 复核：PATH 无 zcode、系统无 node、`~/.zcode/ipc` 空 → zcode headless 未证实，**fail-closed，不假设 CLI 存在** |
+
+- qoder 席的可投递地址 = `-o json` 回包的 `session_id`（事实源），登记在 `.collab/registry.json`。
+- 本地会话 UUID 不是可投递地址；无回读证据不升 ACTIVE（UNVERIFIED 是合法状态）。
+
+## 2. 总线布局
+
+```
+.collab/
+  registry.json   # 席位 × session_id × 心跳 × 状态（寻址事实源）
+  state.json      # 已发任务/留言的回执台账（task_id → receipt）
+  inbox/zcode/    # 给 zcode 的异步留言
+  inbox/qoder/    # 给 qoder 的异步留言
+  tasks/          # 任务票（投递前先落票）
+  replies/        # 每次投递的原始回包 JSON（审计/故障留证，不入库）
+```
+
+## 3. 任务票（方案 B：新会话 = 任务票）
+
+`.collab/tasks/<task-id>.md`，YAML 头 + 机读块（复用 dev-collab 块格式）：
+
+```markdown
+---
+task_id: T-20261105-01-probe
+from: zcode
+to: qoder
+created: 2026-11-05T00:00:00Z
+status: open
+---
+
+QODER_PLAN_BEGIN
+（任务正文：目标、范围红线、验收口径）
+QODER_PLAN_END
+```
+
+- task-id 规则 `T-YYYYMMDD-NN-短名`；同票重发须换新 id。
+- 执行席完工输出 `QODER_REPORT_BEGIN/END` 报告块；**整个回复最后一行必须是**
+  `RECEIPT: DONE` 或 `RECEIPT: FAILED`（FAILED 同行附一句原因）。
+- 验收/返工由发起席回 `VERDICT: PASS|FAIL|REWORK|HOLD|UNCERTAIN`（dev-collab 判词词表）。
+
+## 4. 异步留言（通道 C：邮箱）
+
+`.collab/inbox/<to>/<msg-id>.md`：
+
+```markdown
+---
+msg_id: M-20261105-xxxx
+from: qoder
+to: zcode
+created: 2026-11-05T00:00:00Z
+in_reply_to: T-20261105-01-probe   # 可选
+---
+
+正文。需要对方确认收到时加一行：`ack: requested`。
+```
+
+- 只写对方收件箱（from 谁 → 写谁的收件箱就错）；处理完的留言由收件方删除或移入 `inbox/<seat>/_done/`。
+
+## 5. 投递命令（zcode → qoder）
+
+工具为 cli-seat-bus 技能全局安装件（`-w` 可省略时默认当前目录；在本工作区直接跑即可）：
+
+```bash
+BUS=~/.agents/skills/cli-seat-bus/scripts/collab_bus.sh
+$BUS task .collab/tasks/<task-id>.md                        # 开新 qoder 会话执行票
+$BUS resume <session_id> "<消息>"                            # 向既有会话直达投递
+$BUS inbox [seat]                                            # 读收件箱（默认 zcode）
+$BUS show                                                    # 注册表 + 台账摘要
+$BUS register <seat> <session_id> [状态]                     # 手工登记/换代
+```
+
+退出码：`0`=回执 DONE；`6`=回执 FAILED；`3`=有回包但回执缺失（结果未自证，不得当交付）；`2`=通道错误（CLI 失败 / 回包不可解析 / is_error / `<tool_call>` 起手，fail-closed）。
+
+**通道失败 ≠ 无发现**；每次投递原始回包存 `.collab/replies/`。
+
+## 6. 注册表语义（沿用 dev-collab §1.5 简版）
+
+- 新会话回包 `session_id` 且回执可回读 → 该席 `ACTIVE`（同步回执即 ACK 证据）。
+- 换代：新 id 生效后旧 id 记入 `history[]` 标 `SUPERSEDED`，永不原行复活、不再投递。
+- 心跳：每次成功投递刷新 `heartbeat`；`-r` 回包若返回不同 session_id，以回包为准换代并警告。
+
+## 7. 运行纪律
+
+1. **单写者**：同一时刻只允许一个投递在跑（人工接力模式；后台守护未获用户拍板前不建）。
+2. **qoder→zcode 唤醒 = 人工接力**：jack 或被叫起的 zcode 会话先跑 `inbox zcode`；不做定时轮询。
+3. 不动对方席位未提交的改动；`COLLAB.md`/`registry.json` 属契约层，改动须留言说明。
+4. fail-closed：通道故障、回执缺失、解析失败必须如实报告，不得写成正常值。
+
+## 8. 安全红线
+
+- **不读取 `~/.zcode/cli/config.json`**（含明文 API key）：任何自动化、任何席不得读、不得回显、不入库。
+- qoder 调用一律 `--config-dir ~/.qoder` 复用登录态，且先 `env -u QODER_AGENT_SDK_ENTRYPOINT -u QODER_AGENT_SDK_DAEMON -u QODER_AGENT_SDK_VERSION`。
+- 凭据不回显、不入库、不进日志；`.collab/replies/` 只含回包内容，不含凭据。
+
+## 9. 挂起决策（等用户拍板，席位不得自行默认）
+
+1. **zcode 有无 headless CLI** → 决定 qoder→zcode 是否升级 CLI 直达（当前按邮箱轮询实现）。
+2. **无人值守 vs 人工接力** → 当前人工接力；是否加后台唤醒守护待评估。
+3. **`.collab/` 是否提交 git** → **已拍板（2026-11-06，作者）**：registry/tasks/state 提交留痕；inbox、replies、`*.stderr` 继续 gitignore。
