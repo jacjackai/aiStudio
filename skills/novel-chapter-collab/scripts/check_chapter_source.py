@@ -28,6 +28,7 @@ import sys
 DEFAULT_REPO = 'jacjackai/gpt-novel'
 TITLE_RE = re.compile(r'^#\s*第\s*0*(\d{1,4})\s*章[　\s：]+(.+?)\s*$')
 TABLE_RE = re.compile(r'^##\s*六列对照表.*$', re.M)
+SELFCHECK_RE = re.compile(r'^##\s*交稿自查', re.M)
 H2_RE = re.compile(r'^##\s+')
 
 
@@ -154,6 +155,8 @@ def main():
     ap.add_argument('--repo', default=DEFAULT_REPO)
     ap.add_argument('--comment-id', default=None)
     ap.add_argument('--min-chars', type=int, default=1500)
+    ap.add_argument('--require-selfcheck', action='store_true',
+                    help='交付须含「## 交稿自查」栏（v9-04 起的章节启用；旧章复验不加）')
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument('--extract', action='store_true', help='从评论逐字提取并写本地文件+sidecar')
     g.add_argument('--stdout', action='store_true', help='只打印提取正文，不写文件')
@@ -170,6 +173,13 @@ def main():
 
     comments = gh_comments(a.repo, a.issue)
     c = pick_comment(comments, chapter, a.comment_id)
+    body = c.get('body') or ''
+    if not SELFCHECK_RE.search(body):
+        if a.require_selfcheck:
+            print('不是完整交付: 缺「## 交稿自查」栏（C1—C5 五条必答）', file=sys.stderr)
+            sys.exit(4)
+        print('WARN 该评论缺「## 交稿自查」栏（旧章可忽略；v9-04 起须加 --require-selfcheck）',
+              file=sys.stderr)
     try:
         prose, n = extract_draft(c.get('body') or '', chapter)
     except DraftError as e:

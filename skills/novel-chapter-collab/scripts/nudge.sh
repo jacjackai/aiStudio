@@ -1,37 +1,157 @@
 #!/usr/bin/env bash
-# dev-collab 网页规划席投递：正文 → GitHub chip → 思考 → 发送 → 回读校验
-# 用法: nudge.sh <消息文本文件> <bsk短码>
-# 只做敲门：内容一律走 GitHub issue 评论，本脚本不含业务正文。
-set -euo pipefail
+# dev-collab 网页规划席投递：原生填充 → GitHub chip → 思考 → 发送 → 回读校验
+# 用法: nudge.sh <消息文本文件> <bsk短码> [--dry-run] [--force]
+#
+# 2026-11-06 重写（bsk 0.4.2）：旧版用 document.execCommand('insertText') 注入，
+# 该动作被扩展记成「人类输入」，标签页翻成 mode=human 后永久收回控制权（cooperate wait 不阻塞，
+# 官方 wait→sync 恢复路径是空转）。现在：打字一律走 `bsk fill --no-clear`（原生填充，不清场），
+# 清场走原生 Meta+A + Backspace，点击/按键一律用原生 click/press。禁止在任何 evaluate 里写 DOM 文本。
+set -uo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 
-msg_file="$1"; sess="$2"
-msg="$(python3 -c 'import json,sys; print(json.dumps(open(sys.argv[1]).read()))' "$msg_file")"
+msg_file="${1:?用法: nudge.sh <消息文本文件> <bsk短码> [--dry-run]}"
+sess="${2:?用法: nudge.sh <消息文本文件> <bsk短码> [--dry-run]}"
+dry=0; force=0
+for a in "${@:3}"; do
+  case "$a" in
+    --dry-run) dry=1 ;;
+    --force) force=1 ;;
+    *) echo "未知参数: $a"; exit 6 ;;
+  esac
+done
 
-bs_e() { bsk evaluate "$1" --session "$sess" 2>&1 | head -3; }
+[ -f "$msg_file" ] || { echo "消息文件不存在: $msg_file"; exit 6; }
+msg="$(cat "$msg_file")"
+case "$msg" in
+  *$'\n'*) echo "ABORT: 消息含换行——填充可能被当成提交键，请压成单行"; exit 6 ;;
+esac
 
-# 1 清场并注入正文
-bs_e "(() => { const el = Array.from(document.querySelectorAll('.ProseMirror')).find(e => e.offsetParent); if (!el) return 'NO_COMPOSER'; el.focus(); document.execCommand('selectAll', false, null); document.execCommand('delete', false, null); document.execCommand('insertText', false, $msg); return {injected: el.innerText.length}; })()"
+# sync 取 context+observation；每次动作前都必须重新取（0.4.2 的一次性凭证）
+sync_ids() {
+  local out
+  out="$(bsk cooperate sync --session "$sess" --json 2>/dev/null)"
+  CTX="$(printf '%s' "$out" | python3 -c 'import json,sys
+try:
+    d=json.load(sys.stdin)
+    print("" if "code" in d else d.get("context_id",""))
+except Exception: print("")')"
+  OBS="$(printf '%s' "$out" | python3 -c 'import json,sys
+try:
+    d=json.load(sys.stdin)
+    print("" if "code" in d else (d.get("observation_id") or (d.get("observation") or {}).get("observation_id","")))
+except Exception: print("")')"
+  [ -n "$CTX" ] && [ -n "$OBS" ]
+}
+
+# act <命令...>：sync + 执行，遇到观察漂移/聚焦抖动自动重试
+act() {
+  local i out
+  for i in 1 2 3 4 5; do
+    if ! sync_ids; then
+      echo "SYNC_DENIED"
+      return 4
+    fi
+    out="$(bsk "$@" --session "$sess" --context "$CTX" --observation "$OBS" 2>&1 | head -4)"
+    case "$out" in
+      *"strict observation changed"*|*"page moved focus"*|*"observation ref was not found"*)
+        sleep 1.5; continue ;;
+    esac
+    printf '%s' "$out"
+    return 0
+  done
+  echo "RETRIED_FAIL: $out"
+  return 5
+}
+
+# read <js>：只读脚本（0.4.2 下只读不产生活动记录）；禁止写 DOM 文本
+read_js() {
+  local i out
+  for i in 1 2 3 4 5; do
+    sync_ids || { echo "SYNC_DENIED"; return 4; }
+    out="$(bsk evaluate "$1" --session "$sess" --context "$CTX" --observation "$OBS" 2>&1 | head -3)"
+    case "$out" in *"strict observation changed"*) sleep 1.2; continue ;; esac
+    printf '%s' "$out"
+    return 0
+  done
+  echo "RETRIED_FAIL"
+  return 5
+}
+
+# snap_ref <grep 正则>：从最新快照里取最后一个匹配元素的 ref
+snap_ref() {
+  bsk snapshot --session "$sess" 2>/dev/null | grep -E "$1" | tail -1 | grep -oE '@e[0-9]+'
+}
+
+# ref <正则>：取不到就失败关闭，绝不带着空目标去点
+ref() {
+  local r
+  r="$(snap_ref "$1")"
+  [ -n "$r" ] || { echo "ABORT: 页面找不到元素 [$1]（未发送）"; exit 3; }
+  printf '%s' "$r"
+}
+
+composer_state() {
+  read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).find(x => x.offsetParent); return JSON.stringify({len: e ? e.innerText.replace(/\n/g,'').length : -1, head: e ? e.innerText.replace(/\n/g,'').slice(0,16) : ''}); })()"
+}
+
+# ---- 1 前置检查：composer 必须为空或已是我们这条消息（--force 才允许清场） ----
+st="$(composer_state)"
+printf 'PRE %s\n' "$st"
+case "$st" in SYNC_DENIED*|RETRIED_FAIL*) echo "ABORT: 拿不到页面（见上）"; exit 4 ;; esac
+clen="$(printf '%s' "$st" | python3 -c 'import json,sys; print(json.load(sys.stdin)["len"])' 2>/dev/null)"
+if [ "${clen:-0}" -gt 1 ]; then
+  has="$(printf '%s' "$st" | python3 -c 'import json,sys; print(1 if json.load(sys.stdin)["head"]==sys.argv[1] else 0)' "$(python3 -c 'import sys; print(sys.argv[1][:16])' "$msg")" 2>/dev/null)"
+  if [ "$has" = "1" ]; then
+    echo "SKIP_FILL: composer 已是这条消息"
+  elif [ "$force" = "1" ]; then
+    # 必须先点进 composer：chip 挂着时焦点可能在 chip 上，Meta+A 选不中正文
+    act click "--selector" ".ProseMirror" >/dev/null
+    act press "Meta+A" >/dev/null; act press "Backspace" >/dev/null
+    echo "CLEARED composer（--force）"
+  else
+    echo "ABORT: composer 里有别的草稿（len=$clen）——不清场不发送；确认可丢再 --force"; exit 7
+  fi
+fi
+
+# ---- 2 原生填充（--no-clear：默认清场步会触发页面重渲染导致 fill 失焦） ----
+if [ "${has:-0}" != "1" ]; then
+  echo "[1] $(act fill "--selector" ".ProseMirror" "--no-clear" "--value" "$msg")"
+  sleep 1
+  st2="$(composer_state)"
+  ok="$(printf '%s' "$st2" | python3 -c 'import json,sys
+d=json.load(sys.stdin); print(1 if d["head"]==sys.argv[1] else 0)' "$(python3 -c 'import sys; print(sys.argv[1][:16])' "$msg")" 2>/dev/null)"
+  [ "$ok" = "1" ] || { echo "ABORT: 填充回读不符（$st2）"; exit 3; }
+fi
+
+# ---- 3 挂 GitHub chip ----
+echo "[2] $(act click "$(ref 'button "添加文件')")"
 sleep 2
-
-# 2 展开加号 → 挂 GitHub chip（挂载项按钮文本以 "GitHub\n" 开头）
-bs_e "(() => { const p = Array.from(document.querySelectorAll('button')).find(x => x.offsetParent && (x.getAttribute('aria-label')||'').includes('添加文件')); if (!p) return 'NO_PLUS'; p.click(); return 'plus'; })()"
+echo "[3] $(act click "$(ref 'button "GitHub ')")"
 sleep 2
-bs_e "(() => { const g = Array.from(document.querySelectorAll('button')).find(x => x.offsetParent && /^GitHub\s/.test(x.innerText.trim())); if (!g) return 'NO_GITHUB_ITEM'; g.click(); return 'attached'; })()"
-sleep 2
+chip="$(read_js "(() => { const f = document.querySelector('form'); if (!f) return 'NO_FORM'; const t = f.innerText || ''; return JSON.stringify({chip: t.split('\n').some(x => x.trim() === 'GitHub')}); })()")"
+echo "CHIP $chip"
+printf '%s' "$chip" | grep -q '"chip":true' || { echo "ABORT: 无 GitHub chip（未发送）"; exit 3; }
 
-# 3 挂完 chip 思考会被复位，必须在这里重开
-bs_e "(() => { const t = Array.from(document.querySelectorAll('button')).find(x => x.offsetParent && x.closest('form') && x.innerText.trim() === '思考'); if (!t) return 'NO_TOGGLE'; if (t.getAttribute('aria-pressed') !== 'true') t.click(); return 'thinking'; })()"
+# ---- 4 开思考（每轮复位，必须重开；disabled = 通道死亡） ----
+echo "[4] $(act click "$(ref 'button "思考"$')")"
 sleep 2
+th="$(read_js "(() => { const t = Array.from(document.querySelectorAll('button')).find(x => x.offsetParent && x.closest('form') && x.innerText.trim() === '思考'); return JSON.stringify({pressed: t ? t.getAttribute('aria-pressed') : 'GONE', disabled: t ? t.disabled : 'GONE'}); })()")"
+echo "THINK $th"
+printf '%s' "$th" | grep -q '"pressed":"true"' || {
+  printf '%s' "$th" | grep -q '"disabled":true' && echo "ABORT: 思考按钮 disabled＝通道已死，请迁移会话（未发送）" || echo "ABORT: 思考未开（未发送）"
+  exit 3; }
 
-# 4 发送前硬校验：正文头部 + chip + 思考为 true，缺一不发
-# gen-3 的 chip 渲染为无子元素的叶子 SPAN，innerText 恰好是 "GitHub"（无 Triage/PRs 字样）
-pre="$(bs_e "(() => { const el = Array.from(document.querySelectorAll('.ProseMirror')).find(e => e.offsetParent); const t = Array.from(document.querySelectorAll('button')).find(x => x.offsetParent && x.closest('form') && x.innerText.trim() === '思考'); const want = $msg.slice(0,20); const chip = Array.from(document.querySelectorAll('form span')).some(x => x.children.length===0 && (x.innerText||'').trim()==='GitHub'); return JSON.stringify({len: el.innerText.length, head_ok: el.innerText.startsWith(want), chip, pressed: t ? t.getAttribute('aria-pressed') : 'GONE'}); })()")"
+# ---- 5 发送前硬校验：正文头 + chip + 思考 ----
+pre="$(read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).find(x => x.offsetParent); const t = Array.from(document.querySelectorAll('button')).find(x => x.offsetParent && x.closest('form') && x.innerText.trim() === '思考'); const f = document.querySelector('form'); return JSON.stringify({head_ok: e ? e.innerText.replace(/\n/g,'').startsWith($(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$(python3 -c 'import sys; print(sys.argv[1][:16])' "$msg")")) : false, chip: f ? (f.innerText||'').split('\n').some(x => x.trim() === 'GitHub') : false, pressed: t ? t.getAttribute('aria-pressed') : 'GONE'}); })()")"
 echo "PRE-SEND $pre"
-echo "$pre" | grep -q '"chip":true' || { echo "ABORT: 无 GitHub chip"; exit 3; }
-echo "$pre" | grep -q '"pressed":"true"' || { echo "ABORT: 思考未开"; exit 3; }
-echo "$pre" | grep -q '"head_ok":true' || { echo "ABORT: 正文开头不符（可能被吞字）"; exit 3; }
+printf '%s' "$pre" | grep -q '"head_ok":true' || { echo "ABORT: 正文开头不符（未发送）"; exit 3; }
+printf '%s' "$pre" | grep -q '"chip":true' || { echo "ABORT: 无 GitHub chip（未发送）"; exit 3; }
+printf '%s' "$pre" | grep -q '"pressed":"true"' || { echo "ABORT: 思考未开（未发送）"; exit 3; }
 
-bs_e "(() => { const s = Array.from(document.querySelectorAll('button')).find(x => x.offsetParent && x.closest('form') && /发送/.test(x.getAttribute('aria-label')||'')); if (!s) return 'NO_SEND'; s.click(); return 'sent'; })()"
-sleep 5
-bs_e "(() => JSON.stringify({url: location.href, title: document.title}))()"
+if [ "$dry" = "1" ]; then echo "DRY-RUN: 全部前置通过，未发送"; exit 0; fi
+
+# ---- 6 发送并回读 ----
+echo "[5] $(act click "$(ref 'button "发送"$')")"
+sleep 6
+mark="$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1][:24]))' "$msg")"
+echo "[6] $(read_js "(() => JSON.stringify({in_thread: document.body.innerText.includes($mark), title: document.title}))()")"

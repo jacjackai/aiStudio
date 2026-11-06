@@ -58,8 +58,9 @@ description: 小说章节生产闭环——唯一作者是 ChatGPT（网页版 +
 0 拍板门禁：方案收敛只在 issue；作者终审前不改文件
 0' 题材引擎闸：写不出「法则→人物→代价」或唯一推进是取证/排除/解锁 → 退回重设（§1.6）
 0'' 卷级节奏前置闸：卷大纲定稿提案送作者批准前跑 scripts/check_pacing.py（§2.7）；硬伤未清零不得称定稿、不得落盘
-1 ChatGPT 读大纲并写：完整正文（章标题起）+ 六列对照表 + 对话任务单（`novel-dialogue`）+ 自检，回 issue；缺任一项＝未交付，Qoder 不得开工。对话任务单放在六列表之后，提取器在正文后第一个二级标题处截断
-2 Qoder 本机验收：姓名预检 → 来源哈希 → 字数/硬边界 → general-acceptance-ten-questions 十问（含 `novel-dialogue` 对话验收记录）→ 接缝/伏笔
+0''' 镜头单元预检（v9-04 起，写前）：只问本章大纲段有没有可演的动作／阻力／选择／状态变化，缺的补足；要动结构的先报作者（§2.8）
+1 ChatGPT 读大纲并写：完整正文（章标题起）+ 六列对照表 + 对话任务单（`novel-dialogue`）+ `## 交稿自查`（C1—C5，指到句），回 issue；缺任一项＝未交付，Qoder 不得开工。对话任务单放在六列表之后，提取器在正文后第一个二级标题处截断
+2 Qoder 本机验收：姓名预检 → 来源哈希 → 字数/硬边界 → 交稿自查复核（C1／C2 机检只定位，命中回原文判语义）→ general-acceptance-ten-questions 十问（含 `novel-dialogue` 对话验收记录）→ 接缝/伏笔
 3 问题回 ChatGPT 改：Qoder 只给判词、证据和待改问题，不代写、不补句、不落地任何改动
 4 Qoder 复验：改稿必须是完整章节重贴；重新提取、重新哈希、重新机检；同一问题两轮无改善即退回重设
 5 落盘入库：只有复验 PASS 的 ChatGPT 正文才能留在 manuscript；sidecar 标 verified 后才可提交
@@ -121,6 +122,22 @@ python3 scripts/check_pacing.py 评分A.json --scores2 评分B.json --outline �
 
 **双方都命中但需作者定的**：终局连续高压（如某卷 22—26 五章 CE=10）可作结构读法接受，但必须作者明示并记入 issue 判词，闸不自动放行。作者拍板后才用 `--accept 不换气 --accept-src "issue #N 作者拍板 <日期>"` 登记放行：**缺出处直接拒跑（rc 3）**，接受名写错也不放行。软风险（平段、无翻转段）如实呈报，不擅自改事件。
 
+## 2.8 镜头单元预检（2026-11-06 作者批准，v9-04 起写前）
+
+**位置**：写手席动笔之前，读本章大纲段之后。**只做结构题，不写正文**：逐场问四件事——有没有可演的动作／有没有阻力／有没有人物的选择／有没有状态变化。四件全无的场＝没有镜头单元，缺的由写手席补足可演单元，**要动结构（增减事件、改因果、改章序）的仍先报作者**。
+
+**理由**：大纲段若事件清单化，写完天然要一句收束；病根在上游镜头，不在句面。预检结果随交稿自查一并回，不单独设置交付物。
+
+## 2.9 交稿自查复核（2026-11-06 作者批准，issue #22 收敛案）
+
+- **写手侧**：`## 交稿自查` 栏 C1 复盘／C2 免责／C3 对话／C4 落名／C5 数与钩，五条必答，每条「行号＋原文片段＋处置」指到句；答「无」须交反证，不接受「已查」。C5 不含自报字数（机检为准）。
+- **复核侧**：自查单**不作放行依据**，只前移定位成本；C1／C2 词表正则只在复核席内部跑，命中回原文判语义，词面未命中不证明无病；词表不投递给写手（防写「过闸句」）。
+- **判罚**：只计「确属病句且自查未报」的漏报；同句 C1／C2 计一次；已报未处置不算完成；累计阈值（项目变量，本卷＝4 个不同句位）触发整章重判。
+- **C1 例外**（仅限项目大纲明列的三种，如必需信息／人物当下判断或计划／此前未给因果）：按例外放过须显式声明适用条目＋依据，未声明按命中计。
+- **投递两层**：给证据的**事实内容**（id 是什么物件／谁经手／何时），不给**纪律条款**（受限／不可转／不得据以推定身份）；纪律只在大纲稳定位出现一次。
+
+判据正文落 `<书>/outline/第一卷章节大纲.md` §十一（本卷 11.1），本技能只做流程与分工，不复制禁则。
+
 ## 3. 判定口径（实测锁定）
 
 - 验收按独立技能 `general-acceptance-ten-questions` 逐项走；项目具体值查 `<书>/验收变量.md`，未配置时先补配置再验收。
@@ -163,6 +180,7 @@ GitHub 是双方唯一的共享真源。**未同步的版本不存在**——Cha
 - **删一条悬空钩子前，先 grep 它是否兼任别的登记项**。实测：08 钩子列三钩并挂，其中一条纯悬空该删，另一条是 §5.4 已登记的 08→10 物件伏笔埋点、只在钩子列出现过一次；只删钩子不补证据列，小伏笔计数直接少一条。此类改动一律两格同动。
 - **章号事实一律从逐章表实测列取，禁止把旧序名册套旧→新映射表直译**。映射表只映射**事件**，不映射**人物出场**。实测：v8 §三 名册记许砚首现 05，按映射直译得 v9-08，而 v9 §2 第06章「行动人物」列已列出许砚——验收「未出场人名」若按 08 就整条漏判。正解＝脚本统计新版逐章表「行动人物」列的首次出现章号，ChatGPT 判词确认该口径成立。
 - **改版后资料层引用必须带版本前缀**：新序写 `v9-NN`，凡指旧序一律写 `v8-NN`；正文尚未随版改号时，要在文件头写明「`manuscript/` 仍是 v8 旧序」。裸写「第10章」会被下一个读者按现行序取错文件（实测：文风参照章旧10＝v9-06，本席一度写成裸第10章，自查退回）。
+- **禁在 `bsk evaluate` 里打字（0.4.2 硬坑，2026-11-06 实测）**：`document.execCommand('insertText')` 写进 ProseMirror 后，扩展把它记成 `type: input` 的**人类活动**，标签页当场从 `mode=ready` 翻成 `mode=human, editing=true`，此后 `cooperate sync`／`evaluate`／`click` 全被 `User activity revoked` 拒绝，且**不会自己过期**（挂了两个半小时没回让）。`bsk cooperate wait` 在 0.4.2 只返回 `ready:false` 不阻塞，官方 hint 的 `wait→sync` 是空转；`--policy target` 也夺不回来。**唯一恢复＝重绑会话**（`session stop` → `session start` → 重新 `navigate`）。正解：打字走 `bsk fill --no-clear`（默认清场步会触发页面重渲染报 "page moved focus away"），清场走「先点进 composer → `press Meta+A` → `press Backspace`」，点击/按键一律原生 `click`／`press`——这三类不会产生活动记录。`nudge.sh` 已按此重写，并带 `--dry-run` 试跑开关。
 
 **机检执行（细则归十问）**
 
@@ -184,12 +202,13 @@ GitHub 是双方唯一的共享真源。**未同步的版本不存在**——Cha
 
 ## Resources
 
-- `scripts/check_chapter_source.py`：**作者归属硬闸**。从 issue 里选 ChatGPT 最新完整草稿（QODER_PLAN 块＋章标题＋`## 六列对照表`），逐字提取到 manuscript 并写 `.source.json`；`--check` 核对本地与来源 SHA，`--mark-verified` 复验后标 verified。草稿缺正文或缺六列对照表直接 rc 4；本地被手改过 rc 2。用法：`check_chapter_source.py --issue N --chapter N --extract <章节.md>`；核对用 `--check`；复验通过用 `--mark-verified`。
+- `scripts/check_chapter_source.py`：**作者归属硬闸**。从 issue 里选 ChatGPT 最新完整草稿（QODER_PLAN 块＋章标题＋`## 六列对照表`），逐字提取到 manuscript 并写 `.source.json`；`--check` 核对本地与来源 SHA，`--mark-verified` 复验后标 verified。草稿缺正文或缺六列对照表直接 rc 4；本地被手改过 rc 2。用法：`check_chapter_source.py --issue N --chapter N --extract <章节.md>`；核对用 `--check`；复验通过用 `--mark-verified`。v9-04 起（交稿自查栏生效后）提取须加 `--require-selfcheck`：缺 `## 交稿自查` 栏 rc 4；旧章复验不加（只出 WARN）。
 - `scripts/check_names.py`：姓名预检。正文命中旧名/全名/同音错字即拦（默认含伊莲、阿棠、梁秋禾、早川秋穗、亚纶），rc 0/2/3。用法：`check_names.py <manuscript 目录或文件...>`。
 - `scripts/check_structure_names.py`：§3.5 改名同步闸（结构层）。扫大纲／验收变量／登记表／台账，报出「旧名被使用但所在段落未注记」的命中；历史段落靠注记豁免，不靠回改。rc 0=通过，1=有未注记命中。用法：`check_structure_names.py <文件...> --retired 退役名,逗号分隔`（清单取自《验收变量》§5）。
 - `scripts/verify_chapter.py`：验收机检（去空白字数/汉字数/硬边界词/300字钩子），rc 0/1/2/3。上限默认带 2 倍容差（`--over-tolerance`，见 §3 字数条），超目标上限但在容差内 rc 仍 0。
+- `scripts/check_selfcheck.py`：**交稿自查机检（复核席内部，不投递写手）**——扫 C1 段末复盘／C2 元免责句的词汇指示，输出行号＋命中词＋上下文，仅作定位；段末结构面仍须人工逐场判。用法：`check_selfcheck.py <章节.md...> [--strict] [--json]`；默认 rc 0（只报告），`--strict` 有强指示命中 rc 2。已用 v9-01—03 的 15 处取证标定，召回 15/15。
 - `scripts/check_terms.py`：术语漂移检查——把本章的「场所／器物／单据」类名词与既有章节正文比对，列出首现词与近似词（如「补给棚」≈「配给棚」）。判据压得很窄：同后缀、等长、只差首字、且既有词全书出现 ≥2 次，避免把「跳出仓库／找出仓库」这类短语当漂移。用法：`check_terms.py <章节.md> [--refs-dir 目录] [--refs 额外文件...] [--allow 已知新词,逗号分隔] [--list-new] [--strict]`；默认 rc 0（仅报告），`--strict` 下发现疑似漂移 rc 2。新词属章节大纲明写的新物件时用 `--allow` 放行。
 - `scripts/check_shared_source.sh`：§3.5 共享真源闸机检——比对本地文件与远端 ref 的 blob SHA，rc 0=可投递，1=本地未推送，2=远端无此路径。要求 ChatGPT 读文件判定之前必跑。用法：`check_shared_source.sh <仓库内路径> [ref=main] [owner/repo]`。
 - `scripts/check_pacing.py`：§2.7 卷级节奏前置闸机检（停滞区/平段/不换气/钩子三连/无翻转五闸＋双方读数收敛度）。用法：`check_pacing.py 评分A.json --scores2 评分B.json --outline 大纲.md [--hook-override N=型] [--exception 20-26] [--neutral 18,19]`；rc 0=可送作者，2=有硬伤，3=输入错。评分表格式见脚本首部 docstring。
-- `scripts/nudge.sh`：bsk 敲门投递（注入→挂 chip→重开思考→硬校验→发送）。用法：`nudge.sh <消息文件> <bsk短码>`。
+- `scripts/nudge.sh`：bsk 敲门投递（**原生 fill**→挂 chip→重开思考→硬校验→发送→回读）。用法：`nudge.sh <消息文件> <bsk短码> [--dry-run] [--force]`。0.4.2 下打字只能走 `bsk fill --no-clear`，见 §4「禁在 evaluate 里打字」。
 - `scripts/wait_reply.sh`：敲门后的后台回读，ChatGPT **新评论或编辑既有评论**都算回帖，命中即退出并打印正文与 `kind=NEW|EDIT`。用法（`run_in_background` 起）：`wait_reply.sh <issue号> [超时秒=900] [起始时间戳 ISO8601]`；rc 0=有回复，rc 2=超时。改完脚本先用已知时间戳跑 3 秒自测（NEW、EDIT、默认三种起点各一次，确认能立刻命中历史回帖），再挂后台。默认 `GH_REPO=jacjackai/gpt-novel`、本机标记 `[qoder]`，可用环境变量覆盖。

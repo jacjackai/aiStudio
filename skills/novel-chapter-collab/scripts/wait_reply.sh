@@ -19,9 +19,13 @@ fi
 echo "WAIT issue=#$issue repo=$repo since=$since self_tag=$self_tag (NEW 与 EDIT 都算回帖)" >&2
 
 # REST /issues/comments 才有 updated_at；gh issue view --json comments（GraphQL）只有 includesCreatedEdit，判不出编辑时刻。
+# gh 的瞬断（EOF／5xx）不能杀进程：set -e + pipefail 下必须在这里兜住，否则监听会静默死掉。
 while [ "$(date +%s)" -lt "$deadline" ]; do
-  out="$(gh api "repos/$repo/issues/$issue/comments?per_page=100" \
-    | jq -r --arg t "$since" --arg self "$self_tag" \
+  if ! raw="$(gh api "repos/$repo/issues/$issue/comments?per_page=100" 2>/dev/null)"; then
+    echo "GH_RETRY $(date -u +%H:%M:%S)（瞬时失败，继续等）" >&2
+    sleep 15; continue
+  fi
+  out="$(printf '%s' "$raw" | jq -r --arg t "$since" --arg self "$self_tag" \
     '[.[]
        | select((.body | ltrimstr(" ") | startswith($self)) | not)
        | (if .created_at > $t then {kind:"NEW", ts:.created_at, c:.} else empty end),
