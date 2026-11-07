@@ -8,8 +8,12 @@ for DST_ROOT in "$HOME/.agents/skills" "$HOME/.qoder/skills"; do
   rm -rf "$DST/scripts"
   cp -R "$SRC/scripts" "$DST/"
   rm -rf "$DST/scripts/__pycache__"
+  rm -rf "$DST/templates"
+  cp -R "$SRC/templates" "$DST/"
   chmod +x "$DST"/scripts/*.sh "$DST"/scripts/*.py 2>/dev/null || true
   head -1 "$DST/SKILL.md" | grep -q '^---$' || { echo "  FAIL 缺 frontmatter → $DST"; exit 1; }
-  diff -q "$SRC/SKILL.md" "$DST/SKILL.md" >/dev/null && echo "  ok  synced → $DST" || { echo "  FAIL 漂移 → $DST"; exit 1; }
+  diff -q "$SRC/SKILL.md" "$DST/SKILL.md" >/dev/null || { echo "  FAIL 漂移 → $DST"; exit 1; }
+  diff -r "$SRC/templates" "$DST/templates" >/dev/null || { echo "  FAIL templates 漂移 → $DST"; exit 1; }
+  echo "  ok  synced → $DST"
 done
 echo "novel-chapter-collab installed（/skills reload 或重启会话后生效）"

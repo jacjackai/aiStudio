@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # 回帖监听：只看 GitHub 有没有对席新评论或对既有评论的编辑——不判断通道死活（那是 probe_seat.sh 的事）。
-# 用法: wait_reply.sh <issue号> [--slot 秒=900] [--slots 次=1] [--since ISO8601] [--session bsk短码]
-#   最小单位 slot＝一个检查窗口，默认 15 分钟。到期打印 SLOT_TIMEOUT 检查点，再进下一格。
+# 用法: wait_reply.sh <issue号> [--slot 秒=300] [--slots 次=1] [--since ISO8601] [--session bsk短码]
+#   最小单位 slot＝一个检查窗口，默认 5 分钟（2026-11-07 作者口径：这类协作等待 5 分钟足够，15 分钟太长）。
+#   到期打印 SLOT_TIMEOUT 检查点，再进下一格。格宽只决定检查点与探针节奏；格内每 ≤15 秒查一次 GitHub，
+#   回帖命中即退出，不受格宽影响。
 #   总预算＝slot×slots。--session 会让每格到期顺带跑一次 probe_seat.sh，把「通道活/死、是否在生成」
 #   写进检查点；探针只做提示，回帖仍以 GitHub 为准。
-# 兼容旧写法：wait_reply.sh <issue> <秒> [since] —— 按该秒数作总预算，窗口仍切成 ≤15 分钟一格。
+# 兼容旧写法：wait_reply.sh <issue> <秒> [since] —— 按该秒数作总预算，窗口仍切成 ≤5 分钟一格。
 # 说明: 两席共用一个 GitHub 账号，靠正文首个标记分席；默认跳过 [qoder] 开头的自席评论。
 #       gh 的 comments[].id 是 GraphQL 节点串，不是 REST 数字 id，不能互比；一律按 createdAt/updatedAt 比较。
 #       对席可能「修订自己已贴过的那条」而不是新发一条，只看新增会永远等不到。
@@ -14,10 +16,10 @@ here="$(cd "$(dirname "$0")" && pwd)"
 
 repo="${GH_REPO:-jacjackai/gpt-novel}"
 self_tag="${SELF_TAG:-[qoder]}"
-issue=""; slot=900; slots=1; since=""; total=""; bsess=""
+issue=""; slot=300; slots=1; since=""; total=""; bsess=""
 
 usage() {
-  echo "用法: wait_reply.sh <issue号> [--slot 秒=900] [--slots 次=1] [--since ISO8601] [--session bsk短码]" >&2
+  echo "用法: wait_reply.sh <issue号> [--slot 秒=300] [--slots 次=1] [--since ISO8601] [--session bsk短码]" >&2
   exit 4
 }
 
