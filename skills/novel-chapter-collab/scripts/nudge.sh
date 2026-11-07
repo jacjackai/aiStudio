@@ -117,16 +117,29 @@ fi
 
 # ---- 2 原生填充（--no-clear：默认清场步会触发页面重渲染导致 fill 失焦） ----
 if [ "${has:-0}" != "1" ]; then
-  # 0.4.2 实测：页面空闲重排后光标不在 composer 上，直接 fill 会报
-  # 「page moved focus away from the fill target」且一个字都落不进去 → 先原生点进编辑区
-  act click "--selector" ".ProseMirror" >/dev/null
-  sleep 1
-  echo "[1] $(act fill "--selector" ".ProseMirror" "--no-clear" "--value" "$msg")"
-  sleep 1
-  st2="$(composer_state)"
-  ok="$(printf '%s' "$st2" | python3 -c 'import json,sys
-d=json.load(sys.stdin); print(1 if d["head"]==sys.argv[1] else 0)' "$(python3 -c 'import sys; print(sys.argv[1][:16])' "$msg")" 2>/dev/null)"
-  [ "$ok" = "1" ] || { echo "ABORT: 填充回读不符（$st2）"; exit 3; }
+  want="$(python3 -c 'import sys; print(sys.argv[1][:16])' "$msg")"
+  ok=0; st2=""
+  for round in 0 1 2; do
+    # 0.4.2 实测：navigate 刚落地或页面空闲重排后，composer 尚未水合完毕，
+    # 直接 fill 报「page moved focus away from the fill target」且一个字都落不进去。
+    # 点进编辑区只拿到 DOM 焦点，不足以完成水合；失败后须用一次真实按键激活再重试。
+    act click "--selector" ".ProseMirror" >/dev/null
+    sleep 1
+    echo "[1] round=$round $(act fill "--selector" ".ProseMirror" "--no-clear" "--value" "$msg")"
+    sleep 1
+    st2="$(composer_state)"
+    ok="$(printf '%s' "$st2" | python3 -c 'import json,sys
+d=json.load(sys.stdin); print(1 if d["head"]==sys.argv[1] else 0)' "$want" 2>/dev/null)"
+    [ "${ok:-0}" = "1" ] && break
+    [ "$round" = "2" ] && break
+    # press 必须带 --selector 才落地：不带时 Meta+A／Backspace 静默无效（实测）
+    act press "x" "--selector" ".ProseMirror" >/dev/null
+    act press "Meta+A" "--selector" ".ProseMirror" >/dev/null
+    act press "Backspace" "--selector" ".ProseMirror" >/dev/null
+    echo "WARMUP round=$round 按键预热后重试"
+    sleep 2
+  done
+  [ "${ok:-0}" = "1" ] || { echo "ABORT: 填充回读不符（$st2）"; exit 3; }
 fi
 
 # ---- 3 挂 GitHub chip ----
