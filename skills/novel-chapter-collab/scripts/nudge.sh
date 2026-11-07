@@ -27,6 +27,10 @@ case "$msg" in
   *$'\n'*) echo "ABORT: 消息含换行——填充可能被当成提交键，请压成单行"; exit 6 ;;
 esac
 
+# 全长期望按 UTF-16 码元计，与 JS .length 同口径（emoji 占 2，Python len 会少算）
+want="$(python3 -c 'import sys; print(sys.argv[1][:16])' "$msg")"
+want_len="$(python3 -c 'import sys; print(len(sys.argv[1].encode("utf-16-le"))//2)' "$msg")"
+
 # sync 取 context+observation；每次动作前都必须重新取（0.4.2 的一次性凭证）
 sync_ids() {
   local out
@@ -102,13 +106,14 @@ printf 'PRE %s\n' "$st"
 case "$st" in SYNC_DENIED*|RETRIED_FAIL*) echo "ABORT: 拿不到页面（见上）"; exit 4 ;; esac
 clen="$(printf '%s' "$st" | python3 -c 'import json,sys; print(json.load(sys.stdin)["len"])' 2>/dev/null)"
 if [ "${clen:-0}" -gt 1 ]; then
-  has="$(printf '%s' "$st" | python3 -c 'import json,sys; print(1 if json.load(sys.stdin)["head"]==sys.argv[1] else 0)' "$(python3 -c 'import sys; print(sys.argv[1][:16])' "$msg")" 2>/dev/null)"
+  has="$(printf '%s' "$st" | python3 -c 'import json,sys
+d=json.load(sys.stdin); print(1 if d["head"]==sys.argv[1] and d["len"]==int(sys.argv[2]) else 0)' "$want" "$want_len" 2>/dev/null)"
   if [ "$has" = "1" ]; then
     echo "SKIP_FILL: composer 已是这条消息"
   elif [ "$force" = "1" ]; then
     # 必须先点进 composer：chip 挂着时焦点可能在 chip 上，Meta+A 选不中正文
     act click "--selector" ".ProseMirror" >/dev/null
-    act press "Meta+A" >/dev/null; act press "Backspace" >/dev/null
+    act press "Meta+A" "--selector" ".ProseMirror" >/dev/null; act press "Backspace" "--selector" ".ProseMirror" >/dev/null
     echo "CLEARED composer（--force）"
   else
     echo "ABORT: composer 里有别的草稿（len=$clen）——不清场不发送；确认可丢再 --force"; exit 7
@@ -117,7 +122,6 @@ fi
 
 # ---- 2 原生填充（--no-clear：默认清场步会触发页面重渲染导致 fill 失焦） ----
 if [ "${has:-0}" != "1" ]; then
-  want="$(python3 -c 'import sys; print(sys.argv[1][:16])' "$msg")"
   ok=0; st2=""
   for round in 0 1 2; do
     # 0.4.2 实测：navigate 刚落地或页面空闲重排后，composer 尚未水合完毕，
@@ -129,13 +133,25 @@ if [ "${has:-0}" != "1" ]; then
     sleep 1
     st2="$(composer_state)"
     ok="$(printf '%s' "$st2" | python3 -c 'import json,sys
-d=json.load(sys.stdin); print(1 if d["head"]==sys.argv[1] else 0)' "$want" 2>/dev/null)"
+d=json.load(sys.stdin); print(1 if d["head"]==sys.argv[1] and d["len"]==int(sys.argv[2]) else 0)' "$want" "$want_len" 2>/dev/null)"
     [ "${ok:-0}" = "1" ] && break
     [ "$round" = "2" ] && break
     # press 必须带 --selector 才落地：不带时 Meta+A／Backspace 静默无效（实测）
     act press "x" "--selector" ".ProseMirror" >/dev/null
     act press "Meta+A" "--selector" ".ProseMirror" >/dev/null
     act press "Backspace" "--selector" ".ProseMirror" >/dev/null
+    sleep 1
+    # 预热按 x 会留字，清场没落地就带污染进下一轮 fill——读回确认，不清空不重试
+    st3="$(composer_state)"
+    left="$(printf '%s' "$st3" | python3 -c 'import json,sys; print(json.load(sys.stdin)["len"])' 2>/dev/null)"
+    if [ "${left:--1}" != "0" ]; then
+      act press "Meta+A" "--selector" ".ProseMirror" >/dev/null
+      act press "Backspace" "--selector" ".ProseMirror" >/dev/null
+      sleep 1
+      st3="$(composer_state)"
+      left="$(printf '%s' "$st3" | python3 -c 'import json,sys; print(json.load(sys.stdin)["len"])' 2>/dev/null)"
+      [ "${left:--1}" = "0" ] || { echo "ABORT: 预热后清场未确认（len=${left:--1}，$st3）"; exit 3; }
+    fi
     echo "WARMUP round=$round 按键预热后重试"
     sleep 2
   done
@@ -161,9 +177,10 @@ printf '%s' "$th" | grep -q '"pressed":"true"' || {
   exit 3; }
 
 # ---- 5 发送前硬校验：正文头 + chip + 思考 ----
-pre="$(read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).find(x => x.offsetParent); const t = Array.from(document.querySelectorAll('button')).find(x => x.offsetParent && x.closest('form') && x.innerText.trim() === '思考'); const f = document.querySelector('form'); return JSON.stringify({head_ok: e ? e.innerText.replace(/\n/g,'').startsWith($(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$(python3 -c 'import sys; print(sys.argv[1][:16])' "$msg")")) : false, chip: f ? (f.innerText||'').split('\n').some(x => x.trim() === 'GitHub') : false, pressed: t ? t.getAttribute('aria-pressed') : 'GONE'}); })()")"
+pre="$(read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).find(x => x.offsetParent); const t = Array.from(document.querySelectorAll('button')).find(x => x.offsetParent && x.closest('form') && x.innerText.trim() === '思考'); const f = document.querySelector('form'); return JSON.stringify({head_ok: e ? e.innerText.replace(/\n/g,'').startsWith($(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$want")) : false, len_ok: e ? e.innerText.replace(/\n/g,'').length === $want_len : false, chip: f ? (f.innerText||'').split('\n').some(x => x.trim() === 'GitHub') : false, pressed: t ? t.getAttribute('aria-pressed') : 'GONE'}); })()")"
 echo "PRE-SEND $pre"
 printf '%s' "$pre" | grep -q '"head_ok":true' || { echo "ABORT: 正文开头不符（未发送）"; exit 3; }
+printf '%s' "$pre" | grep -q '"len_ok":true' || { echo "ABORT: 正文全长不符（未发送）"; exit 3; }
 printf '%s' "$pre" | grep -q '"chip":true' || { echo "ABORT: 无 GitHub chip（未发送）"; exit 3; }
 printf '%s' "$pre" | grep -q '"pressed":"true"' || { echo "ABORT: 思考未开（未发送）"; exit 3; }
 
