@@ -29,6 +29,9 @@ SECTIONS = [
     "本章落名声明",
 ]
 
+# 首生产运行命中（v9-03 派工单 6707735848）：规划席把「按簇预算」写成「按事实簇预算」，同义放行
+ALIASES = {"按事实簇预算": "按簇预算"}
+
 HEADING = re.compile(r"^#{1,6}\s+(.+?)\s*$")
 NUM_PREFIX = re.compile(r"^(?:\d+|[一二三四五六七八九十]+)[.、．:：]?\s*")
 SEP_CELL = re.compile(r"^:?-+:?$")
@@ -50,6 +53,7 @@ def split_sections(text):
             heads.append((i, norm_heading(m.group(1))))
     out = {}
     for k, (i, name) in enumerate(heads):
+        name = ALIASES.get(name, name)
         if name not in SECTIONS or name in out:
             continue
         end = heads[k + 1][0] if k + 1 < len(heads) else len(lines)
