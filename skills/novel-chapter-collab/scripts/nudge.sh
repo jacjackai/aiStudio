@@ -31,14 +31,15 @@ esac
 sync_ids() {
   local out
   out="$(bsk cooperate sync --session "$sess" --json 2>/dev/null)"
+  # 页面 activity 里可能带裸换行/控制字符，标准 json 解析会整段失败 → 先转义再 strict=False
   CTX="$(printf '%s' "$out" | python3 -c 'import json,sys
 try:
-    d=json.load(sys.stdin)
+    d=json.loads(sys.stdin.read(), strict=False)
     print("" if "code" in d else d.get("context_id",""))
 except Exception: print("")')"
   OBS="$(printf '%s' "$out" | python3 -c 'import json,sys
 try:
-    d=json.load(sys.stdin)
+    d=json.loads(sys.stdin.read(), strict=False)
     print("" if "code" in d else (d.get("observation_id") or (d.get("observation") or {}).get("observation_id","")))
 except Exception: print("")')"
   [ -n "$CTX" ] && [ -n "$OBS" ]
@@ -116,6 +117,10 @@ fi
 
 # ---- 2 原生填充（--no-clear：默认清场步会触发页面重渲染导致 fill 失焦） ----
 if [ "${has:-0}" != "1" ]; then
+  # 0.4.2 实测：页面空闲重排后光标不在 composer 上，直接 fill 会报
+  # 「page moved focus away from the fill target」且一个字都落不进去 → 先原生点进编辑区
+  act click "--selector" ".ProseMirror" >/dev/null
+  sleep 1
   echo "[1] $(act fill "--selector" ".ProseMirror" "--no-clear" "--value" "$msg")"
   sleep 1
   st2="$(composer_state)"
