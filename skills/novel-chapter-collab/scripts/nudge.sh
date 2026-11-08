@@ -96,8 +96,10 @@ ref() {
   printf '%s' "$r"
 }
 
+# 量测只取可编辑文本：chip 是 contenteditable=false 节点、挂 chip 后编辑器还补一个尾空格，
+# 用 innerText 全长会把它们算进正文（实测 249→256），故 TreeWalker 跳过 ce=false 再 trimEnd。
 composer_state() {
-  read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).find(x => x.offsetParent); return JSON.stringify({len: e ? e.innerText.replace(/\n/g,'').length : -1, head: e ? e.innerText.replace(/\n/g,'').slice(0,16) : ''}); })()"
+  read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).find(x => x.offsetParent); if (!e) return JSON.stringify({len:-1,head:''}); const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let s='', n; while ((n = w.nextNode())) { if (!n.parentElement.closest('[contenteditable=false]')) s += n.textContent; } const t = s.replace(/\n/g,'').replace(/\s+$/,''); return JSON.stringify({len: t.length, head: t.slice(0,16)}); })()"
 }
 
 # ---- 1 前置检查：composer 必须为空或已是我们这条消息（--force 才允许清场） ----
@@ -177,7 +179,7 @@ printf '%s' "$th" | grep -q '"pressed":"true"' || {
   exit 3; }
 
 # ---- 5 发送前硬校验：正文头 + chip + 思考 ----
-pre="$(read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).find(x => x.offsetParent); const t = Array.from(document.querySelectorAll('button')).find(x => x.offsetParent && x.closest('form') && x.innerText.trim() === '思考'); const f = document.querySelector('form'); return JSON.stringify({head_ok: e ? e.innerText.replace(/\n/g,'').startsWith($(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$want")) : false, len_ok: e ? e.innerText.replace(/\n/g,'').length === $want_len : false, chip: f ? (f.innerText||'').split('\n').some(x => x.trim() === 'GitHub') : false, pressed: t ? t.getAttribute('aria-pressed') : 'GONE'}); })()")"
+pre="$(read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).find(x => x.offsetParent); const t = Array.from(document.querySelectorAll('button')).find(x => x.offsetParent && x.closest('form') && x.innerText.trim() === '思考'); const f = document.querySelector('form'); let txt = ''; if (e) { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { if (!n.parentElement.closest('[contenteditable=false]')) txt += n.textContent; } txt = txt.replace(/\n/g,'').replace(/\s+$/,''); } return JSON.stringify({head_ok: e ? txt.startsWith($(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$want")) : false, len_ok: e ? txt.length === $want_len : false, chip: f ? (f.innerText||'').split('\n').some(x => x.trim() === 'GitHub') : false, pressed: t ? t.getAttribute('aria-pressed') : 'GONE'}); })()")"
 echo "PRE-SEND $pre"
 printf '%s' "$pre" | grep -q '"head_ok":true' || { echo "ABORT: 正文开头不符（未发送）"; exit 3; }
 printf '%s' "$pre" | grep -q '"len_ok":true' || { echo "ABORT: 正文全长不符（未发送）"; exit 3; }
