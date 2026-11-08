@@ -72,7 +72,7 @@ def scan(path, names, pov, strict):
 def main():
     ap = argparse.ArgumentParser(description="POV 命名时序定位（首现早于介绍）")
     ap.add_argument("chapters", nargs="+")
-    ap.add_argument("--names", required=True, help="逗号分隔的出场人名")
+    ap.add_argument("--names", required=True, help="逗号分隔的出场人名（不是文件路径）")
     ap.add_argument("--pov", default="", help="逗号分隔的 POV 主角名，跳过")
     ap.add_argument("--strict", action="store_true", help="有命中则 rc 2")
     ap.add_argument("--json", action="store_true")
@@ -82,6 +82,11 @@ def main():
     pov = {n.strip() for n in args.pov.split(",") if n.strip()}
     if not names:
         print("ERR --names 为空", file=sys.stderr)
+        return 3
+    # 误把文件路径喂给 --names 会静默返回「名单内无人物出现」的空心读数（2026-11-08 实测）
+    paths = [n for n in names if "/" in n or "\\" in n or n.endswith((".md", ".txt"))]
+    if paths:
+        print(f"ERR --names 是逗号分隔的人名名单，不是文件路径：{', '.join(paths)}", file=sys.stderr)
         return 3
 
     results = {}
@@ -93,6 +98,10 @@ def main():
         rows, hits = scan(ch, names, pov, args.strict)
         total += len(hits)
         results[ch] = {"rows": rows, "hits": hits}
+
+    if not any(r["rows"] for r in results.values()):
+        print("WARN 名单内无任何人物在正文出现——空心读数：核对 --names 与本章出场人物；空心读数不算证据",
+              file=sys.stderr)
 
     if args.json:
         print(json.dumps(results, ensure_ascii=False, indent=2))

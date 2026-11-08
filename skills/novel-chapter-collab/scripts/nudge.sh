@@ -37,7 +37,7 @@ done
 
 self_test() {
   python3 - "$0" "${SELF_TEST_VERBOSE:-0}" <<'PY'
-import pathlib, sys
+import pathlib, re, sys
 
 src = pathlib.Path(sys.argv[1]).read_text(encoding='utf-8')
 verbose = sys.argv[2] == '1'
@@ -119,6 +119,20 @@ poll = src.count('for i in 1 2 3 4 5 6 7' + ' 8 9 10 11 12')
 urlf = src.count('start_' + 'url')
 check('G 投递确认轮询', usr >= 1 and poll == 1 and urlf >= 2,
       f'user 节点判据 {usr} 处（需 ≥1）＋12 次有界轮询 {poll} 处（需 1）＋URL 跳转兜底 {urlf} 处（需 ≥2）')
+
+# H. 投递确认 mark 避开 URL 段：页面把裸 URL 渲染成链接节点，跨进 URL 的前 24 字会假报未投递
+#    （2026-11-08 实测）；mark 只取 URL 之外的文本段，旧写法（直接截前 24 字）须绝迹。
+naive_mark = src.count('sys.argv[1]' + '[:24]')
+sample = '[qoder]｜v9-03 判词：https://github.com/a/b 见上'
+m = ([s.strip() for s in re.split(r'https?://\S+', sample) if len(s.strip()) >= 8] or [sample])[0][:24]
+check('H URL mark 避开链接段', naive_mark == 0 and 'http' not in m and m in sample,
+      f'旧截断 {naive_mark} 处（需 0）＋样串 mark={m!r}')
+
+# I. --dry-run 残留幂等：chip 已挂／思考已开时跳过，再点一次是摘掉／关掉（2026-11-08 实测）
+skip_chip = src.count('CHIP already attached')
+skip_th = src.count('THINK already on')
+check('I 残留幂等', skip_chip >= 1 and skip_th >= 1,
+      f'chip 跳过 {skip_chip} 处（需 ≥1）＋思考跳过 {skip_th} 处（需 ≥1）')
 
 if fails:
     print('SELF-TEST FAIL: ' + '、'.join(fails))
@@ -276,19 +290,31 @@ d=json.load(sys.stdin); print(1 if d["head"]==sys.argv[1] and d["len"]==int(sys.
   [ "${ok:-0}" = "1" ] || { echo "ABORT: 填充回读不符（$st2）"; exit 3; }
 fi
 
-# ---- 3 挂 GitHub chip ----
-echo "[2] $(act click "$(ref 'button "添加文件')")"
-sleep 2
-echo "[3] $(act click "$(ref 'button "GitHub ')")"
-sleep 2
-chip="$(read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).find(x => x.offsetParent); if (!e) return JSON.stringify({chip:false,no_editor:true}); const chip = Array.from(e.querySelectorAll('span,button,a,div')).some(x => x.children.length === 0 && x.textContent.trim() === 'GitHub' && x.closest('[contenteditable=false]')); return JSON.stringify({chip}); })()")"
+# ---- 3 挂 GitHub chip（幂等：--dry-run 留下的 chip 直接复用；再点一次会摘掉） ----
+chip_js="(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).find(x => x.offsetParent); if (!e) return JSON.stringify({chip:false,no_editor:true}); const chip = Array.from(e.querySelectorAll('span,button,a,div')).some(x => x.children.length === 0 && x.textContent.trim() === 'GitHub' && x.closest('[contenteditable=false]')); return JSON.stringify({chip}); })()"
+chip="$(read_js "$chip_js")"
+if printf '%s' "$chip" | grep -q '"chip":true'; then
+  echo "[2-3] CHIP already attached（跳过挂载）"
+else
+  echo "[2] $(act click "$(ref 'button "添加文件')")"
+  sleep 2
+  echo "[3] $(act click "$(ref 'button "GitHub ')")"
+  sleep 2
+  chip="$(read_js "$chip_js")"
+fi
 echo "CHIP $chip"
 printf '%s' "$chip" | grep -q '"chip":true' || { echo "ABORT: 无 GitHub chip（未发送）"; exit 3; }
 
-# ---- 4 开思考（每轮复位，必须重开；disabled = 通道死亡） ----
-echo "[4] $(act click "$(ref 'button "思考"$')")"
-sleep 2
-th="$(read_js "(() => { const t = Array.from(document.querySelectorAll('button')).find(x => x.offsetParent && x.closest('form') && x.innerText.trim() === '思考'); return JSON.stringify({pressed: t ? t.getAttribute('aria-pressed') : 'GONE', disabled: t ? t.disabled : 'GONE'}); })()")"
+# ---- 4 开思考（挂 chip 会复位它；已开则跳过，再点会关掉；disabled = 通道死亡） ----
+th_js="(() => { const t = Array.from(document.querySelectorAll('button')).find(x => x.offsetParent && x.closest('form') && x.innerText.trim() === '思考'); return JSON.stringify({pressed: t ? t.getAttribute('aria-pressed') : 'GONE', disabled: t ? t.disabled : 'GONE'}); })()"
+th="$(read_js "$th_js")"
+if printf '%s' "$th" | grep -q '"pressed":"true"'; then
+  echo "[4] THINK already on（跳过）"
+else
+  echo "[4] $(act click "$(ref 'button "思考"$')")"
+  sleep 2
+  th="$(read_js "$th_js")"
+fi
 echo "THINK $th"
 printf '%s' "$th" | grep -q '"pressed":"true"' || {
   printf '%s' "$th" | grep -q '"disabled":true' && echo "ABORT: 思考按钮 disabled＝通道已死，请迁移会话（未发送）" || echo "ABORT: 思考未开（未发送）"
@@ -309,7 +335,17 @@ if [ "$dry" = "1" ]; then echo "DRY-RUN: 全部前置通过，未发送"; exit 0
 # 正文暂不入 DOM），6 秒一次核对会假报未投递。改为有界轮询：composer 清空＋首 24 字命中即确认。
 echo "[5] $(act click "$(ref 'button "发送"$')")"
 sleep 6
-mark="$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1][:24]))' "$msg")"
+# 含裸 URL 的消息：页面把 URL 渲染成链接节点，mark 跨进 URL 段就匹配不上（2026-11-08 实测假阴性）。
+# mark 只取 URL 之外的文本段（优先开头，否则第一个 ≥8 字的段）；纯 URL 消息退回原样并提示人工核。
+mark="$(python3 - "$msg" <<'PY'
+import json, re, sys
+msg = sys.argv[1]
+segs = [s.strip() for s in re.split(r'https?://\S+', msg)]
+segs = [s for s in segs if len(s) >= 8]
+print(json.dumps((segs[0] if segs else msg)[:24]))
+PY
+)"
+case "$msg" in *http*) echo "NOTE 消息含 URL：mark 已避开链接段" ;; esac
 conf=""
 conf_ok() {
   printf '%s' "$1" | python3 -c 'import json,sys
@@ -329,6 +365,6 @@ for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
 done
 echo "[6] $conf"
 [ "$(conf_ok "$conf")" = "1" ] || {
-  echo "ABORT: 投递未确认（thread 未命中或 composer 未清空）——先查页面，不要重发" >&2
+  echo "ABORT: 投递未确认（thread 未命中或 composer 未清空）——先查页面，不要重发；消息含 URL 时先排除链接渲染造成的 mark 假阴性" >&2
   exit 5; }
 echo "DELIVERY CONFIRMED"
