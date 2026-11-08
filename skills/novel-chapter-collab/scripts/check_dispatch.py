@@ -1,19 +1,25 @@
 #!/usr/bin/env python3
 """派工前完整性闸：只检派工单产物结构，缺项即不投写手席。
 
-口径（issue #24 续轮裁决 6707710717，2026-11-07；第 5 查随 issue #25 P1 于 2026-11-08 增加）：
-最小检查项限定为五条——
+口径（issue #24 续轮裁决 6707710717，2026-11-07；第 5 查随 issue #25 P1、
+第 6、7 查于 2026-11-08 增加）：
+最小检查项限定为七条——
   1. 六节标题齐全（模板 templates/dispatch-sheet.md 的六节）；
   2. 必落事实逐项有编号（第 2 节表格每行首格非占位；至少一行事实）；
   3. 第 5 节明确填写（允许「无（不授权合并）」，不接受留空或占位）；
   4. 第 6 节落名声明不超过三行（按模板表格数据行计数；无表格＝未按声明栏填写）；
   5. 第 2 节含「关系线」事实行：第二格非占位，且写规范「无」「无（不承担）」
-     或在分隔符切出的独立字段里标注阶段（建立／推进／兑现）。
+     或在分隔符切出的独立字段里标注阶段（建立／推进／兑现）；
+  6. 第 1 节「主场景手段」字段存在，且取值在六选一内
+     （核验／交涉／动手／移动／决断／劳动）；
+  7. 第 2 节每项事实标「必见」或「背景」，且必见 1 件（2 件须在格内写明理由，
+     超过 2 件即不退）。
 
 边界：不判内容质量，不检查事实 ID 的语义正确性，不做自动拆章建议，
 不是针对写手正文的闸。它是拦截旧格式（如「六拍不可增删」清单）的上游护栏。
 关系线第 5 查只核「路由指针存在且指向大纲 §4」，不判关系是否成立——落地举证在
-novel-dialogue 验收记录第 7 项。
+novel-dialogue 验收记录第 7 项。第 6 查不判手段选得对不对；第 7 查不判哪件该必见。
+相邻三章手段同型的复核在十问 Q1 判词，本脚本只保证字段存在且合法。
 HTML 注释视为填写说明，不计入内容。
 
 rc: 0=完整性通过  2=有缺项（不投写手席）  3=参数或文件错误
@@ -42,6 +48,12 @@ REL_STAGES = ("建立", "推进", "兑现")
 # 「无」只认规范写法；阶段必须是分隔符切出的独立字段，避免「尚未建立」「不推进」误判
 REL_NONE_RE = re.compile(r'^无(?:（不承担）)?$')
 REL_FIELD_SPLIT = re.compile(r'[｜|:：,，;；、/／\s（）()\[\]【】]')
+
+# 主场景手段（2026-11-08）：相邻三章同型由十问 Q1 复核，本脚本只核字段与取值
+MEANS = ("核验", "交涉", "动手", "移动", "决断", "劳动")
+MEANS_RE = re.compile(r'主场景手段\s*[:：]\s*(.+)$')
+# 必见／背景分级（2026-11-08）：格内可带括号理由
+GRADE_RE = re.compile(r'^(必见|背景)\s*(?:[（(]([^）)]*)[）)])?$')
 
 HEADING = re.compile(r"^#{1,6}\s+(.+?)\s*$")
 NUM_PREFIX = re.compile(r"^(?:\d+|[一二三四五六七八九十]+)[.、．:：]?\s*")
@@ -92,6 +104,43 @@ def relation_state(target):
         return 'none'
     fields = [f for f in REL_FIELD_SPLIT.split(cell) if f]
     return 'stage' if any(f in REL_STAGES for f in fields) else None
+
+
+def parse_means(lines):
+    """第 1 节「主场景手段：X」；去掉尖括号、括号理由与标点后返回取值，找不到返回 None。"""
+    for ln in lines:
+        text = COMMENT.sub("", ln).strip()
+        m = MEANS_RE.search(text)
+        if not m:
+            continue
+        raw = re.sub(r'[<>\s]', '', m.group(1))
+        raw = re.sub(r'[（(].*?[）)]', '', raw)
+        return raw.strip('。.／/、,，;；')
+    return None
+
+
+def grade_rows(rows):
+    """返回 (未标级行号, 必见数, 背景数, 带理由的必见数)；关系线行不参与分级。"""
+    missing, n_seen, n_bg, n_reason = [], 0, 0, 0
+    for n, cells in enumerate(rows, 1):
+        if cells and cells[0].strip() in REL_IDS:
+            continue
+        hit = None
+        for c in cells[1:]:
+            m = GRADE_RE.match(c.strip())
+            if m:
+                hit = m
+                break
+        if not hit:
+            missing.append(str(n))
+            continue
+        if hit.group(1) == "必见":
+            n_seen += 1
+            if (hit.group(2) or "").strip():
+                n_reason += 1
+        else:
+            n_bg += 1
+    return missing, n_seen, n_bg, n_reason
 
 
 def table_rows(lines):
@@ -180,11 +229,39 @@ def check(path):
     if rel_result:
         results.append(rel_result)
 
+    if SECTIONS[0] in secs:
+        means = parse_means(secs[SECTIONS[0]])
+        if means is None:
+            ok, detail = False, "第 1 节缺「主场景手段」字段（核验／交涉／动手／移动／决断／劳动）"
+        elif means not in MEANS:
+            ok, detail = False, f"主场景手段「{means}」不在取值内（核验／交涉／动手／移动／决断／劳动）"
+        else:
+            ok, detail = True, f"主场景手段＝{means}"
+        results.append({"check": "6 主场景手段", "ok": ok, "detail": detail})
+
+    if SECTIONS[1] in secs:
+        rows, _ = table_rows(secs[SECTIONS[1]])
+        missing, n_seen, n_bg, n_reason = grade_rows(rows)
+        problems = []
+        if missing:
+            problems.append("未标必见／背景：第 " + "、".join(missing) + " 行")
+        if n_seen == 0:
+            problems.append("没有必见项（每章 1 件）")
+        elif n_seen > 2:
+            problems.append(f"必见 {n_seen} 件，超过 2 件上限")
+        elif n_seen == 2 and n_reason < 2:
+            problems.append("必见 2 件须逐件在格内写明理由")
+        results.append({
+            "check": "7 必见／背景分级",
+            "ok": not problems,
+            "detail": "；".join(problems) if problems else f"必见 {n_seen}｜背景 {n_bg}",
+        })
+
     return results
 
 
 def main():
-    ap = argparse.ArgumentParser(description="派工前完整性闸（issue #24 裁决 6707710717＋issue #25 P1，只检结构五查）")
+    ap = argparse.ArgumentParser(description="派工前完整性闸（issue #24 裁决 6707710717＋issue #25 P1＋2026-11-08 主场景手段／分级，只检结构七查）")
     ap.add_argument("sheets", nargs="+", help="已填写的派工单 markdown（可多份）")
     ap.add_argument("--json", action="store_true", help="输出 JSON")
     args = ap.parse_args()

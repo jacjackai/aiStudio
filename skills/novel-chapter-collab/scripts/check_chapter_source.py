@@ -25,7 +25,7 @@
        （交稿自查只写「以机检结果为准」），该项不进入新稿交付、不构成检查项。
   表格解析：转义竖线 `\\|` 不切分；表头后须紧跟同格数的分隔行（`|---|`）。
   锚点约定：行号必须紧邻引文（`L12「…」`／`L12：「…」`／`第12行「…」`）；行号与引文
-  之间夹了说明文字的不视为锚点，不参与校验。C1—C5 任一条内的锚点都参与校验。
+  之间夹了说明文字的不视为锚点，不参与校验。C1—C7 任一条内的锚点都参与校验。
 
 rc: 0=通过  2=本地与来源不一致／交付格式硬闸未过  3=找不到合规草稿  4=不是完整草稿  5=gh/网络错误
 """
@@ -372,7 +372,7 @@ def main():
     ap.add_argument('--comment-id', default=None)
     ap.add_argument('--min-chars', type=int, default=1500)
     ap.add_argument('--require-selfcheck', action='store_true',
-                    help='交付须含「## 交稿自查」栏（v9-04 起的章节启用；旧章复验不加）')
+                    help='交付须含「## 交稿自查」栏（C1—C7；v9-04 起的章节启用；旧章复验不加）')
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument('--extract', action='store_true', help='从评论逐字提取并写本地文件+sidecar')
     g.add_argument('--stdout', action='store_true', help='只打印提取正文，不写文件')
@@ -394,7 +394,7 @@ def main():
     body = c.get('body') or ''
     if not SELFCHECK_RE.search(body):
         if a.require_selfcheck:
-            print('不是完整交付: 缺「## 交稿自查」栏（C1—C5 五条必答）', file=sys.stderr)
+            print('不是完整交付: 缺「## 交稿自查」栏（C1—C7 七条必答）', file=sys.stderr)
             sys.exit(4)
         print('WARN 该评论缺「## 交稿自查」栏（旧章可忽略；v9-04 起须加 --require-selfcheck）',
               file=sys.stderr)
