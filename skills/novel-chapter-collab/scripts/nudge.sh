@@ -9,9 +9,13 @@
 # 官方 wait→sync 恢复路径是空转）。现在：打字一律走 `bsk fill --no-clear`（原生填充，不清场），
 # 清场走原生 Meta+A + Backspace，点击/按键一律用原生 click/press。禁止在任何 evaluate 里写 DOM 文本。
 #
-# 2026-11-08 加固定回归自测（issue #25 P6）：四项——composer 选择器、清场后长度 0、
-# GitHub chip 不计入全长、UTF-16 长度核算（测试串含 BMP＋补充平面）。任何一项失败 rc 5，
-# 且在发送前退出；真实投递每次先跑同一套自测，不允许「自测失败但继续发送」。
+# 2026-11-08 加固定回归自测（issue #25 P6；现七项 A—G）：composer 可见选择器、清场后长度 0、
+# GitHub chip 不计入全长、UTF-16 长度核算（测试串含 BMP＋补充平面），另加动作目标唯一、
+# chip 节点判据、投递确认轮询。任何一项失败 rc 5，且在发送前退出；
+# 真实投递每次先跑同一套自测，不允许「自测失败但继续发送」。
+# 2026-11-08 补：SPA 切会话后页面会残留隐藏 .ProseMirror（实测新聊天页 2 个：旧节点藏旧草稿、
+# 新节点为空），选择器因「matched 2 elements」拒动、fill 落到旧节点。点/填/按键改走快照 ref
+# （快照只列可见节点），并把「动作不许直连 .ProseMirror」纳入自测。
 set -uo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 
@@ -90,6 +94,31 @@ bmp = sum(1 for ch in TEST if ord(ch) <= 0xFFFF)
 sup = sum(1 for ch in TEST if ord(ch) > 0xFFFF)
 check('D UTF-16 长度核算', sup >= 1 and bmp >= 1 and u16(TEST) == len(TEST) + sup,
       f'{TEST!r} BMP={bmp} 补充平面={sup} len={len(TEST)} u16={u16(TEST)}')
+
+# E. 动作目标唯一：同一页面可能有隐藏编辑器（新聊天页实测 2 个 .ProseMirror），
+#    选择器会因「matched 2 elements」拒动或落到旧节点；点/填/按键只许走快照 ref。
+bad_sel = src.count('--selector" ' + '".ProseMirror"')
+calls = src.count('"$(composer' + '_ref)"')
+check('E 动作目标唯一', bad_sel == 0 and calls >= 10,
+      f'直连选择器 {bad_sel} 处（需 0）＋composer_ref {calls} 处（需 ≥10）')
+
+# F. GitHub chip 判据：chip 是编辑器内的 ce=false mention，innerText 不换行，
+#    按行匹配会假报缺失（实测 form.innerText 显示为「…复核。GitHub 思考」一行）。
+legacy_chip = src.count("split('" + "\\n').some(x => x.trim() === 'GitHub')")
+chip_mark = ("x.children.length === 0 && x.textContent.trim" +
+             "() === 'GitHub' && x.closest('[contenteditable=false]')")
+chip_hits = src.count(chip_mark)
+check('F GitHub chip 判据', legacy_chip == 0 and chip_hits >= 2,
+      f'按行匹配 {legacy_chip} 处（需 0）＋chip 节点判据 {chip_hits} 处（需 ≥2：挂 chip 后与发送前各一）')
+
+# G. 投递确认：带 chip 的消息发出后连接器先拉 issue/commit，正文延迟入 DOM；
+#    新聊天生成期间 user 消息甚至不渲染（实测 body/outerHTML 都查不到）。
+#    确认须有界轮询，并允许「composer 清空＋URL 跳到 /c/」作为新线程的投递事实。
+usr = src.count('[data-message-author-role=' + 'user]')
+poll = src.count('for i in 1 2 3 4 5 6 7' + ' 8 9 10 11 12')
+urlf = src.count('start_' + 'url')
+check('G 投递确认轮询', usr >= 1 and poll == 1 and urlf >= 2,
+      f'user 节点判据 {usr} 处（需 ≥1）＋12 次有界轮询 {poll} 处（需 1）＋URL 跳转兜底 {urlf} 处（需 ≥2）')
 
 if fails:
     print('SELF-TEST FAIL: ' + '、'.join(fails))
@@ -177,6 +206,9 @@ ref() {
   printf '%s' "$r"
 }
 
+# composer 目标：快照只列可见节点，能绕开 SPA 残留的隐藏编辑器；每次动作前重取，不缓存。
+composer_ref() { ref 'textbox "询问 ChatGPT"'; }
+
 # 量测只取可编辑文本：chip 是 contenteditable=false 节点、挂 chip 后编辑器还补一个尾空格，
 # 用 innerText 全长会把它们算进正文（实测 249→256），故 TreeWalker 跳过 ce=false 再 trimEnd。
 composer_state() {
@@ -184,6 +216,9 @@ composer_state() {
 }
 
 # ---- 1 前置检查：composer 必须为空或已是我们这条消息（--force 才允许清场） ----
+# 记下发送前 URL：新聊天首条消息发出后页面会跳到 /c/…，这是比正文回读更硬的事实
+# （实测新聊天线程在生成期间不把 user 消息放进 DOM，body.innerText 与 outerHTML 都查不到）。
+start_url="$(read_js "location.href" | tr -d '[:space:]')"
 st="$(composer_state)"
 printf 'PRE %s\n' "$st"
 case "$st" in SYNC_DENIED*|RETRIED_FAIL*) echo "ABORT: 拿不到页面（见上）"; exit 4 ;; esac
@@ -195,8 +230,8 @@ d=json.load(sys.stdin); print(1 if d["head"]==sys.argv[1] and d["len"]==int(sys.
     echo "SKIP_FILL: composer 已是这条消息"
   elif [ "$force" = "1" ]; then
     # 必须先点进 composer：chip 挂着时焦点可能在 chip 上，Meta+A 选不中正文
-    act click "--selector" ".ProseMirror" >/dev/null
-    act press "Meta+A" "--selector" ".ProseMirror" >/dev/null; act press "Backspace" "--selector" ".ProseMirror" >/dev/null
+    act click "$(composer_ref)" >/dev/null
+    act press "Meta+A" "--ref" "$(composer_ref)" >/dev/null; act press "Backspace" "--ref" "$(composer_ref)" >/dev/null
     echo "CLEARED composer（--force）"
   else
     echo "ABORT: composer 里有别的草稿（len=$clen）——不清场不发送；确认可丢再 --force"; exit 7
@@ -210,26 +245,26 @@ if [ "${has:-0}" != "1" ]; then
     # 0.4.2 实测：navigate 刚落地或页面空闲重排后，composer 尚未水合完毕，
     # 直接 fill 报「page moved focus away from the fill target」且一个字都落不进去。
     # 点进编辑区只拿到 DOM 焦点，不足以完成水合；失败后须用一次真实按键激活再重试。
-    act click "--selector" ".ProseMirror" >/dev/null
+    act click "$(composer_ref)" >/dev/null
     sleep 1
-    echo "[1] round=$round $(act fill "--selector" ".ProseMirror" "--no-clear" "--value" "$msg")"
+    echo "[1] round=$round $(act fill "--ref" "$(composer_ref)" "--no-clear" "--value" "$msg")"
     sleep 1
     st2="$(composer_state)"
     ok="$(printf '%s' "$st2" | python3 -c 'import json,sys
 d=json.load(sys.stdin); print(1 if d["head"]==sys.argv[1] and d["len"]==int(sys.argv[2]) else 0)' "$want" "$want_len" 2>/dev/null)"
     [ "${ok:-0}" = "1" ] && break
     [ "$round" = "2" ] && break
-    # press 必须带 --selector 才落地：不带时 Meta+A／Backspace 静默无效（实测）
-    act press "x" "--selector" ".ProseMirror" >/dev/null
-    act press "Meta+A" "--selector" ".ProseMirror" >/dev/null
-    act press "Backspace" "--selector" ".ProseMirror" >/dev/null
+    # press 必须带 ref 才落地：不带时 Meta+A／Backspace 静默无效（实测）
+    act press "x" "--ref" "$(composer_ref)" >/dev/null
+    act press "Meta+A" "--ref" "$(composer_ref)" >/dev/null
+    act press "Backspace" "--ref" "$(composer_ref)" >/dev/null
     sleep 1
     # 预热按 x 会留字，清场没落地就带污染进下一轮 fill——读回确认，不清空不重试
     st3="$(composer_state)"
     left="$(printf '%s' "$st3" | python3 -c 'import json,sys; print(json.load(sys.stdin)["len"])' 2>/dev/null)"
     if [ "${left:--1}" != "0" ]; then
-      act press "Meta+A" "--selector" ".ProseMirror" >/dev/null
-      act press "Backspace" "--selector" ".ProseMirror" >/dev/null
+      act press "Meta+A" "--ref" "$(composer_ref)" >/dev/null
+      act press "Backspace" "--ref" "$(composer_ref)" >/dev/null
       sleep 1
       st3="$(composer_state)"
       left="$(printf '%s' "$st3" | python3 -c 'import json,sys; print(json.load(sys.stdin)["len"])' 2>/dev/null)"
@@ -246,7 +281,7 @@ echo "[2] $(act click "$(ref 'button "添加文件')")"
 sleep 2
 echo "[3] $(act click "$(ref 'button "GitHub ')")"
 sleep 2
-chip="$(read_js "(() => { const f = document.querySelector('form'); if (!f) return 'NO_FORM'; const t = f.innerText || ''; return JSON.stringify({chip: t.split('\n').some(x => x.trim() === 'GitHub')}); })()")"
+chip="$(read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).find(x => x.offsetParent); if (!e) return JSON.stringify({chip:false,no_editor:true}); const chip = Array.from(e.querySelectorAll('span,button,a,div')).some(x => x.children.length === 0 && x.textContent.trim() === 'GitHub' && x.closest('[contenteditable=false]')); return JSON.stringify({chip}); })()")"
 echo "CHIP $chip"
 printf '%s' "$chip" | grep -q '"chip":true' || { echo "ABORT: 无 GitHub chip（未发送）"; exit 3; }
 
@@ -260,7 +295,7 @@ printf '%s' "$th" | grep -q '"pressed":"true"' || {
   exit 3; }
 
 # ---- 5 发送前硬校验：正文头 + chip + 思考 ----
-pre="$(read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).find(x => x.offsetParent); const t = Array.from(document.querySelectorAll('button')).find(x => x.offsetParent && x.closest('form') && x.innerText.trim() === '思考'); const f = document.querySelector('form'); let txt = ''; if (e) { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { if (!n.parentElement.closest('[contenteditable=false]')) txt += n.textContent; } txt = txt.replace(/\n/g,'').replace(/\s+$/,''); } return JSON.stringify({head_ok: e ? txt.startsWith($(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$want")) : false, len_ok: e ? txt.length === $want_len : false, chip: f ? (f.innerText||'').split('\n').some(x => x.trim() === 'GitHub') : false, pressed: t ? t.getAttribute('aria-pressed') : 'GONE'}); })()")"
+pre="$(read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).find(x => x.offsetParent); const t = Array.from(document.querySelectorAll('button')).find(x => x.offsetParent && x.closest('form') && x.innerText.trim() === '思考'); let txt = ''; if (e) { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { if (!n.parentElement.closest('[contenteditable=false]')) txt += n.textContent; } txt = txt.replace(/\n/g,'').replace(/\s+$/,''); } return JSON.stringify({head_ok: e ? txt.startsWith($(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$want")) : false, len_ok: e ? txt.length === $want_len : false, chip: e ? Array.from(e.querySelectorAll('span,button,a,div')).some(x => x.children.length === 0 && x.textContent.trim() === 'GitHub' && x.closest('[contenteditable=false]')) : false, pressed: t ? t.getAttribute('aria-pressed') : 'GONE'}); })()")"
 echo "PRE-SEND $pre"
 printf '%s' "$pre" | grep -q '"head_ok":true' || { echo "ABORT: 正文开头不符（未发送）"; exit 3; }
 printf '%s' "$pre" | grep -q '"len_ok":true' || { echo "ABORT: 正文全长不符（未发送）"; exit 3; }
@@ -269,13 +304,31 @@ printf '%s' "$pre" | grep -q '"pressed":"true"' || { echo "ABORT: 思考未开�
 
 if [ "$dry" = "1" ]; then echo "DRY-RUN: 全部前置通过，未发送"; exit 0; fi
 
-# ---- 6 发送并做「投递确认」（一次性事实核对，不等回帖：回帖监听是 wait_reply.sh 的事） ----
+# ---- 6 发送并做「投递确认」（有界轮询事实核对，不等回帖：回帖监听是 wait_reply.sh 的事） ----
+# 带 GitHub chip 的消息发送后，连接器会先拉取 issue/commit（实测页面停在「获取…」占位，
+# 正文暂不入 DOM），6 秒一次核对会假报未投递。改为有界轮询：composer 清空＋首 24 字命中即确认。
 echo "[5] $(act click "$(ref 'button "发送"$')")"
 sleep 6
 mark="$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1][:24]))' "$msg")"
-conf="$(read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).find(x => x.offsetParent); return JSON.stringify({in_thread: document.body.innerText.includes($mark), composer: e ? e.innerText.replace(/\n/g,'').length : -1, title: document.title}); })()")"
+conf=""
+conf_ok() {
+  printf '%s' "$1" | python3 -c 'import json,sys
+try:
+    d = json.loads(sys.stdin.read())
+except Exception:
+    print(0); raise SystemExit
+url = d.get("url") or ""
+new_thread = url.startswith("https://chatgpt.com/c/") and url != sys.argv[1]
+print(1 if d.get("composer") == 0 and (d.get("in_thread") is True or new_thread) else 0)' "$start_url"
+}
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+  conf="$(read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).find(x => x.offsetParent); const u = Array.from(document.querySelectorAll('[data-message-author-role=user]')); const hit = document.body.innerText.includes($mark) || u.some(x => x.innerText.includes($mark)); return JSON.stringify({in_thread: hit, users: u.length, composer: e ? e.innerText.replace(/\n/g,'').length : -1, title: document.title, url: location.href}); })()")"
+  [ "$(conf_ok "$conf")" = "1" ] && break
+  [ "$i" = "12" ] && break
+  sleep 5
+done
 echo "[6] $conf"
-printf '%s' "$conf" | grep -q '"in_thread":true' && printf '%s' "$conf" | grep -q '"composer":0' || {
+[ "$(conf_ok "$conf")" = "1" ] || {
   echo "ABORT: 投递未确认（thread 未命中或 composer 未清空）——先查页面，不要重发" >&2
   exit 5; }
 echo "DELIVERY CONFIRMED"
