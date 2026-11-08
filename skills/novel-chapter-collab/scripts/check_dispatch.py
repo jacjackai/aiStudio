@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """派工前完整性闸：只检派工单产物结构，缺项即不投写手席。
 
-口径（issue #24 续轮裁决 6707710717，2026-11-07）：
-最小检查项限定为四条——
+口径（issue #24 续轮裁决 6707710717，2026-11-07；第 5 查随 issue #25 P1 于 2026-11-08 增加）：
+最小检查项限定为五条——
   1. 六节标题齐全（模板 templates/dispatch-sheet.md 的六节）；
   2. 必落事实逐项有编号（第 2 节表格每行首格非占位；至少一行事实）；
   3. 第 5 节明确填写（允许「无（不授权合并）」，不接受留空或占位）；
-  4. 第 6 节落名声明不超过三行（按模板表格数据行计数；无表格＝未按声明栏填写）。
+  4. 第 6 节落名声明不超过三行（按模板表格数据行计数；无表格＝未按声明栏填写）；
+  5. 第 2 节含「关系线」事实行：第二格非占位，且写规范「无」「无（不承担）」
+     或在分隔符切出的独立字段里标注阶段（建立／推进／兑现）。
 
 边界：不判内容质量，不检查事实 ID 的语义正确性，不做自动拆章建议，
 不是针对写手正文的闸。它是拦截旧格式（如「六拍不可增删」清单）的上游护栏。
+关系线第 5 查只核「路由指针存在且指向大纲 §4」，不判关系是否成立——落地举证在
+novel-dialogue 验收记录第 7 项。
 HTML 注释视为填写说明，不计入内容。
 
 rc: 0=完整性通过  2=有缺项（不投写手席）  3=参数或文件错误
@@ -31,6 +35,13 @@ SECTIONS = [
 
 # 首生产运行命中（v9-03 派工单 6707735848）：规划席把「按簇预算」写成「按事实簇预算」，同义放行
 ALIASES = {"按事实簇预算": "按簇预算"}
+
+# 关系线路由行（issue #25 P1）：首格写法允许两种
+REL_IDS = {"关系线", "关系线事实"}
+REL_STAGES = ("建立", "推进", "兑现")
+# 「无」只认规范写法；阶段必须是分隔符切出的独立字段，避免「尚未建立」「不推进」误判
+REL_NONE_RE = re.compile(r'^无(?:（不承担）)?$')
+REL_FIELD_SPLIT = re.compile(r'[｜|:：,，;；、/／\s（）()\[\]【】]')
 
 HEADING = re.compile(r"^#{1,6}\s+(.+?)\s*$")
 NUM_PREFIX = re.compile(r"^(?:\d+|[一二三四五六七八九十]+)[.、．:：]?\s*")
@@ -74,6 +85,15 @@ def is_placeholder(s):
     return not re.search(r"[\u4e00-\u9fffA-Za-z0-9]", s)
 
 
+def relation_state(target):
+    """返回 'none'／'stage'／None。只认规范「无」或独立字段里的阶段词。"""
+    cell = target.strip().rstrip('。.')
+    if REL_NONE_RE.fullmatch(cell):
+        return 'none'
+    fields = [f for f in REL_FIELD_SPLIT.split(cell) if f]
+    return 'stage' if any(f in REL_STAGES for f in fields) else None
+
+
 def table_rows(lines):
     """返回 (数据行列表, 是否出现过表格)。首行视为表头，分隔行跳过。"""
     rows, has_table, in_table = [], False, False
@@ -96,6 +116,7 @@ def check(path):
     text = pathlib.Path(path).read_text(encoding="utf-8")
     secs = split_sections(text)
     results = []
+    rel_result = None
 
     missing = [name for name in SECTIONS if name not in secs]
     results.append({
@@ -119,6 +140,24 @@ def check(path):
             "detail": "；".join(problems) if problems else f"{len(rows)} 项事实均有编号",
         })
 
+        rel = [c for c in rows if c and c[0].strip() in REL_IDS]
+        if len(rel) != 1:
+            ok, detail = False, ("缺「关系线」事实行（第 2 节；不承担关系线也须写一行「无」）"
+                                 if not rel else "「关系线」事实行出现多次")
+        else:
+            target = rel[0][1] if len(rel[0]) > 1 else ""
+            state = relation_state(target)
+            if is_placeholder(target):
+                ok, detail = False, "关系线事实第二格留空或占位（写「无」或大纲 §4 关系线＋阶段）"
+            elif state is None:
+                ok, detail = False, ("关系线事实须写「无」「无（不承担）」，"
+                                     "或在分隔符切出的独立字段标阶段（建立／推进／兑现）")
+            elif state == "none":
+                ok, detail = True, "关系线事实：本章不承担（无）"
+            else:
+                ok, detail = True, "关系线事实行已标阶段"
+        rel_result = {"check": "5 关系线事实行", "ok": ok, "detail": detail}
+
     if SECTIONS[4] in secs:
         body = visible(secs[SECTIONS[4]])
         ok = not is_placeholder(body)
@@ -138,11 +177,14 @@ def check(path):
             ok, detail = True, f"落名声明 {len(rows)} 行（≤3）"
         results.append({"check": "4 第6节落名声明≤3行", "ok": ok, "detail": detail})
 
+    if rel_result:
+        results.append(rel_result)
+
     return results
 
 
 def main():
-    ap = argparse.ArgumentParser(description="派工前完整性闸（issue #24 裁决 6707710717，只检结构四查）")
+    ap = argparse.ArgumentParser(description="派工前完整性闸（issue #24 裁决 6707710717＋issue #25 P1，只检结构五查）")
     ap.add_argument("sheets", nargs="+", help="已填写的派工单 markdown（可多份）")
     ap.add_argument("--json", action="store_true", help="输出 JSON")
     args = ap.parse_args()

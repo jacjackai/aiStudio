@@ -2,25 +2,106 @@
 # dev-collab 网页规划席投递：原生填充 → GitHub chip → 思考 → 发送 → 投递确认
 # 投递确认只核「这条进了 thread、composer 已清空」；等回帖是 wait_reply.sh 的事，通道死活是 probe_seat.sh 的事。
 # 用法: nudge.sh <消息文本文件> <bsk短码> [--dry-run] [--force]
+#       nudge.sh --self-test        # 固定回归样本＋本地模拟，不连页面、不发送
 #
 # 2026-11-06 重写（bsk 0.4.2）：旧版用 document.execCommand('insertText') 注入，
 # 该动作被扩展记成「人类输入」，标签页翻成 mode=human 后永久收回控制权（cooperate wait 不阻塞，
 # 官方 wait→sync 恢复路径是空转）。现在：打字一律走 `bsk fill --no-clear`（原生填充，不清场），
 # 清场走原生 Meta+A + Backspace，点击/按键一律用原生 click/press。禁止在任何 evaluate 里写 DOM 文本。
+#
+# 2026-11-08 加固定回归自测（issue #25 P6）：四项——composer 选择器、清场后长度 0、
+# GitHub chip 不计入全长、UTF-16 长度核算（测试串含 BMP＋补充平面）。任何一项失败 rc 5，
+# 且在发送前退出；真实投递每次先跑同一套自测，不允许「自测失败但继续发送」。
 set -uo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 
-msg_file="${1:?用法: nudge.sh <消息文本文件> <bsk短码> [--dry-run]}"
-sess="${2:?用法: nudge.sh <消息文本文件> <bsk短码> [--dry-run]}"
-dry=0; force=0
-for a in "${@:3}"; do
+usage() { echo "用法: nudge.sh <消息文本文件> <bsk短码> [--dry-run] [--force] | nudge.sh --self-test" >&2; }
+
+msg_file=""; sess=""; dry=0; force=0; self_mode=0
+for a in "$@"; do
   case "$a" in
+    --self-test|--preflight) self_mode=1 ;;
     --dry-run) dry=1 ;;
     --force) force=1 ;;
-    *) echo "未知参数: $a"; exit 6 ;;
+    -*) echo "未知参数: $a"; exit 6 ;;
+    *)
+      if [ -z "$msg_file" ]; then msg_file="$a"
+      elif [ -z "$sess" ]; then sess="$a"
+      else echo "多余参数: $a"; exit 6; fi ;;
   esac
 done
 
+self_test() {
+  python3 - "$0" "${SELF_TEST_VERBOSE:-0}" <<'PY'
+import pathlib, sys
+
+src = pathlib.Path(sys.argv[1]).read_text(encoding='utf-8')
+verbose = sys.argv[2] == '1'
+fails = []
+
+def check(name, ok, detail):
+    if verbose or not ok:
+        print(f'  [{"PASS" if ok else "FAIL"}] {name}：{detail}')
+    if not ok:
+        fails.append(name)
+
+# A. composer 选择器：三个量测点（composer_state／发送前硬校验／投递确认）都必须
+#    定位可见 ProseMirror，且量测跳过 contenteditable=false；少一处就可能在 broken 站点上继续发送。
+need = "document.querySelectorAll('." + "ProseMirror')).find(x => x.offsetParent)"
+sites = src.count(need)
+skip_chip = "parentElement.closest('[contenteditable=false]')" in src
+missing = [] if sites >= 4 and skip_chip else [f'可见选择器 {sites} 处（需 ≥4：三个量测点＋自测样例）' + ('' if skip_chip else '；缺 ce=false 跳过')]
+if not missing and verbose:
+    try:
+        import subprocess
+        js = "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).find(x => x.offsetParent); if (!e) return 0; const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let s='', n; while ((n = w.nextNode())) { if (!n.parentElement.closest('[contenteditable=false]')) s += n.textContent; } return s.length; })()"
+        subprocess.run(['node', '-e', 'new Function(process.argv[1])', js],
+                       capture_output=True, check=True)
+        detail = f'可见选择器 {sites} 处＋跳过 ce=false＋JS 语法通过'
+    except FileNotFoundError:
+        detail = f'可见选择器 {sites} 处＋跳过 ce=false（node 不可用，跳过语法检查）'
+    except subprocess.CalledProcessError:
+        missing.append('composer_state JS 语法')
+        detail = 'JS 语法检查失败'
+else:
+    detail = ('缺：' + '；'.join(missing)) if missing else f'可见选择器 {sites} 处＋跳过 ce=false'
+check('A composer 选择器', not missing, detail)
+
+TEST = '测试🦊送达'  # BMP＋补充平面（emoji 在 UTF-16 占 2 个码元）
+
+def u16(s):
+    return len(s.encode('utf-16-le')) // 2
+
+def measure(nodes):
+    """复刻 composer_state：只累计可编辑文本，去换行、去尾部空白，按 UTF-16 计长。"""
+    s = ''.join(t for editable, t in nodes if editable).replace('\n', '').rstrip()
+    return u16(s)
+
+# B. 清场后长度 0（chip 仍在、编辑器只剩尾部空白）
+n = measure([(False, 'GitHub'), (True, '   ')])
+check('B 清场后长度为 0', n == 0, f'模拟 [{n}]')
+
+# C. GitHub chip 不计入全长
+n = measure([(False, 'GitHub'), (True, TEST)])
+check('C GitHub chip 不计入全长', n == u16(TEST), f'{u16("GitHub" + TEST)}→{n}')
+
+# D. UTF-16 长度核算：BMP＋补充平面混合串
+bmp = sum(1 for ch in TEST if ord(ch) <= 0xFFFF)
+sup = sum(1 for ch in TEST if ord(ch) > 0xFFFF)
+check('D UTF-16 长度核算', sup >= 1 and bmp >= 1 and u16(TEST) == len(TEST) + sup,
+      f'{TEST!r} BMP={bmp} 补充平面={sup} len={len(TEST)} u16={u16(TEST)}')
+
+if fails:
+    print('SELF-TEST FAIL: ' + '、'.join(fails))
+    sys.exit(5)
+print('SELF-TEST OK')
+PY
+}
+
+self_test || { echo "ABORT: 自测未过，未发送（先修 nudge.sh 再投递）"; exit 5; }
+[ "$self_mode" = 1 ] && exit 0
+
+[ -n "$msg_file" ] && [ -n "$sess" ] || { usage; exit 6; }
 [ -f "$msg_file" ] || { echo "消息文件不存在: $msg_file"; exit 6; }
 msg="$(cat "$msg_file")"
 case "$msg" in

@@ -12,8 +12,22 @@
   check_chapter_source.py --issue 19 --chapter 1 --check   manuscript/第一卷/第01章.md
   check_chapter_source.py --issue 19 --chapter 1 --mark-verified manuscript/第一卷/第01章.md
   check_chapter_source.py --issue 19 --chapter 1 --stdout
+  check_chapter_source.py --issue 25 --chapter 3 --validate-delivery
 
-rc: 0=通过  2=本地与来源不一致  3=找不到合规草稿  4=不是完整草稿  5=gh/网络错误
+交付格式校验（--validate-delivery，issue #25 裁决 P3，2026-11-08）：
+  硬闸（rc 2）：
+    1. 六列对照表每行恰为 6 个逻辑单元格，首尾竖线齐全（转义竖线不切分）；
+    2. 交稿自查里的原文引文锚点「L行号「片段」」须在正文逐字存在且行号一致；
+       缺失或行号不符硬失败；同一片段多处命中无法唯一定位时只报歧义，交人工裁定。
+  报告项（不拦稿）：
+    3. 对话任务单声明的纯台词区间与正文行号对账（近似台词行统计，不作硬闸）；
+    4. 旧稿兼容诊断：写手自报字数与本机去空白读数对账。新稿不填自报字数
+       （交稿自查只写「以机检结果为准」），该项不进入新稿交付、不构成检查项。
+  表格解析：转义竖线 `\\|` 不切分；表头后须紧跟同格数的分隔行（`|---|`）。
+  锚点约定：行号必须紧邻引文（`L12「…」`／`L12：「…」`／`第12行「…」`）；行号与引文
+  之间夹了说明文字的不视为锚点，不参与校验。C1—C5 任一条内的锚点都参与校验。
+
+rc: 0=通过  2=本地与来源不一致／交付格式硬闸未过  3=找不到合规草稿  4=不是完整草稿  5=gh/网络错误
 """
 import argparse
 import datetime as dt
@@ -85,6 +99,208 @@ def extract_draft(body, chapter):
     if best is None or best[0] < 1500:
         raise DraftError('正文过短，疑似片段或方案')
     return best[1], best[0]
+
+
+TABLE_HEAD_RE = re.compile(r'^##\s*六列(?:对照)?表.*$')
+COLUMNS = 6
+CELL_SEP_RE = re.compile(r'^:?-+:?$')
+ANCHOR_RE = re.compile(r'(?:L|第)\s*(\d{1,4})\s*行?\s*[：:]?\s*[「“]([^」”\n]{1,80})[」”]')
+INTERVAL_RE = re.compile(r'\bL(\d{1,4})\s*[—–\-~～至]\s*L?(\d{1,4})')
+SELFCHECK_HEAD_RE = re.compile(r'^##\s*交稿自查.*$')
+SELFCHECK_WORD_RE = re.compile(r'(\d{3,5})\s*字')
+
+
+def section_slice(lines, head_re):
+    """返回首个匹配标题下的行（到下一个二级标题或结尾）。"""
+    for i, line in enumerate(lines):
+        if head_re.match(line.strip()):
+            end = len(lines)
+            for j in range(i + 1, len(lines)):
+                if H2_RE.match(lines[j]):
+                    end = j
+                    break
+            return lines[i + 1:end]
+    return []
+
+
+def _split_pipes(s):
+    """按未转义竖线切分：反斜杠为奇数个时竖线属于内容（`\\|`）。"""
+    cells, buf, backslashes = [], [], 0
+    for ch in s:
+        if ch == '|' and backslashes % 2 == 0:
+            cells.append(''.join(buf))
+            buf = []
+            backslashes = 0
+            continue
+        buf.append(ch)
+        backslashes = backslashes + 1 if ch == '\\' else 0
+    cells.append(''.join(buf))
+    return cells
+
+
+def split_cells(line):
+    """按未转义竖线切分，返回 (cells, 首竖线, 尾竖线)。"""
+    s = line.strip()
+    leading = s.startswith('|')
+    # 尾竖线被转义（`...\|`）时不计为表格边线；按连续反斜杠奇偶判定。
+    trailing = s.endswith('|')
+    if trailing:
+        run = 0
+        for ch in reversed(s[:-1]):
+            if ch != '\\':
+                break
+            run += 1
+        if run % 2 == 1:
+            trailing = False
+    inner = s[1:] if leading else s
+    if trailing:
+        inner = inner[:-1]
+    return [c.strip() for c in _split_pipes(inner)], leading, trailing
+
+
+def validate_table(lines):
+    rows = section_slice(lines, TABLE_HEAD_RE)
+    if not rows:
+        return False, ['缺「## 六列对照表」节']
+    # 不按首竖线过滤：缺首竖线的畸形行也必须进校验，否则会被静默跳过
+    data = [r for r in rows if '|' in r]
+    if not data:
+        return False, ['六列对照表无表格行']
+    problems = []
+    header_seen = False
+    header_cells = 0
+    sep_seen = False
+    checked = 0
+    pending_sep = False
+    for row in data:
+        cells, leading, trailing = split_cells(row)
+        if not leading or not trailing:
+            where = '首' if not leading else '尾'
+            problems.append(f'缺{where}竖线：{row.strip()[:40]}')
+        is_sep = bool(cells) and all(CELL_SEP_RE.match(c) for c in cells)
+        if is_sep:
+            if not header_seen:
+                problems.append(f'分隔行出现在表头之前：{row.strip()[:40]}')
+            elif not pending_sep:
+                problems.append(f'多余分隔行：{row.strip()[:40]}')
+            elif len(cells) != header_cells:
+                problems.append(f'分隔行 {len(cells)} 格（应 {header_cells}）：{row.strip()[:40]}')
+            sep_seen = True
+            pending_sep = False
+            continue
+        if not header_seen:
+            header_seen = True
+            header_cells = len(cells)
+            pending_sep = True
+            if len(cells) != COLUMNS:
+                problems.append(f'表头 {len(cells)} 格（应 {COLUMNS}）')
+            continue
+        if pending_sep:
+            problems.append(f'表头后缺分隔行：{row.strip()[:40]}')
+            pending_sep = False
+        checked += 1
+        if len(cells) != COLUMNS:
+            problems.append(f'{len(cells)} 格（应 {COLUMNS}）：{row.strip()[:40]}')
+    if not checked:
+        problems.append('无数据行')
+    if pending_sep:
+        problems.append('表头后缺分隔行')
+    if not problems:
+        return True, [f'表头＋分隔行＋{checked} 行数据行均为 {COLUMNS} 格且首尾竖线完整']
+    return False, problems
+
+
+def validate_anchors(body_lines, plines):
+    """交稿自查里的「L行号「片段」」锚点：逐字存在且行号一致。"""
+    section = section_slice(body_lines, SELFCHECK_HEAD_RE)
+    anchors = []
+    for line in section:
+        for m in ANCHOR_RE.finditer(line):
+            anchors.append((int(m.group(1)), m.group(2)))
+    ok, hard, soft = True, [], []
+    for declared, frag in anchors:
+        if 0 < declared <= len(plines) and frag in plines[declared - 1]:
+            continue
+        hits = [i + 1 for i, text in enumerate(plines) if frag in text]
+        if not hits:
+            ok = False
+            hard.append(f'L{declared}「{frag[:24]}」在正文中找不到（疑似跨行拼接或改写）')
+        elif len(hits) == 1:
+            ok = False
+            hard.append(f'L{declared}「{frag[:24]}」行号不符：实际在 L{hits[0]}')
+        else:
+            soft.append(f'L{declared}「{frag[:24]}」多处命中（L{hits[0]}…），歧义交人工裁定')
+    detail = hard + soft
+    if not anchors:
+        detail = ['交稿自查无锚点（未写「L行号「原文」」或本章无引文）']
+    elif not detail:
+        detail = [f'{len(anchors)} 处锚点逐字命中且行号一致']
+    return ok, detail, len(anchors), len(soft)
+
+
+def dialogue_lines(plines, start, end):
+    lo, hi = max(1, start), min(len(plines), end)
+    spans = [l for l in plines[lo - 1:hi] if l.strip()]
+    spoken = [l for l in spans if '“' in l or '「' in l]
+    return len(spoken), len(spans)
+
+
+def validate_intervals(body_lines, plines):
+    section = section_slice(body_lines, re.compile(r'^##\s*对话任务单')) + \
+        section_slice(body_lines, SELFCHECK_HEAD_RE)
+    reports, seen = [], set()
+    for line in section:
+        if '纯台词' not in line:
+            continue
+        for m in INTERVAL_RE.finditer(line):
+            a, b = int(m.group(1)), int(m.group(2))
+            if a > b:
+                a, b = b, a
+            if (a, b) in seen:
+                continue
+            seen.add((a, b))
+            got, total = dialogue_lines(plines, a, b)
+            note = f'声明 L{a}—L{b}；区间内台词行 {got}/{total}'
+            before = [l for l in plines[max(1, a - 5):a - 1] if l.strip()]
+            if before and all('“' in l or '「' in l for l in before):
+                note += f'；紧邻前文 L{max(1, a - 5)}—L{a - 1} 也全是台词行，起点可能偏低，请人工核对'
+            reports.append(note)
+    return reports
+
+
+def validate_delivery(body, chapter, plines, n, comment_id):
+    print(f'== DELIVERY VALIDATION comment={comment_id} chapter={chapter}')
+    body_lines = body.splitlines()
+    hard_fail = False
+    ok, detail = validate_table(body_lines)
+    print(f'[{"PASS" if ok else "FAIL"}] 六列对照表格数')
+    for d in detail:
+        print('   ' + d)
+    hard_fail |= not ok
+
+    ok, detail, count, ambiguous = validate_anchors(body_lines, plines)
+    print(f'[{"PASS" if ok else "FAIL"}] 原文引文锚点（{count} 处）')
+    for d in detail:
+        print('   ' + d)
+    hard_fail |= not ok
+
+    reports = validate_intervals(body_lines, plines)
+    print('[报告] 纯台词区间对账（不拦稿）')
+    for r in reports or ['未声明纯台词区间']:
+        print('   ' + r)
+
+    section = section_slice(body_lines, SELFCHECK_HEAD_RE)
+    reported = [int(x) for line in section for x in SELFCHECK_WORD_RE.findall(line)]
+    print('[报告·旧稿兼容] 字数自报对账（新稿不填自报字数；字数只认机检）')
+    if reported:
+        last = reported[-1]
+        print(f'   旧稿自报 {last}；本机去空白 {n}' +
+              ('（一致）' if last == n else '（不一致，以本机为准）') +
+              '；仅旧稿诊断，不进入新稿交付')
+    else:
+        print('   未自报字数（新稿口径）')
+    print('RESULT: ' + ('FAIL（交付格式硬闸未过）' if hard_fail else 'PASS（报告项见上）'))
+    return 2 if hard_fail else 0
 
 
 def normalize(text):
@@ -162,6 +378,8 @@ def main():
     g.add_argument('--stdout', action='store_true', help='只打印提取正文，不写文件')
     g.add_argument('--check', action='store_true', help='核对本地文件与最新草稿逐字一致')
     g.add_argument('--mark-verified', action='store_true', help='核对通过后把 sidecar 标为 verified')
+    g.add_argument('--validate-delivery', action='store_true',
+                   help='交付格式校验：六列表格数＋引文锚点硬闸，纯台词区间与字数对账只报告')
     a = ap.parse_args()
 
     chapter = a.chapter
@@ -189,6 +407,10 @@ def main():
         print(f'正文过短: {n} < {a.min_chars}', file=sys.stderr)
         sys.exit(4)
     src_sha = sha(prose)
+
+    if a.validate_delivery:
+        sys.exit(validate_delivery(c.get('body') or '', chapter,
+                                   prose.splitlines(), n, c.get('id')))
 
     if a.stdout:
         print(prose)
