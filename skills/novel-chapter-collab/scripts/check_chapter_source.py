@@ -19,9 +19,11 @@
     1. 六列对照表每行恰为 6 个逻辑单元格，首尾竖线齐全（转义竖线不切分）；
     2. 交稿自查里的原文引文锚点「L行号「片段」」须在正文逐字存在且行号一致；
        缺失或行号不符硬失败；同一片段多处命中无法唯一定位时只报歧义，交人工裁定。
+    3. 人物核对段（随 --require-selfcheck 对 v9-04 起生效）：须存在、≥2 行、
+       每行 5 格、落点「L行号「原文」」命中正文、差异栏非占位。
   报告项（不拦稿）：
-    3. 对话任务单声明的纯台词区间与正文行号对账（近似台词行统计，不作硬闸）；
-    4. 旧稿兼容诊断：写手自报字数与本机去空白读数对账。新稿不填自报字数
+    4. 对话任务单声明的纯台词区间与正文行号对账（近似台词行统计，不作硬闸）；
+    5. 旧稿兼容诊断：写手自报字数与本机去空白读数对账。新稿不填自报字数
        （交稿自查只写「以机检结果为准」），该项不进入新稿交付、不构成检查项。
   表格解析：转义竖线 `\\|` 不切分；表头后须紧跟同格数的分隔行（`|---|`）。
   锚点约定：行号必须紧邻引文（`L12「…」`／`L12：「…」`／`第12行「…」`）；行号与引文
@@ -108,6 +110,9 @@ ANCHOR_RE = re.compile(r'(?:L|第)\s*(\d{1,4})\s*行?\s*[：:]?\s*[「“]([^」
 INTERVAL_RE = re.compile(r'\bL(\d{1,4})\s*[—–\-~～至]\s*L?(\d{1,4})')
 SELFCHECK_HEAD_RE = re.compile(r'^##\s*交稿自查.*$')
 SELFCHECK_WORD_RE = re.compile(r'(\d{3,5})\s*字')
+VOICE_HEAD_RE = re.compile(r'^##\s*人物核对')
+VOICE_COLUMNS = 5
+VOICE_PLACEHOLDER = {'', '无', '无差异', '无区别', '相同', '一样', '已区分', '不适用', '待定', '待补', '—', '-', '/'}
 
 
 def section_slice(lines, head_re):
@@ -268,7 +273,50 @@ def validate_intervals(body_lines, plines):
     return reports
 
 
-def validate_delivery(body, chapter, plines, n, comment_id):
+def validate_voice_section(body_lines, plines):
+    """人物核对段：段存在、≥2 行、每行 5 格、落点锚点命中正文、差异栏非占位。"""
+    section = section_slice(body_lines, VOICE_HEAD_RE)
+    if not section:
+        return False, ['缺「## 人物核对」段（每个有台词的具名人物一行）']
+    rows = []
+    for line in section:
+        s = line.strip()
+        if not s.startswith('|'):
+            continue
+        cells, _, _ = split_cells(s)
+        if all(CELL_SEP_RE.match(c) for c in cells):
+            continue
+        rows.append((s, cells))
+    if not rows:
+        return False, ['人物核对段无表格行']
+    header, data = rows[0], rows[1:]
+    problems = []
+    if len(header[1]) != VOICE_COLUMNS:
+        problems.append(f'表头 {len(header[1])} 格（应 {VOICE_COLUMNS}）')
+    if len(data) < 2:
+        problems.append(f'数据行 {len(data)} 行（应 ≥2：至少两位具名人物）')
+    for n, (raw, cells) in enumerate(data, 1):
+        if len(cells) != VOICE_COLUMNS:
+            problems.append(f'第 {n} 行 {len(cells)} 格（应 {VOICE_COLUMNS}）：{raw[:40]}')
+            continue
+        who, _anchor, spot, diff, _verdict = cells
+        if not who:
+            problems.append(f'第 {n} 行缺人物名')
+        anchors = [(int(m.group(1)), m.group(2)) for m in ANCHOR_RE.finditer(spot)]
+        if not anchors:
+            problems.append(f'第 {n} 行落点无「L行号「原文」」锚点')
+        for declared, frag in anchors:
+            if 0 < declared <= len(plines) and frag in plines[declared - 1]:
+                continue
+            problems.append(f'第 {n} 行 L{declared}「{frag[:20]}」未命中正文或行号不符')
+        if diff.strip(' 　。；;，,') in VOICE_PLACEHOLDER:
+            problems.append(f'第 {n} 行差异栏为占位（须写至少一项句法差异）')
+    if not problems:
+        return True, [f'{len(data)} 行人物核对：锚点命中、差异栏非占位']
+    return False, problems
+
+
+def validate_delivery(body, chapter, plines, n, comment_id, require_voice=False):
     print(f'== DELIVERY VALIDATION comment={comment_id} chapter={chapter}')
     body_lines = body.splitlines()
     hard_fail = False
@@ -283,6 +331,13 @@ def validate_delivery(body, chapter, plines, n, comment_id):
     for d in detail:
         print('   ' + d)
     hard_fail |= not ok
+
+    if require_voice:
+        ok, detail = validate_voice_section(body_lines, plines)
+        print(f'[{"PASS" if ok else "FAIL"}] 人物核对段')
+        for d in detail:
+            print('   ' + d)
+        hard_fail |= not ok
 
     reports = validate_intervals(body_lines, plines)
     print('[报告] 纯台词区间对账（不拦稿）')
@@ -372,14 +427,14 @@ def main():
     ap.add_argument('--comment-id', default=None)
     ap.add_argument('--min-chars', type=int, default=1500)
     ap.add_argument('--require-selfcheck', action='store_true',
-                    help='交付须含「## 交稿自查」栏（C1—C7；v9-04 起的章节启用；旧章复验不加）')
+                    help='交付须含「## 交稿自查」栏（C1—C7）与「## 人物核对」段（v9-04 起的章节启用；旧章复验不加）')
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument('--extract', action='store_true', help='从评论逐字提取并写本地文件+sidecar')
     g.add_argument('--stdout', action='store_true', help='只打印提取正文，不写文件')
     g.add_argument('--check', action='store_true', help='核对本地文件与最新草稿逐字一致')
     g.add_argument('--mark-verified', action='store_true', help='核对通过后把 sidecar 标为 verified')
     g.add_argument('--validate-delivery', action='store_true',
-                   help='交付格式校验：六列表格数＋引文锚点硬闸，纯台词区间与字数对账只报告')
+                   help='交付格式校验：六列表格数＋引文锚点＋人物核对段硬闸，纯台词区间与字数对账只报告')
     a = ap.parse_args()
 
     chapter = a.chapter
@@ -410,7 +465,8 @@ def main():
 
     if a.validate_delivery:
         sys.exit(validate_delivery(c.get('body') or '', chapter,
-                                   prose.splitlines(), n, c.get('id')))
+                                   prose.splitlines(), n, c.get('id'),
+                                   require_voice=a.require_selfcheck))
 
     if a.stdout:
         print(prose)
