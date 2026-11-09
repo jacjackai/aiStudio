@@ -251,6 +251,7 @@ for (( i=1; i<=slots; i++ )); do
 done
 
 # 预算耗尽收尾：区分「卡死需人工」与「普通超时」
+issue="${issue:-}"; knocks="${knocks:-0}"; P_ALIVE="${P_ALIVE:-}"; P_GEN="${P_GEN:-}"; bsess="${bsess:-}"
 if [ "$reknock_on" = 1 ] && [ -n "$bsess" ]; then
   run_probe
   echo "PROBE $PROBE_LAST" >&2
