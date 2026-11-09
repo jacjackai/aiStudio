@@ -248,7 +248,7 @@ d=json.load(sys.stdin); print(1 if d["head"]==sys.argv[1] and d["len"]==int(sys.
     act press "Meta+A" "--ref" "$(composer_ref)" >/dev/null; act press "Backspace" "--ref" "$(composer_ref)" >/dev/null
     echo "CLEARED composer（--force）"
   else
-    echo "ABORT: composer 里有别的草稿（len=$clen）——不清场不发送；确认可丢再 --force"; exit 7
+    echo "ABORT: composer 里有别的草稿（len=${clen:-未知}）——不清场不发送；确认可丢再 --force"; exit 7
   fi
 fi
 
