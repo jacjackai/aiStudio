@@ -103,6 +103,40 @@ def extract_draft(body, chapter):
     return best[1], best[0]
 
 
+def extract_card_draft(body, chapter, min_chars=1500):
+    """卡制模式（2026-11-09 qoder 复盘⑤，章节卡改制配套）：交付评论＝裸正文。
+    定位「# 第NN章」标题行，取到 RECEIPT: DONE（不含）或下一个二级标题或结尾；
+    剥离代码围栏行与尾部分隔线。"""
+    lines = body.splitlines()
+    idx = None
+    for i, line in enumerate(lines):
+        m = TITLE_RE.match(line.strip())
+        if m and int(m.group(1)) == int(chapter):
+            idx = i
+            break
+    if idx is None:
+        raise DraftError(f'缺「# 第{int(chapter):02d}章　标题」正文标题行')
+    stop = len(lines)
+    for j in range(idx + 1, len(lines)):
+        if re.fullmatch(r'RECEIPT:\s*DONE', lines[j].strip()):
+            stop = j
+            break
+        if H2_RE.match(lines[j]):
+            stop = j
+            break
+    prose = '\n'.join(lines[idx:stop]).strip('\n')
+    prose = '\n'.join(l for l in prose.splitlines() if not l.strip().startswith('```'))
+    plines = prose.splitlines()
+    while plines and (not plines[-1].strip()
+                      or re.fullmatch(r'[-*_]{3,}', plines[-1].strip())):
+        plines.pop()
+    prose = '\n'.join(plines)
+    n = len(re.sub(r'(?a:\s)', '', prose))
+    if n < min_chars:
+        raise DraftError(f'正文过短（去空白 {n} < {min_chars}），疑似片段或方案')
+    return prose, n
+
+
 TABLE_HEAD_RE = re.compile(r'^##\s*六列(?:对照)?表.*$')
 COLUMNS = 6
 CELL_SEP_RE = re.compile(r'^:?-+:?$')
@@ -377,7 +411,7 @@ def sha(text):
     return hashlib.sha256(normalize(text).encode('utf-8')).hexdigest()
 
 
-def pick_comment(comments, chapter, comment_id):
+def pick_comment(comments, chapter, comment_id, card_mode=False):
     if comment_id:
         for c in comments:
             if str(c.get('id')) == str(comment_id):
@@ -386,6 +420,16 @@ def pick_comment(comments, chapter, comment_id):
     usable = []
     for c in comments:
         body = c.get('body') or ''
+        if card_mode:
+            # 卡制模式：裸正文交付——只认「# 第NN章」标题行起头的评论
+            if not re.match(r'^\s*#\s*第\s*0*', body):
+                continue
+            try:
+                prose, n = extract_card_draft(body, chapter)
+            except DraftError:
+                continue
+            usable.append((c.get('updated_at') or c.get('created_at') or '', c, prose, n))
+            continue
         if '[gpt]' not in body[:80] and 'QODER_PLAN_BEGIN' not in body:
             continue
         try:
@@ -394,7 +438,8 @@ def pick_comment(comments, chapter, comment_id):
             continue
         usable.append((c.get('updated_at') or c.get('created_at') or '', c, prose, n))
     if not usable:
-        raise SystemExit(f'issue 内找不到第 {int(chapter):02d} 章的完整草稿（标题+正文+六列对照表）')
+        miss = '裸正文卡（# 第NN章 起头）' if card_mode else '标题+正文+六列对照表'
+        raise SystemExit(f'issue 内找不到第 {int(chapter):02d} 章的完整草稿（{miss}）')
     usable.sort(key=lambda x: x[0])
     return usable[-1][1]
 
@@ -428,6 +473,9 @@ def main():
     ap.add_argument('--min-chars', type=int, default=1500)
     ap.add_argument('--require-selfcheck', action='store_true',
                     help='交付须含「## 交稿自查」栏（C1—C7）与「## 人物核对」段（v9-04 起的章节启用；旧章复验不加）')
+    ap.add_argument('--card', action='store_true',
+                    help='卡制模式（章节卡改制）：交付＝裸正文评论（# 第NN章 起头，至 RECEIPT: DONE/二级标题/结尾）；'
+                         '与 --validate-delivery/--require-selfcheck 互斥（旧制格式闸随五件套退役）')
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument('--extract', action='store_true', help='从评论逐字提取并写本地文件+sidecar')
     g.add_argument('--stdout', action='store_true', help='只打印提取正文，不写文件')
@@ -445,16 +493,21 @@ def main():
         chapter = int(m.group(1))
 
     comments = gh_comments(a.repo, a.issue)
-    c = pick_comment(comments, chapter, a.comment_id)
+    if a.card and (a.validate_delivery or a.require_selfcheck):
+        raise SystemExit('--card 与 --validate-delivery/--require-selfcheck 互斥（旧制格式闸已退役）')
+    c = pick_comment(comments, chapter, a.comment_id, card_mode=a.card)
     body = c.get('body') or ''
-    if not SELFCHECK_RE.search(body):
+    if not a.card and not SELFCHECK_RE.search(body):
         if a.require_selfcheck:
             print('不是完整交付: 缺「## 交稿自查」栏（C1—C7 七条必答）', file=sys.stderr)
             sys.exit(4)
         print('WARN 该评论缺「## 交稿自查」栏（旧章可忽略；v9-04 起须加 --require-selfcheck）',
               file=sys.stderr)
     try:
-        prose, n = extract_draft(c.get('body') or '', chapter)
+        if a.card:
+            prose, n = extract_card_draft(body, chapter, min_chars=a.min_chars)
+        else:
+            prose, n = extract_draft(body, chapter)
     except DraftError as e:
         print(f'不是完整草稿: {e}', file=sys.stderr)
         sys.exit(4)
