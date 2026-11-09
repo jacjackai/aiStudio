@@ -26,7 +26,7 @@
 # 说明: 两席共用一个 GitHub 账号，靠正文首个标记分席；默认跳过 [qoder] 开头的自席评论。
 #       gh 的 comments[].id 是 GraphQL 节点串，不是 REST 数字 id，不能互比；一律按 createdAt/updatedAt 比较。
 #       对席可能「修订自己已贴过的那条」而不是新发一条，只看新增会永远等不到。
-#       已知边界：只取 per_page=100 第一页，评论超 100 条会漏；真到那步改成分页或按 since 逐页翻。
+#       已知边界：已修（2026-11-09）——fetch_all_comments 分页取全，超 100 条不再漏；仍须配合 --since 过滤历史。
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 
@@ -210,8 +210,21 @@ if [ "$self_mode" = 1 ]; then
   exit $?
 fi
 
+fetch_all_comments() {
+  # 分页取全部评论（2026-11-09 修复：超 100 条时只取第一页会漏——08 返修交付即因此漏监听）
+  local page=1 rows
+  local all="[]"
+  while :; do
+    rows="$(gh api "repos/$repo/issues/$issue/comments?per_page=100&page=$page" 2>/dev/null)" || { echo "$all"; return 1; }
+    if [ "$(printf '%s' "$rows" | jq 'length')" = "0" ]; then break; fi
+    all="$(printf '%s' "$all" | jq -c --argjson rows "$rows" '. + $rows')"
+    page=$((page + 1))
+  done
+  printf '%s' "$all"
+}
+
 if [ -z "$since" ]; then
-  since="$(gh api "repos/$repo/issues/$issue/comments?per_page=100" | jq -r '.[-1].created_at // ""')"
+  since="$(fetch_all_comments | jq -r '.[-1].created_at // ""')"
   [ -n "$since" ] || since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 fi
 knocks=0
@@ -223,7 +236,7 @@ for (( i=1; i<=slots; i++ )); do
   deadline=$(( $(date +%s) + slot ))
   # REST /issues/comments 才有 updated_at；GraphQL 的 includesCreatedEdit 判不出编辑时刻。
   while [ "$(date +%s)" -lt "$deadline" ]; do
-    if ! raw="$(gh api "repos/$repo/issues/$issue/comments?per_page=100" 2>/dev/null)"; then
+    if ! raw="$(fetch_all_comments)"; then
       echo "GH_RETRY $(date -u +%H:%M:%S)（瞬时失败，继续等）" >&2
       sleep 15; continue
     fi
