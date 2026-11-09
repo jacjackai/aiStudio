@@ -264,7 +264,7 @@ if [ "${has:-0}" != "1" ]; then
     echo "[1] round=$round $(act fill "--ref" "$(composer_ref)" "--no-clear" "--value" "$msg")"
     sleep 1
     st2="$(composer_state)"
-    ok="$(printf '%s' "$st2" | python3 -c 'import json,sys
+    ok="$(printf '%s' "${st2:-页面竞态}" | python3 -c 'import json,sys
 d=json.load(sys.stdin); print(1 if d["head"]==sys.argv[1] and d["len"]==int(sys.argv[2]) else 0)' "$want" "$want_len" 2>/dev/null)"
     [ "${ok:-0}" = "1" ] && break
     [ "$round" = "2" ] && break
@@ -275,19 +275,19 @@ d=json.load(sys.stdin); print(1 if d["head"]==sys.argv[1] and d["len"]==int(sys.
     sleep 1
     # 预热按 x 会留字，清场没落地就带污染进下一轮 fill——读回确认，不清空不重试
     st3="$(composer_state)"
-    left="$(printf '%s' "$st3" | python3 -c 'import json,sys; print(json.load(sys.stdin)["len"])' 2>/dev/null)"
+    left="$(printf '%s' "${st3:-页面竞态}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["len"])' 2>/dev/null)"
     if [ "${left:--1}" != "0" ]; then
       act press "Meta+A" "--ref" "$(composer_ref)" >/dev/null
       act press "Backspace" "--ref" "$(composer_ref)" >/dev/null
       sleep 1
       st3="$(composer_state)"
-      left="$(printf '%s' "$st3" | python3 -c 'import json,sys; print(json.load(sys.stdin)["len"])' 2>/dev/null)"
-      [ "${left:--1}" = "0" ] || { echo "ABORT: 预热后清场未确认（len=${left:--1}，$st3）"; exit 3; }
+      left="$(printf '%s' "${st3:-页面竞态}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["len"])' 2>/dev/null)"
+      [ "${left:--1}" = "0" ] || { echo "ABORT: 预热后清场未确认（len=${left:--1}，${st3:-页面竞态}）"; exit 3; }
     fi
     echo "WARMUP round=$round 按键预热后重试"
     sleep 2
   done
-  [ "${ok:-0}" = "1" ] || { echo "ABORT: 填充回读不符（$st2）"; exit 3; }
+  [ "${ok:-0}" = "1" ] || { echo "ABORT: 填充回读不符（${st2:-页面竞态}）"; exit 3; }
 fi
 
 # ---- 3 挂 GitHub chip（幂等：--dry-run 留下的 chip 直接复用；再点一次会摘掉） ----
