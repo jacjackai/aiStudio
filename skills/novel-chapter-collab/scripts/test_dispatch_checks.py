@@ -1,116 +1,146 @@
 #!/usr/bin/env python3
-"""check_dispatch.py 取值样本：关系线（第 5 查）、主场景手段（第 6 查）、必见／背景（第 7 查）。
+"""check_dispatch.py 取值样本（章节卡 v2 制，2026-11-09）。
 
-关系线合法：无／无（不承担）／建立／推进／兑现／关系线｜阶段。
-关系线非法：无（待定）／尚未建立／不推进／留空。
-手段合法：核验／交涉／动手／移动／决断／劳动；非法：组合值、任意词、留空。
-分级合法：必见 1 件、必见 2 件各带理由；非法：无必见、必见 3 件、未标级。
+样组：
+  A 合格章节卡（四段齐全、梗概在软带、旧制零残留）→ rc 0
+  B 旧派工单六节样（含「必落事实清单」）→ rc 2，命中旧制残留
+  C 缺「出场」段 → rc 2
+  D 废名出卡（红线段外出现「伊莲」）→ rc 2；红线段内列出豁免
+  E 梗概过短（<80 字）→ rc 2
+  F 越软带不判退（260 字梗概）→ rc 0 + WARN
+  G --json 输出可解析
 
 用法：python3 test_dispatch_checks.py；全部通过 rc 0，任一失败 rc 1。
 """
+import json
 import pathlib
 import subprocess
 import sys
 import tempfile
 
-CHECKER = pathlib.Path(__file__).with_name('check_dispatch.py')
+HERE = pathlib.Path(__file__).resolve().parent
+CHECKER = HERE / "check_dispatch.py"
+RETIRED = "伊莲·维尔,伊莲,Elen,阿棠,梁秋禾,秋禾,梅姐,亚纶"
 
-GRADES_OK = """| F04-01 | 样本必见事实 | 无 | 必见 | 主簇 |
-| F04-02 | 样本背景事实 | 无 | 背景 | 主簇 |"""
+GOOD_CARD = """# 第04章　中继室、黑帮货栈
 
-TEMPLATE = """# 派工单｜v9-04《样本》
+## 梗概
 
-## 1. 章号／推进器／总字数预算
-- 章号：v9-04
-- 推进器：样本
-- 主场景手段：{means}
-- 总字数预算：2400—2600
+黑帮把扣来的那台中继箱交给宋也恢复。他把箱子和扣车清单对了一遍：清单上记着布条结压在把手内侧，箱子是原箱，没被换过，他念了一遍设备编号才动手拆修。恢复过程中他翻门禁和调度记录，发现自己的权限只够看本地这一层；维护日志里留着一只早就废弃的旧中继地址，而那条预告送到的时间比车队抵达还早。预告是谁发的，记录里没有答案。
 
-## 2. 必落事实清单
-| 事实 ID | 读者必须看见什么 | 证据 id | 必见／背景 | 所属事实簇 |
-|---|---|---|---|---|
-{grades}
-| 关系线 | {rel} | — | — | 路由指针（不占预算） |
+## 出场
 
-## 3. 按簇预算
-| 事实簇 | 字数区间 | 说明 |
-|---|---|---|
+- 宋也——黑帮货栈修理工
+- 黑帮技术人员——不命名
 
-## 4. 不可改动项
-- 因果先后：样本
-- 证据边界与隔离：样本
-- 章末有效状态：样本
+## 红线
 
-## 5. 明确交给写手的部分
-无（不授权合并）
+1. 废名不出现：伊莲、Elen、阿棠、梁秋禾、秋禾、梅姐、亚纶；无色情描写。
+2. 不提前揭示：预告是谁发的；宋也另有别的身份。
 
-## 6. 本章落名声明
-| 姓名 | 谁在哪一句叫出 |
-|---|---|
-| 孙可可 | 样本 |
+## 其余自由
+
+除梗概事实与红线外全部写手自定，鼓励生活质感。
 """
 
+LEGACY_SHEET = """# v9-03 派工单｜《交易棚、扣车道路》
 
-def run(td, name, rel='建立', means='动手', grades=GRADES_OK):
-    p = pathlib.Path(td) / f'{name}.md'
-    p.write_text(TEMPLATE.format(rel=rel, means=means, grades=grades), encoding='utf-8')
-    proc = subprocess.run([sys.executable, str(CHECKER), str(p)],
-                          capture_output=True, text=True)
-    return proc.returncode, proc.stdout
+## 1. 章号／推进器／总字数预算
+
+- 章号：v9-03
+
+## 2. 必落事实清单
+
+| 事实 ID | 读者必须看见什么 |
+|---|---|
+
+## 3. 按簇预算
+
+| 事实簇 | 字数区间 |
+|---|---|
+
+## 4. 不可改动项
+
+- 因果先后：略
+"""
+
+MISSING_SECTION = """# 第05章　临时仓库、识别门
+
+## 梗概
+
+""" + "孙可可和亚伦去仓库取测距器，手续核不出毛病仓库却不放行，机器人明明绕开了他们，维修员报出来的却是无故障，最后看守收走登记页，测距器没取出来，两人空手回酒吧。" + """
+
+## 红线
+
+1. 无色情描写。
+
+## 其余自由
+
+全部写手自定。
+"""
+
+BANNED_LEAK = GOOD_CARD.replace("- 宋也——黑帮货栈修理工", "- 伊莲——黑帮货栈修理工")
+
+SHORT_GAIYAO = GOOD_CARD.split("## 出场")[0].replace(
+    "黑帮把扣来的那台中继箱交给宋也恢复。他把箱子和扣车清单对了一遍：清单上记着布条结压在把手内侧，箱子是原箱，没被换过，他念了一遍设备编号才动手拆修。恢复过程中他翻门禁和调度记录，发现自己的权限只够看本地这一层；维护日志里留着一只早就废弃的旧中继地址，而那条预告送到的时间比车队抵达还早。预告是谁发的，记录里没有答案。",
+    "宋也修箱子，发现记录有缺口。") + "## 出场" + GOOD_CARD.split("## 出场")[1]
+
+LONG_GAIYAO = GOOD_CARD.replace(
+    "预告是谁发的，记录里没有答案。",
+    "预告是谁发的、权限缺口是谁留的，记录里都没有答案。宋也把能核对的都核对了一遍，把不能核对的记在心里，等天黑交班的时候再想一遍，看看有没有漏掉的地方可以明天接着查。他还把清单上的每一栏都对回了箱子本身，确认登记的人没有看走眼，也没有把别人的箱子错记到这一台上。")
 
 
-results = []
+def run(args, text=None):
+    tmp = None
+    if text is not None:
+        tmp = tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8")
+        tmp.write(text)
+        tmp.close()
+        args = args + [tmp.name]
+    p = subprocess.run([sys.executable, str(CHECKER)] + args,
+                       capture_output=True, text=True)
+    return p
 
-with tempfile.TemporaryDirectory() as td:
-    rel_cases = [
-        ('无', 0), ('无（不承担）', 0), ('建立', 0), ('推进', 0), ('兑现', 0),
-        ('孙可可—陈好静｜建立', 0),
-        ('无（待定）', 2), ('尚未建立', 2), ('不推进', 2), ('', 2),
-    ]
-    for i, (rel, want) in enumerate(rel_cases):
-        got, out = run(td, f'rel{i}', rel=rel)
-        line = next((l.strip() for l in out.splitlines() if '关系线事实行' in l), '')
-        ok = got == want
-        results.append(ok)
-        print(f'[{"PASS" if ok else "FAIL"}] 关系线 {rel!r}：rc={got}（期望 {want}）{line}')
 
-    means_cases = [
-        ('核验', 0), ('交涉', 0), ('动手', 0), ('移动', 0), ('决断', 0), ('劳动', 0),
-        ('动手（拆机）', 0),
-        ('核验／交涉', 2), ('拆箱', 2), ('', 2),
-    ]
-    for i, (means, want) in enumerate(means_cases):
-        got, out = run(td, f'means{i}', means=means)
-        line = next((l.strip() for l in out.splitlines() if '主场景手段' in l), '')
-        ok = got == want
-        results.append(ok)
-        print(f'[{"PASS" if ok else "FAIL"}] 手段 {means!r}：rc={got}（期望 {want}）{line}')
+def main() -> int:
+    results = []
 
-    grade_cases = [
-        ('必见 1 件', GRADES_OK, 0),
-        ('必见 2 件带理由',
-         '| F04-01 | 样本 | 无 | 必见（两件缺一不可） | 主簇 |\n'
-         '| F04-02 | 样本 | 无 | 必见（对照用） | 主簇 |', 0),
-        ('无必见',
-         '| F04-01 | 样本 | 无 | 背景 | 主簇 |\n'
-         '| F04-02 | 样本 | 无 | 背景 | 主簇 |', 2),
-        ('必见 3 件',
-         '| F04-01 | 样本 | 无 | 必见 | 主簇 |\n'
-         '| F04-02 | 样本 | 无 | 必见 | 主簇 |\n'
-         '| F04-03 | 样本 | 无 | 必见 | 主簇 |', 2),
-        ('必见 2 件无理由',
-         '| F04-01 | 样本 | 无 | 必见 | 主簇 |\n'
-         '| F04-02 | 样本 | 无 | 必见 | 主簇 |', 2),
-        ('未标级',
-         '| F04-01 | 样本 | 无 | — | 主簇 |\n'
-         '| F04-02 | 样本 | 无 | 背景 | 主簇 |', 2),
-    ]
-    for i, (name, grades, want) in enumerate(grade_cases):
-        got, out = run(td, f'grade{i}', grades=grades)
-        line = next((l.strip() for l in out.splitlines() if '必见／背景分级' in l), '')
-        ok = got == want
-        results.append(ok)
-        print(f'[{"PASS" if ok else "FAIL"}] 分级 {name}：rc={got}（期望 {want}）{line}')
+    p = run(["--retired", RETIRED], GOOD_CARD)
+    results.append(("A 合格卡 rc0", p.returncode == 0, p.stdout))
 
-print(f'RESULT: {sum(results)}/{len(results)} passed')
-sys.exit(0 if all(results) else 1)
+    p = run([], LEGACY_SHEET)
+    results.append(("B 旧制拦截 rc2", p.returncode == 2 and "旧制残留" in p.stdout, p.stdout))
+
+    p = run([], MISSING_SECTION)
+    results.append(("C 缺出场 rc2", p.returncode == 2 and "出场" in p.stdout, p.stdout))
+
+    p = run(["--retired", RETIRED], BANNED_LEAK)
+    results.append(("D 废名出卡 rc2", p.returncode == 2 and "伊莲" in p.stdout, p.stdout))
+
+    p = run([], SHORT_GAIYAO)
+    results.append(("E 梗概过短 rc2", p.returncode == 2 and "梗概长度" in p.stdout, p.stdout))
+
+    p = run([], LONG_GAIYAO)
+    results.append(("F 越软带 WARN rc0", p.returncode == 0 and "WARN" in p.stdout, p.stdout))
+
+    p = run(["--json", "--retired", RETIRED], GOOD_CARD)
+    ok_json = False
+    try:
+        json.loads(p.stdout)
+        ok_json = p.returncode == 0
+    except json.JSONDecodeError:
+        pass
+    results.append(("G JSON 可解析", ok_json, p.stdout))
+
+    failed = 0
+    for name, passed, out in results:
+        print(f"[{'PASS' if passed else 'FAIL'}] {name}")
+        if not passed:
+            failed += 1
+            print(out)
+    print(f"{len(results) - failed}/{len(results)} 通过")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
