@@ -11,5 +11,13 @@
   "extracted_at": "2026-11-10T17:22:39.994210+00:00",
   "status": "verified",
   "verified_at": "2026-11-10T17:23:23.719547+00:00",
-  "verified_by": "qoder"
+  "verified_by": "qoder",
+  "patch": [
+    {
+      "patch_id": "r04-S1",
+      "source_comment": 6774441795,
+      "applied_at": "2026-11-10T17:36:00Z",
+      "note": "插入孙可可探伤与何欢初见段（卡面梗概锁定事实）；逐字转载自写手 PATCH 评论 6774441795"
+    }
+  ]
 }
