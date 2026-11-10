@@ -431,7 +431,10 @@ def pick_comment(comments, chapter, comment_id, card_mode=False):
                 continue
             usable.append((c.get('updated_at') or c.get('created_at') or '', c, prose, n))
             continue
-        if '[gpt]' not in body[:80] and 'QODER_PLAN_BEGIN' not in body:
+        # 写手标记白名单：本仓 gpt 席历史用 [gpt]，gen 系网页会话用 [chatgpt]
+        # （2026-11-11 实测口径）；两者都认，避免同型前缀过滤漏掉现役交付。
+        if ('[gpt]' not in body[:80] and '[chatgpt]' not in body[:80]
+                and 'QODER_PLAN_BEGIN' not in body):
             continue
         try:
             prose, n = extract_draft(body, chapter)
