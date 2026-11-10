@@ -11,5 +11,13 @@
   "extracted_at": "2026-11-10T18:51:14.973316+00:00",
   "status": "verified",
   "verified_at": "2026-11-10T18:51:52.465488+00:00",
-  "verified_by": "qoder"
+  "verified_by": "qoder",
+  "patch": [
+    {
+      "patch_id": "r12-S1",
+      "source_comment": 6776377935,
+      "applied_at": "2026-11-10T19:00:00Z",
+      "note": "两处幽灵回指修正（L19 指代化＋L85 删无前史句保留自报落名）；逐字转载自写手 PATCH 评论 6776377935"
+    }
+  ]
 }
