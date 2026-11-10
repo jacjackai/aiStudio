@@ -11,5 +11,13 @@
   "extracted_at": "2026-11-10T17:09:09.288212+00:00",
   "status": "verified",
   "verified_at": "2026-11-10T17:10:16.403932+00:00",
-  "verified_by": "qoder"
+  "verified_by": "qoder",
+  "patch": [
+    {
+      "patch_id": "r02-L71",
+      "source_comment": 6774027315,
+      "applied_at": "2026-11-10T17:20:00Z",
+      "note": "删幽灵回指半句「，也记得上回有人在这里问她找谁」；修正段逐字转载自写手 PATCH 评论 6774027315"
+    }
+  ]
 }
