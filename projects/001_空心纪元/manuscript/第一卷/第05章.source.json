@@ -11,5 +11,13 @@
   "extracted_at": "2026-11-10T17:35:15.261683+00:00",
   "status": "verified",
   "verified_at": "2026-11-10T17:36:33.228702+00:00",
-  "verified_by": "qoder"
+  "verified_by": "qoder",
+  "patch": [
+    {
+      "patch_id": "r05-S1",
+      "source_comment": 6774615815,
+      "applied_at": "2026-11-10T17:45:00Z",
+      "note": "两处：L62 改指代起笔；阿箬念出签名落名「唐绮」。逐字转载自写手 PATCH 评论 6774615815。B 级裁量：L70「唐绮把纸压平」后锚保留——落名场内完成即合规口径"
+    }
+  ]
 }
