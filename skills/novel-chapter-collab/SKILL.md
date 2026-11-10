@@ -276,6 +276,10 @@ GitHub 是双方唯一的共享真源。**未同步的版本不存在**——Cha
 - **`check_pov_order.py --names` 是名单不是路径（2026-11-08 实测空心读数）**：误传 `characters/人物总表.md` 时旧版静默输出「名单内无人物出现」＋「0 处」，看起来像通过。现路径样式直接 rc 3；名单与本章不符（非路径）打 `WARN 空心读数`。**空心读数不算证据**——先看名单里确实有人出现再引用 0 处。
 - **判词里的行号发出前逐条回原文核（2026-11-08 实测）**：v9-03 判词把 L136 当结位句写进「已埋待收」，实为台词「我的货还送不送」，发出后才 PATCH 更正。行号一律指 `check_chapter_source.py` 提取稿的实际行号；结构回写与判词同源，引用前回原文看一眼，别凭记忆写行号。
 
+- **提取器 --card 多候选与 PATCH 段开头（2026-11-11 实测修复）**：--card 模式对「以 PATCH/定点修正段开头、正文在 `---` 之后」的交付评论曾被前置前缀过滤整体跳过，静默 fallback 到旧脊椎同章号评论（r03/r05 两次险情）。已修（前置过滤删除＋多候选 stderr 提示＋--comment-id 双保险）；**使用定式**：GraphQL `comments(last:N)` 取 databaseId → `--card --comment-id <id>` 显式提取；REST issue comments 不支持 sort=created（勿试）。
+- **敲门韧性循环（每轮新建会话）**：复用会话的敲门循环必败（sleep 间隔＞5 分钟闲置线，首轮失败后会话即死，后续全空转）。定式：每轮 `session start` → `navigate chatgpt.com/`（首页）→ `nudge` → 败则 `session stop` → sleep 60—90 → 下一轮（r22 实测 8 连败转 1 次成功）。用户真实操作浏览器期间 fill 必败（焦点被夺），等窗口期即可。
+- **会话迁移（「聊天上下文已用完」横幅）**：点横幅内「新聊天」按钮（带摘要）迁移；bsk 侧须先 `cooperate sync` 取 `context_id`，click/fill 带 `--context <id>`（无 context 一律拒）。迁移后写手凭 issue 派工评论（任务自含）继续，无需重发卡面。
+
 **机检执行（细则归十问）**
 
 - 退出码不能被管道吃掉、脚本默认参数不等于本书阈值：见 `general-acceptance-ten-questions` §4 机检执行纪律与 §5 项目变量五槽，本节不重复。
@@ -306,6 +310,7 @@ GitHub 是双方唯一的共享真源。**未同步的版本不存在**——Cha
 - `scripts/check_selfcheck.py`：**交稿自查机检（复核席内部，不投递写手）**——扫 C1 段末复盘／C2 元免责句的词汇指示，输出行号＋命中词＋上下文，仅作定位；段末结构面仍须人工逐场判。用法：`check_selfcheck.py <章节.md...> [--strict] [--json]`；默认 rc 0（只报告），`--strict` 有强指示命中 rc 2。已用 v9-01—03 的 15 处取证标定，召回 15/15；2026-11-06 补「否定动作句＋抽象声明」弱指示（只定位，不进 strict）。
 - `scripts/check_pov_order.py`：**POV 命名时序定位**——名字首次出现在叙述、本行无介绍线索、后文存在自报／被介绍时报告；首次在对话或全篇无介绍不报。用法：`check_pov_order.py <章节.md...> --names 名单 [--pov 主角或前章已介绍] [--strict] [--json]`；默认 rc 0，`--strict` 有命中 rc 2。`--names` 是逗号分隔人名名单，传文件路径 rc 3；名单内无人出现打 `WARN 空心读数`（2026-11-08）。2026-11-06 归档三章标定 0 误报。
 - `scripts/check_terms.py`：术语漂移检查——把本章的「场所／器物／单据」类名词与既有章节正文比对，列出首现词与近似词（如「补给棚」≈「配给棚」）。判据压得很窄：同后缀、等长、只差首字、且既有词全书出现 ≥2 次，避免把「跳出仓库／找出仓库」这类短语当漂移。用法：`check_terms.py <章节.md> [--refs-dir 目录] [--refs 额外文件...] [--allow 已知新词,逗号分隔] [--list-new] [--strict]`；默认 rc 0（仅报告），`--strict` 下发现疑似漂移 rc 2。新词属章节大纲明写的新物件时用 `--allow` 放行。
+- `scripts/check_ghost_reference.py`：**幽灵回指粗筛定位器（2026-11-11 反思 loop 产物）**——宽网回指词（之前/上次/上回/那天/当时）命中行报告，**定位非判官**：命中须人工回原文判真实前史（r02/r08/r12 三次同型病的工具化）。用法：`check_ghost_reference.py <章节.md...> [--words 词1,词2] [--json]`；rc 0=无命中，1=有命中待人工核。
 - `scripts/check_shared_source.sh`：§3.5 共享真源闸机检——比对本地文件与远端 ref 的 blob SHA，rc 0=可投递，1=本地未推送，2=远端无此路径。要求 ChatGPT 读文件判定之前必跑。用法：`check_shared_source.sh <仓库内路径> [ref=main] [owner/repo]`。
 - `scripts/check_pacing.py`：**已退役（2026-11-06），仅作历史复现**。原为 §2.7 卷级节奏前置闸机检（停滞区/平段/不换气/钩子三连/无翻转五闸＋双方读数收敛度），代码与历史 JSON 一律不动，**不得再作定稿前置**。用法（历史）：`check_pacing.py 评分A.json --scores2 评分B.json --outline 大纲.md [--hook-override N=型] [--exception 20-26] [--neutral 18,19]`；rc 0=可送作者，2=有硬伤，3=输入错。
 - `scripts/nudge.sh`：bsk 敲门投递（**原生 fill**→挂 chip→重开思考→硬校验→发送→**投递确认**）。用法：`nudge.sh <消息文件> <bsk短码> [--dry-run] [--force]`；`nudge.sh --self-test` 只跑本地自测、不连页面。成功末行打 `DELIVERY CONFIRMED`；thread 未命中或 composer 未清空时 rc 5 并提示「先查页面，不要重发」。0.4.2 下打字只能走 `bsk fill --no-clear`，见 §4「禁在 evaluate 里打字」。**composer 目标一律用快照 ref**：SPA 切会话后页面会残留隐藏 `.ProseMirror`（实测新聊天页 2 个：旧节点藏旧草稿、新节点为空），CSS 选择器会因「matched 2 elements」拒动或把字填进旧节点；点/填/按键只走 `textbox "询问 ChatGPT"` 的 ref。**GitHub chip 判据按节点**：chip 是编辑器内 `contenteditable=false` 的 mention，`innerText` 不换行，按行匹配会假报缺失；改为在可见 composer 内找 `GitHub` 叶子节点。**固定回归自测（2026-11-08，issue #25 P6；现九项 A—I）**：每次真实投递先跑同一套——A composer 可见选择器（量测点）、B 清场后长度 0、C chip 不计入全长、D UTF-16 长度核算（固定串含 BMP＋补充平面）、E 动作不直连 `.ProseMirror`（`--selector` 0 处且 `composer_ref` 10 处）、F chip 节点判据（按行匹配 0 处、节点判据两处）、G 投递确认有界轮询（12 次＋user 节点判据）、H 投递确认 mark 避开 URL 段、I `--dry-run` 残留幂等；任一项失败 rc 5 且在发送前退出，不允许「自测失败但继续发送」。两处安装位跑同一份脚本，不维护第二套测试实现。
