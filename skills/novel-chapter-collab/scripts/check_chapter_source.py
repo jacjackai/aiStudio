@@ -421,9 +421,10 @@ def pick_comment(comments, chapter, comment_id, card_mode=False):
     for c in comments:
         body = c.get('body') or ''
         if card_mode:
-            # 卡制模式：裸正文交付——只认「# 第NN章」标题行起头的评论
-            if not re.match(r'^\s*#\s*第\s*0*', body):
-                continue
+            # 卡制模式：裸正文交付——含「# 第NN章」标题行即可（交付评论可能以
+            # PATCH/定点修正段开头，正文在 `---` 之后；前置前缀过滤会把这类
+            # 评论整体跳过，导致 fallback 到旧脊椎同章号评论——2026-11-11 实测）。
+            # 是否真含本章标题行由 extract_card_draft 判定。
             try:
                 prose, n = extract_card_draft(body, chapter)
             except DraftError:
@@ -438,9 +439,15 @@ def pick_comment(comments, chapter, comment_id, card_mode=False):
             continue
         usable.append((c.get('updated_at') or c.get('created_at') or '', c, prose, n))
     if not usable:
-        miss = '裸正文卡（# 第NN章 起头）' if card_mode else '标题+正文+六列对照表'
+        miss = '裸正文卡（含 # 第NN章 标题行）' if card_mode else '标题+正文+六列对照表'
         raise SystemExit(f'issue 内找不到第 {int(chapter):02d} 章的完整草稿（{miss}）')
     usable.sort(key=lambda x: x[0])
+    if len(usable) > 1:
+        # 多候选：自动选最新，但把候选亮出来供人工复核（2026-11-11 实测
+        # 静默 fallback 曾错抓旧脊椎评论；显式指定用 --comment-id）。
+        print('多候选同章号评论（已自动选最新；如需指定用 --comment-id）：', file=sys.stderr)
+        for ts, c, _, _n in usable[-3:]:
+            print(f"  id={c.get('id')} {ts} {(c.get('body') or '')[:40]!r}", file=sys.stderr)
     return usable[-1][1]
 
 

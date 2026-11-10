@@ -51,7 +51,9 @@ def parse_cast(section_text):
             s2 = s.replace('不出场', '')
             for name in re.split(r'[、，,]', s2):
                 name = name.strip()
-                if name:
+                # 过滤修饰性尾注（如「头目不出场，不命名」切出的「不命名」，
+                # 2026-11-11 实测对「不命名」误报 WARN）
+                if name and not re.fullmatch(r'不命名|不命名者|无名|待定', name):
                     absent.append(name)
             continue
         name = re.split(r'[—–\-]{1,2}|（', s)[0].strip()
