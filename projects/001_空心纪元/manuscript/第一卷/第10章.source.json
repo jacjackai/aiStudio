@@ -11,5 +11,13 @@
   "extracted_at": "2026-11-10T18:37:12.251865+00:00",
   "status": "verified",
   "verified_at": "2026-11-10T18:38:29.407015+00:00",
-  "verified_by": "qoder"
+  "verified_by": "qoder",
+  "patch": [
+    {
+      "patch_id": "r10-F1",
+      "source_comment": 6776069369,
+      "applied_at": "2026-11-10T18:47:00Z",
+      "note": "两处任务号穿帮修正；逐字转载自写手 PATCH 评论 6776069369"
+    }
+  ]
 }
