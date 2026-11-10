@@ -37,11 +37,14 @@ def intro_patterns(name):
     ]
 
 
-def scan(path, names, pov, strict):
+def scan(path, names, pov, strict, prior=()):
     lines = pathlib.Path(path).read_text(encoding="utf-8").splitlines()
     rows, hits = [], []
     for name in names:
         if name in pov:
+            continue
+        if name in prior:
+            # 此前章已介绍（--prior-introduced），本章叙述直用不属抢名
             continue
         first = None
         for no, line in enumerate(lines, 1):
@@ -74,11 +77,13 @@ def main():
     ap.add_argument("chapters", nargs="+")
     ap.add_argument("--names", required=True, help="逗号分隔的出场人名（不是文件路径）")
     ap.add_argument("--pov", default="", help="逗号分隔的 POV 主角名，跳过")
+    ap.add_argument("--prior-introduced", default="", help="逗号分隔的此前章已介绍人名：本章叙述直用不 FLAG（2026-11-11 跨章误报修复）")
     ap.add_argument("--strict", action="store_true", help="有命中则 rc 2")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
 
     names = [n.strip() for n in args.names.split(",") if n.strip()]
+    prior = [w.strip() for w in (args.prior_introduced or "").split(",") if w.strip()]
     pov = {n.strip() for n in args.pov.split(",") if n.strip()}
     if not names:
         print("ERR --names 为空", file=sys.stderr)
@@ -95,7 +100,7 @@ def main():
         if not pathlib.Path(ch).is_file():
             print(f"ERR 文件不存在: {ch}", file=sys.stderr)
             return 3
-        rows, hits = scan(ch, names, pov, args.strict)
+        rows, hits = scan(ch, names, pov, args.strict, prior=prior)
         total += len(hits)
         results[ch] = {"rows": rows, "hits": hits}
 
