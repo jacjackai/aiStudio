@@ -25,6 +25,7 @@ RETIRED = "伊莲·维尔,伊莲,Elen,阿棠,梁秋禾,秋禾,梅姐,亚纶"
 GOOD_CARD = """# 第04章　中继室、黑帮货栈
 
 > 规划依据：承接 v9-03 章末（中继箱单抬＋布条结把手内侧），兑现 P4 揭晓 04 端＋P5 念编号埋点；评价＝04 破「撞墙」形状换动手章；收编＝03 的布条结描述细节。
+> 翻页钩：读者读完迫切想知道宋也能否在暴怒的黑帮眼皮底下把泵修起来。
 
 ## 梗概
 
@@ -88,7 +89,7 @@ SHORT_GAIYAO = GOOD_CARD.split("## 出场")[0].replace(
     "宋也修箱子，发现记录有缺口。") + "## 出场" + GOOD_CARD.split("## 出场")[1]
 
 NO_NOTE_CARD = GOOD_CARD.replace(
-    "> 规划依据：承接 v9-03 章末（中继箱单抬＋布条结把手内侧），兑现 P4 揭晓 04 端＋P5 念编号埋点；评价＝04 破「撞墙」形状换动手章；收编＝03 的布条结描述细节。\n\n", "")
+    "> 规划依据：承接 v9-03 章末（中继箱单抬＋布条结把手内侧），兑现 P4 揭晓 04 端＋P5 念编号埋点；评价＝04 破「撞墙」形状换动手章；收编＝03 的布条结描述细节。\n> 翻页钩：读者读完迫切想知道宋也能否在暴怒的黑帮眼皮底下把泵修起来。\n\n", "")
 
 LONG_GAIYAO = GOOD_CARD.replace(
     "预告是谁发的，记录里没有答案。",
@@ -139,6 +140,11 @@ def main() -> int:
 
     p = run([], NO_NOTE_CARD)
     results.append(("H 缺规划依据 WARN rc0", p.returncode == 0 and "规划依据" in p.stdout and "WARN" in p.stdout, p.stdout))
+
+    NO_HOOK_CARD = GOOD_CARD.replace(
+        "> 翻页钩：读者读完迫切想知道宋也能否在暴怒的黑帮眼皮底下把泵修起来。\n", "")
+    p = run([], NO_HOOK_CARD)
+    results.append(("I 缺翻页钩 WARN rc0", p.returncode == 0 and "翻页钩" in p.stdout and "WARN" in p.stdout, p.stdout))
 
     failed = 0
     for name, passed, out in results:
