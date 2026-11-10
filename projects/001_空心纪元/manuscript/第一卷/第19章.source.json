@@ -2,14 +2,14 @@
   "author": "chatgpt",
   "repo": "jacjackai/gpt-novel",
   "issue": 25,
-  "comment_id": 6748699688,
-  "comment_created_at": "2026-11-09T18:59:22Z",
-  "comment_updated_at": "2026-11-09T18:59:22Z",
-  "source_sha256": "8bc4150e3005cb110cfaa38f072b9991ff0fb987d6ec17b6ca35345ccac205c3",
-  "source_chars_no_ws": 2797,
-  "local_sha256": "8bc4150e3005cb110cfaa38f072b9991ff0fb987d6ec17b6ca35345ccac205c3",
-  "extracted_at": "2026-11-09T19:03:32.919966+00:00",
+  "comment_id": 6778772792,
+  "comment_created_at": "2026-11-10T20:43:08Z",
+  "comment_updated_at": "2026-11-10T20:43:08Z",
+  "source_sha256": "a4dec3cdb9a35800ec3c29f3f8fdd5ea600435493fc925a28d932b32e79af1dd",
+  "source_chars_no_ws": 2752,
+  "local_sha256": "a4dec3cdb9a35800ec3c29f3f8fdd5ea600435493fc925a28d932b32e79af1dd",
+  "extracted_at": "2026-11-10T20:43:52.329882+00:00",
   "status": "verified",
-  "verified_at": "2026-11-09T19:03:32.920250+00:00",
-  "verified_by": "zcode (验收席)"
+  "verified_at": "2026-11-10T20:44:06.689753+00:00",
+  "verified_by": "qoder"
 }
