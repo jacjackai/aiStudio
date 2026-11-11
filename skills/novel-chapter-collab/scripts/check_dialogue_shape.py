@@ -94,6 +94,23 @@ def analyze(path, min_rounds):
         if len(core) <= 8 and ("不是" in core or "就是" in core or core.count("是") >= 2):
             zen_candidates.append({"line": no, "text": say[:40]})
 
+    # v3 问句开启密度（2026-11-12 作者点名病型：通过提问推动对话）
+    # 相邻两轮：前一轮以「？」结尾（发问），统计发问轮占比与最长连续发问串
+    q_turns = 0
+    max_q_run, cur_run = 0, 0
+    q_positions = []
+    for i, (no, say) in enumerate(dialogue):
+        if say.strip().endswith("？"):
+            q_turns += 1
+            cur_run += 1
+            if cur_run > max_q_run:
+                max_q_run = cur_run
+            if cur_run >= 3:
+                q_positions.append(no)
+        else:
+            cur_run = 0
+    q_ratio = round(q_turns / rounds, 2) if rounds else 0
+
     return {
         "file": path,
         "rounds": rounds,
@@ -105,6 +122,9 @@ def analyze(path, min_rounds):
         "echo": echo,
         "telegram_runs": telegram_runs,
         "zen_candidates": zen_candidates,
+        "question_ratio": q_ratio,
+        "max_question_run": max_q_run,
+        "question_run_positions": q_positions[:5],
         "hint": "非人对话候选——人工回原文核查；豁免类型（审讯/紧急/熟人默契/冷战/"
                 "有意保持距离/动作完成人际互动）由人工判断" if candidate else "",
     }, None
@@ -137,12 +157,16 @@ def main():
             tag = "★非人对话候选" if r["candidate"] else "通过"
             print(f"== {r['file']}：{tag}")
             print(f"   对话 {r['rounds']} 轮｜润滑 {r['lube_count']}｜礼貌 {r['polite_count']}")
+            print(f"   问句占比 {r.get('question_ratio', 0)}｜最长连续发问 {r.get('max_question_run', 0)} 轮")
             if r.get("echo"):
                 print(f"   乒乓回声 {len(r['echo'])} 处: {r['echo'][:2]}")
             if r.get("telegram_runs"):
                 print(f"   电报串 {len(r['telegram_runs'])} 段")
             if r.get("zen_candidates"):
                 print(f"   禅机候选 {len(r['zen_candidates'])} 处")
+            qr = r.get("question_ratio", 0)
+            if qr >= 0.45 or r.get("max_question_run", 0) >= 4:
+                print(f"   ★问句驱动信号：问句占比 {qr}｜最长连续发问 {r.get('max_question_run', 0)} 轮（人工核：是否通过提问推动对话）")
             if r["candidate"]:
                 print(f"   {r['hint']}")
     return 1 if total_cand else 0

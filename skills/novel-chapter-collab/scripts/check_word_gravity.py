@@ -51,14 +51,22 @@ def main():
     ap.add_argument("paths", nargs="+")
     ap.add_argument("--top", type=int, default=15)
     ap.add_argument("--focus", default="", help="逗号分隔关注词（只报这些词的全章频次）")
+    ap.add_argument("--banned", default="", help="逗号分隔禁用词——报告每个词的全章频次（验证概念清除；0=通过）")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
     focus = [w.strip() for w in a.focus.split(",") if w.strip()]
+    banned = [w.strip() for w in (a.banned or "").split(",") if w.strip()]
     report, any_err = [], False
     for p in a.paths:
         r, err = analyze(p, a.top, focus)
         if err:
             report.append({"file": p, "error": err}); any_err = True; continue
+        if banned:
+            try:
+                text = open(p, encoding="utf-8").read()
+            except OSError as e:
+                report.append({"file": p, "error": str(e)}); any_err = True; continue
+            r["banned"] = {w: text.count(w) for w in banned}
         report.append(r)
     if a.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
@@ -72,6 +80,9 @@ def main():
             print("   高频双字组合（≥3 次）:")
             for item in r["top"]:
                 print(f"     {item['word']} × {item['count']}")
+            if "banned" in r:
+                bad = {w: n for w, n in r["banned"].items() if n > 0}
+                print("   禁用词:", bad if bad else "全部为 0 ✓（概念清除验证通过）")
     return 3 if any_err else 0
 
 if __name__ == "__main__":

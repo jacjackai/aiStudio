@@ -43,6 +43,8 @@ import sys
 
 DEFAULT_REPO = 'jacjackai/gpt-novel'
 TITLE_RE = re.compile(r'^#\s*第\s*0*(\d{1,4})\s*章[　\s：]+(.+?)\s*$')
+# 写手机读交付标记（敲门模板：「[gpt]｜DONE 任务号」）——卡制提取的正文下边界（2026-11-11 rw01 实测补）
+DONE_MARK_RE = re.compile(r'^\[(?:gpt|chatgpt)\]\s*｜\s*DONE\b')
 TABLE_RE = re.compile(r'^##\s*六列对照表.*$', re.M)
 SELFCHECK_RE = re.compile(r'^##\s*交稿自查', re.M)
 H2_RE = re.compile(r'^##\s+')
@@ -118,7 +120,8 @@ def extract_card_draft(body, chapter, min_chars=1500):
         raise DraftError(f'缺「# 第{int(chapter):02d}章　标题」正文标题行')
     stop = len(lines)
     for j in range(idx + 1, len(lines)):
-        if re.fullmatch(r'RECEIPT:\s*DONE', lines[j].strip()):
+        stripped = lines[j].strip()
+        if re.fullmatch(r'RECEIPT:\s*DONE', stripped) or DONE_MARK_RE.match(stripped):
             stop = j
             break
         if H2_RE.match(lines[j]):
