@@ -2,36 +2,28 @@
   "author": "chatgpt",
   "repo": "jacjackai/gpt-novel",
   "issue": 25,
-  "comment_id": 6785916364,
-  "comment_created_at": "2026-11-11T03:15:25Z",
-  "comment_updated_at": "2026-11-11T03:15:25Z",
-  "source_sha256": "1a6e8d22467362919c16285211dc75b535e485ae318f17b0173ceaaa579e7ac2",
-  "source_chars_no_ws": 3975,
-  "local_sha256": "1a6e8d22467362919c16285211dc75b535e485ae318f17b0173ceaaa579e7ac2",
-  "extracted_at": "2026-11-11T03:21:59.729166+00:00",
+  "comment_id": 6786653487,
+  "comment_created_at": "2026-11-11T04:03:44Z",
+  "comment_updated_at": "2026-11-11T04:03:44Z",
+  "source_sha256": "0ddb6c8f3310b130dc8744091b56faa549faf1e63feb72328ee01fa6eae94715",
+  "source_chars_no_ws": 3479,
+  "local_sha256": "0ddb6c8f3310b130dc8744091b56faa549faf1e63feb72328ee01fa6eae94715",
+  "extracted_at": "2026-11-11T04:09:45.771833+00:00",
   "status": "verified",
-  "verified_at": "2026-11-11T03:22:50.519323+00:00",
+  "verified_at": "2026-11-11T04:11:05.740490+00:00",
   "verified_by": "qoder",
   "patch": [
     {
-      "patch_id": "r02-L71",
-      "source_comment": 6774027315,
-      "applied_at": "2026-11-10T17:36:00Z",
-      "note": "删幽灵回指半句（旧版正文）",
-      "superseded_by": "r02-D1"
+      "patch_id": "r02-D3",
+      "source_comment": 6786653487,
+      "applied_at": "2026-11-11T12:10:00Z",
+      "note": "对话试点·源头版：无枷锁流程重写（源头换语言卡面＋八问双向推演＋人物理解卡无句子清单）；词汇引力「账」18→11（余量为账簿剧情物件）；反转尺通过（润滑1礼貌3）；待 S 级定点 r02-S1"
     },
     {
-      "patch_id": "r02-D1",
-      "source_comment": 6784214876,
-      "applied_at": "2026-11-11T09:05:00Z",
-      "note": "收留场分轮拉锯重写（节奏修复）",
-      "superseded_by": "r02-D2"
-    },
-    {
-      "patch_id": "r02-D2",
-      "source_comment": 6785916364,
-      "applied_at": "2026-11-11T09:20:00Z",
-      "note": "CAL-01 日常浓度校准（礼貌层＋润滑剂＋窘迫感，浓度检测转通过）——当前版本"
+      "patch_id": "r02-S1",
+      "source_comment": 6786802975,
+      "applied_at": "2026-11-11T12:20:00Z",
+      "note": "删对仗警句「账不会因为你睡一晚就自己长腿」（口语真实性关不过——作者点名句变体）；逐字转载自写手 PATCH 评论 6786802975"
     }
   ]
 }
