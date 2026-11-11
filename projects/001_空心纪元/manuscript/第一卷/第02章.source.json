@@ -2,29 +2,22 @@
   "author": "chatgpt",
   "repo": "jacjackai/gpt-novel",
   "issue": 25,
-  "comment_id": 6784214876,
-  "comment_created_at": "2026-11-11T01:24:57Z",
-  "comment_updated_at": "2026-11-11T01:24:57Z",
-  "source_sha256": "2e3262620c3595f9b96a127abdf913a3b38395d4770c2778d9c0595db287b8d6",
-  "source_chars_no_ws": 3902,
-  "local_sha256": "2e3262620c3595f9b96a127abdf913a3b38395d4770c2778d9c0595db287b8d6",
-  "extracted_at": "2026-11-11T01:31:36.560362+00:00",
+  "comment_id": 6785916364,
+  "comment_created_at": "2026-11-11T03:15:25Z",
+  "comment_updated_at": "2026-11-11T03:15:25Z",
+  "source_sha256": "1a6e8d22467362919c16285211dc75b535e485ae318f17b0173ceaaa579e7ac2",
+  "source_chars_no_ws": 3975,
+  "local_sha256": "1a6e8d22467362919c16285211dc75b535e485ae318f17b0173ceaaa579e7ac2",
+  "extracted_at": "2026-11-11T03:21:59.729166+00:00",
   "status": "verified",
-  "verified_at": "2026-11-11T01:32:27.059343+00:00",
+  "verified_at": "2026-11-11T03:22:50.519323+00:00",
   "verified_by": "qoder",
   "patch": [
     {
-      "patch_id": "r02-L71",
-      "source_comment": 6774027315,
-      "applied_at": "2026-11-10T17:36:00Z",
-      "note": "删幽灵回指半句「，也记得上回有人在这里问她找谁」（旧版正文）；已被 r02-D1 整章重写吸收，重写版无该句。补录保持审计链。",
-      "superseded_by": "r02-D1"
-    },
-    {
-      "patch_id": "r02-D1",
-      "source_comment": 6784214876,
-      "applied_at": "2026-11-11T09:05:00Z",
-      "note": "对话研讨首跑产出：收留场对话按「分轮拉锯」重写（合计结论：孙可可交易人格分轮报价＋梅姨读人者晾试压；信息点与声线锚点保护清单全保留）；正文 2662→3902 字（研讨机制新增环节，作者验收中）"
+      "patch_id": "r02-D2",
+      "source_comment": 6785916364,
+      "applied_at": "2026-11-11T09:20:00Z",
+      "note": "对话研讨第二轮：CAL-01 日常浓度校准（补礼貌层「多谢搭把手」＋润滑剂「呗」＋窘迫感「不好白住着」）；分轮节奏与信息点不变；CAL-01 浓度检测由候选转通过（润滑 0→4、礼貌 0→3）"
     }
   ]
 }
