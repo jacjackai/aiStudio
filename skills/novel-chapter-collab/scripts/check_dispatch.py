@@ -54,6 +54,22 @@ def split_sections(text: str) -> dict:
     return {k: "\n".join(v) for k, v in sections.items()}
 
 
+def get_section_line_indices(text: str, keyword: str) -> set:
+    """返回属于匹配 keyword 的 ## 段落的所有 0-based 行号（含标题行）。"""
+    indices = set()
+    in_section = False
+    for idx, line in enumerate(text.splitlines()):
+        m = re.match(r"^##\s+(.+?)\s*$", line)
+        if m:
+            in_section = keyword in m.group(1)
+            if in_section:
+                indices.add(idx)
+            continue
+        if in_section:
+            indices.add(idx)
+    return indices
+
+
 def check_card(path: str, retired: list) -> dict:
     result = {"file": path, "checks": [], "rc": 0}
 
@@ -72,6 +88,8 @@ def check_card(path: str, retired: list) -> dict:
             text = f.read()
     except OSError as e:
         return {"file": path, "checks": [{"check": "read", "verdict": "FAIL", "msg": str(e)}], "rc": 3}
+
+    lines = text.splitlines()
 
     # 1. 标题行
     title = re.search(r"^#\s+(.+)$", text, re.M)
@@ -109,8 +127,9 @@ def check_card(path: str, retired: list) -> dict:
 
     # 5. 废名出卡（红线段豁免）
     if retired:
-        redline = next((v for k, v in sections.items() if "红线" in k), "")
-        outside = strip_ws(text.replace(redline, "", 1) if redline else text)
+        redline_idx = get_section_line_indices(text, "红线")
+        outside_lines = [l for i, l in enumerate(lines) if i not in redline_idx]
+        outside = strip_ws("\n".join(outside_lines))
         hits = sorted({w for w in retired if w and w in outside})
         if hits:
             fail("废名出卡", "红线段之外命中：" + "／".join(hits))
