@@ -11,5 +11,13 @@
   "extracted_at": "2026-11-11T07:17:59.437282+00:00",
   "status": "verified",
   "verified_at": "2026-11-11T07:18:37.984861+00:00",
-  "verified_by": "qoder"
+  "verified_by": "qoder",
+  "patch": [
+    {
+      "patch_id": "r02-D5",
+      "source_comment": 6789557132,
+      "applied_at": "2026-11-11T15:20:00Z",
+      "note": "对话研讨·问句开启自查修订：写手自数 27 个问句开启回合，改 5 处包装性问句为直接陈述/安排，三信号复测全清。历史链 L71/D1/D2/D3/S1/D4 见 git 1f7dd5d 前记录"
+    }
+  ]
 }
