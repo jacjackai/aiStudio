@@ -14,6 +14,13 @@
   "verified_by": "qoder",
   "patch": [
     {
+      "patch_id": "r02-L71",
+      "source_comment": 6774027315,
+      "applied_at": "2026-11-10T17:36:00Z",
+      "note": "删幽灵回指半句「，也记得上回有人在这里问她找谁」（旧版正文）；已被 r02-D1 整章重写吸收，重写版无该句。补录保持审计链。",
+      "superseded_by": "r02-D1"
+    },
+    {
       "patch_id": "r02-D1",
       "source_comment": 6784214876,
       "applied_at": "2026-11-11T09:05:00Z",
