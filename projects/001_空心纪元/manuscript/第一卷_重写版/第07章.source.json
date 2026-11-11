@@ -1,0 +1,15 @@
+{
+  "author": "chatgpt",
+  "repo": "jacjackai/gpt-novel",
+  "issue": 25,
+  "comment_id": 6804546715,
+  "comment_created_at": "2026-11-11T18:53:53Z",
+  "comment_updated_at": "2026-11-11T18:54:32Z",
+  "source_sha256": "85c110c2c9409f06b62d708fdbeed1d0fca21811534d3023d9c567f5591b96d3",
+  "source_chars_no_ws": 2477,
+  "local_sha256": "85c110c2c9409f06b62d708fdbeed1d0fca21811534d3023d9c567f5591b96d3",
+  "extracted_at": "2026-11-11T18:55:57.229877+00:00",
+  "status": "verified",
+  "verified_at": "2026-11-11T19:00:30.059204+00:00",
+  "verified_by": "qoder"
+}
