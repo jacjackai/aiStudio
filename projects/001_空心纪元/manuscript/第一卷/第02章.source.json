@@ -14,10 +14,65 @@
   "verified_by": "qoder",
   "patch": [
     {
+      "patch_id": "r02-L71",
+      "source_comment": 6774027315,
+      "applied_at": "2026-11-10T17:36:00Z",
+      "note": "删幽灵回指半句",
+      "superseded_by": "r02-D1"
+    },
+    {
+      "patch_id": "r02-D1",
+      "source_comment": 6784214876,
+      "applied_at": "2026-11-11T09:05:00Z",
+      "note": "收留场分轮拉锯重写",
+      "superseded_by": "r02-D2"
+    },
+    {
+      "patch_id": "r02-D2",
+      "source_comment": 6785916364,
+      "applied_at": "2026-11-11T09:20:00Z",
+      "note": "CAL-01 浓度校准",
+      "superseded_by": "r02-D3"
+    },
+    {
+      "patch_id": "r02-D3",
+      "source_comment": 6786522572,
+      "applied_at": "2026-11-11T12:10:00Z",
+      "note": "源头版重写",
+      "superseded_by": "r02-S1"
+    },
+    {
+      "patch_id": "r02-S1",
+      "source_comment": 6786802975,
+      "applied_at": "2026-11-11T12:20:00Z",
+      "note": "删对仗警句",
+      "superseded_by": "r02-D4"
+    },
+    {
+      "patch_id": "r02-D4",
+      "source_comment": 6788807110,
+      "applied_at": "2026-11-11T14:35:00Z",
+      "note": "CAL-03 口语句式校准",
+      "superseded_by": "r02-S1R"
+    },
+    {
+      "patch_id": "r02-S1R",
+      "source_comment": 6786802975,
+      "applied_at": "2026-11-11T14:50:00Z",
+      "note": "S1 删除被 D4 整章交付回滚，重新应用"
+    },
+    {
       "patch_id": "r02-D5",
       "source_comment": 6789557132,
       "applied_at": "2026-11-11T15:20:00Z",
-      "note": "对话研讨·问句开启自查修订：写手自数 27 个问句开启回合，改 5 处包装性问句为直接陈述/安排，三信号复测全清。历史链 L71/D1/D2/D3/S1/D4 见 git 1f7dd5d 前记录"
+      "note": "问句开启自查修订（5 处包装性问句改直接陈述/安排）",
+      "superseded_by": "r02-S1R"
+    },
+    {
+      "patch_id": "r02-S1R2",
+      "source_comment": 6786802975,
+      "applied_at": "2026-11-11T15:30:00Z",
+      "note": "D5 交付带回 S1 长腿句（写手上下文无 S1 修正），再次应用——每次整章交付需在验收时检查历史定点是否回归"
     }
   ]
 }
