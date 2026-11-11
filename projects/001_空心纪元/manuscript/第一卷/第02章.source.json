@@ -11,5 +11,13 @@
   "extracted_at": "2026-11-11T06:34:34.186976+00:00",
   "status": "verified",
   "verified_at": "2026-11-11T06:35:07.132188+00:00",
-  "verified_by": "qoder"
+  "verified_by": "qoder",
+  "patch": [
+    {
+      "patch_id": "r02-D4",
+      "source_comment": 6788807110,
+      "applied_at": "2026-11-11T14:40:00Z",
+      "note": "对话研讨第三轮：CAL-03 口语句式校准（镇口盘查场电报串/乒乓清零＋货主场禅机句清零）；形状定位器复测通过；历史链 L71/D1/D2/D3 见 git 1f7dd5d 前记录与反思报告"
+    }
+  ]
 }
