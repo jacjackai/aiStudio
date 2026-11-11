@@ -14,10 +14,24 @@
   "verified_by": "qoder",
   "patch": [
     {
+      "patch_id": "r02-L71",
+      "source_comment": 6774027315,
+      "applied_at": "2026-11-10T17:36:00Z",
+      "note": "删幽灵回指半句（旧版正文）",
+      "superseded_by": "r02-D1"
+    },
+    {
+      "patch_id": "r02-D1",
+      "source_comment": 6784214876,
+      "applied_at": "2026-11-11T09:05:00Z",
+      "note": "收留场分轮拉锯重写（节奏修复）",
+      "superseded_by": "r02-D2"
+    },
+    {
       "patch_id": "r02-D2",
       "source_comment": 6785916364,
       "applied_at": "2026-11-11T09:20:00Z",
-      "note": "对话研讨第二轮：CAL-01 日常浓度校准（补礼貌层「多谢搭把手」＋润滑剂「呗」＋窘迫感「不好白住着」）；分轮节奏与信息点不变；CAL-01 浓度检测由候选转通过（润滑 0→4、礼貌 0→3）"
+      "note": "CAL-01 日常浓度校准（礼貌层＋润滑剂＋窘迫感，浓度检测转通过）——当前版本"
     }
   ]
 }
