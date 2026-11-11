@@ -64,6 +64,36 @@ def analyze(path, min_rounds):
                 polite_hits.append((no, w, say[:40]))
     rounds = len(dialogue)
     candidate = rounds >= min_rounds and not lube_hits and not polite_hits
+
+    # v2 三型病检测（2026-11-11 作者校准）——定位非判官，豁免由人工判断
+    def strip_punct(s):
+        return re.sub(r'[？?！!。，,、\s]', '', s)
+
+    echo = []
+    for i in range(len(dialogue) - 1):
+        a = strip_punct(dialogue[i][1])
+        b = strip_punct(dialogue[i + 1][1])
+        if a and b and a == b:
+            echo.append({"lines": [dialogue[i][0], dialogue[i + 1][0]], "echo": a[:20]})
+
+    telegram_runs, cur = [], []
+    for no, say in dialogue:
+        core = strip_punct(say)
+        if len(core) <= 5:
+            cur.append({"line": no, "text": say[:30]})
+        else:
+            if len(cur) >= 4:
+                telegram_runs.append(cur)
+            cur = []
+    if len(cur) >= 4:
+        telegram_runs.append(cur)
+
+    zen_candidates = []
+    for no, say in dialogue:
+        core = strip_punct(say)
+        if len(core) <= 8 and ("不是" in core or "就是" in core or core.count("是") >= 2):
+            zen_candidates.append({"line": no, "text": say[:40]})
+
     return {
         "file": path,
         "rounds": rounds,
@@ -72,6 +102,9 @@ def analyze(path, min_rounds):
         "lube_samples": lube_hits[:5],
         "polite_samples": polite_hits[:5],
         "candidate": candidate,
+        "echo": echo,
+        "telegram_runs": telegram_runs,
+        "zen_candidates": zen_candidates,
         "hint": "非人对话候选——人工回原文核查；豁免类型（审讯/紧急/熟人默契/冷战/"
                 "有意保持距离/动作完成人际互动）由人工判断" if candidate else "",
     }, None
@@ -104,6 +137,12 @@ def main():
             tag = "★非人对话候选" if r["candidate"] else "通过"
             print(f"== {r['file']}：{tag}")
             print(f"   对话 {r['rounds']} 轮｜润滑 {r['lube_count']}｜礼貌 {r['polite_count']}")
+            if r.get("echo"):
+                print(f"   乒乓回声 {len(r['echo'])} 处: {r['echo'][:2]}")
+            if r.get("telegram_runs"):
+                print(f"   电报串 {len(r['telegram_runs'])} 段")
+            if r.get("zen_candidates"):
+                print(f"   禅机候选 {len(r['zen_candidates'])} 处")
             if r["candidate"]:
                 print(f"   {r['hint']}")
     return 1 if total_cand else 0
