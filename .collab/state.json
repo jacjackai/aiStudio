@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-05T08:35:05Z",
+  "updated": "2026-11-09T15:08:43Z",
   "sent": {
     "T-20261105-01-probe": {
       "ts": "2026-11-05T08:34:28Z",
@@ -13,6 +13,27 @@
       "session_id": "8cc3a83e-248d-46e7-b479-abcc9d19c042",
       "receipt": "DONE",
       "credits": "0.9578162693714286",
+      "seat_status": "ACTIVE"
+    },
+    "resume-c4f944bf": {
+      "ts": "2026-11-08T16:06:52Z",
+      "session_id": "",
+      "receipt": "DONE",
+      "credits": "313.50418738662864",
+      "seat_status": "ACTIVE"
+    },
+    "resume-04b60379": {
+      "ts": "2026-11-09T15:08:04Z",
+      "session_id": "",
+      "receipt": "CHANNEL_ERROR",
+      "credits": "175.21656857142855",
+      "seat_status": "ACTIVE"
+    },
+    "T-20261109-01-v908-reverify": {
+      "ts": "2026-11-09T15:08:43Z",
+      "session_id": "",
+      "receipt": "CHANNEL_ERROR",
+      "credits": "0",
       "seat_status": "ACTIVE"
     }
   }

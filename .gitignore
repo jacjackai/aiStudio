@@ -4,3 +4,4 @@
 backups/
 .scrub/
 __pycache__/
+.qoder-tmp/
