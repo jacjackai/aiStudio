@@ -1,0 +1,128 @@
+[
+  {
+    "id": "AWAK-INTUITION",
+    "label": "可可直觉线：感到(02)→看见(03)→说出一半被岔开(04)→求证(08)→有了重量(06/09)→排班成表(10)→接住(12)→相认(16)",
+    "scope": "卷内",
+    "status": "planted",
+    "plant": [],
+    "payoff": []
+  },
+  {
+    "id": "AWAK-RECOG",
+    "label": "觉醒者相认：梅姨通过讨论确认可可也在觉醒（12 接住不岔开＋16 相认场）",
+    "scope": "卷内",
+    "status": "planted",
+    "plant": [],
+    "payoff": []
+  },
+  {
+    "id": "AWAK-ENTRUST",
+    "label": "托付：梅姨把何欢托付给可可（17「何欢跟着你」＋家常理由）",
+    "scope": "卷内",
+    "status": "planted",
+    "plant": [],
+    "payoff": []
+  },
+  {
+    "id": "WORLD-BLIND",
+    "label": "黑帮盲目性可追溯四笔＋外部印证＋比路快：03 排班没人认/08 名字是上头给的/11 罪名说不全/16 报复太齐/07 外面也是这样/21 比路快",
+    "scope": "卷内",
+    "status": "planted",
+    "plant": [],
+    "payoff": []
+  },
+  {
+    "id": "WORLD-NORTH",
+    "label": "北边作为方向问题：货与命令从北边来(03/05/08)、比路快(21)、渡鸦先飞(22)——一卷只开问题不解释幕后",
+    "scope": "跨卷",
+    "status": "deferred",
+    "plant": [],
+    "payoff": []
+  },
+  {
+    "id": "OBJ-CUP",
+    "label": "何欢的搪瓷杯：「回来再拿」留柜台(17)→仍在柜台(18)→焚毁不再出现(19/20+)——承诺未兑现的疼，物件不得复活",
+    "scope": "卷内",
+    "status": "planted",
+    "plant": [],
+    "payoff": []
+  },
+  {
+    "id": "OBJ-BUTTON",
+    "label": "梅姨外衣扣子：15 何欢钉牢→18 何欢指尖碰到自己钉的扣子，想扣回去，只拢住衣襟",
+    "scope": "卷内",
+    "status": "planted",
+    "plant": [],
+    "payoff": []
+  },
+  {
+    "id": "OBJ-KEYS",
+    "label": "钥匙旅程：05 备用钥匙收进抽屉深处→12 进灶膛铁盒→17 铁盒摊开人手一把",
+    "scope": "卷内",
+    "status": "planted",
+    "plant": [],
+    "payoff": []
+  },
+  {
+    "id": "OBJ-TORCH",
+    "label": "手电：21 宋也交付带使用说明（电池一半/开关松/别一直亮）→22「只要不碰，它就不会亮」——二卷引信",
+    "scope": "跨卷",
+    "status": "deferred",
+    "plant": [],
+    "payoff": []
+  },
+  {
+    "id": "OBJ-SHIFTS",
+    "label": "可可排的班次：10 排班被采用→12 后路安排沿用→13 关押点换岗空隙由货车规律推出来",
+    "scope": "卷内",
+    "status": "planted",
+    "plant": [],
+    "payoff": []
+  },
+  {
+    "id": "LINE-MOTHER",
+    "label": "母女纹理零透：04 岔开＋15 递针线钉扣子＋18 平常话作别（重读才见母亲）——一卷零点破",
+    "scope": "跨卷",
+    "status": "deferred",
+    "plant": [],
+    "payoff": []
+  },
+  {
+    "id": "LINE-RAVEN",
+    "label": "渡鸦：01 翅膀带伤一笔带过→21 跟队渐愈→22 先一步往北飞——送信未达的信使，一卷不落名不解释",
+    "scope": "跨卷",
+    "status": "deferred",
+    "plant": [
+      {
+        "chapter": 1,
+        "line": 35,
+        "text": "墙头上蹲着一只渡鸦，缩着一边翅膀"
+      }
+    ],
+    "payoff": []
+  },
+  {
+    "id": "LINE-SONG",
+    "label": "宋也线：03 看见→08 临界的耳朵→12 核验窗上没有闩→14 倒戈→21 送信的人（小黑未达→宋也送达）",
+    "scope": "卷内",
+    "status": "planted",
+    "plant": [],
+    "payoff": []
+  },
+  {
+    "id": "LINE-CHEN",
+    "label": "陈好静线：07 旧识落地（不谈任务的互动）→09 还手＋后果→14 断后→随队同行",
+    "scope": "卷内",
+    "status": "planted",
+    "plant": [],
+    "payoff": []
+  },
+  {
+    "id": "END-VOLQ",
+    "label": "卷末问题钩：22 保留「算到哪儿了」无人答＋三件可验证事实在手＋渡鸦先飞——问题有脸，二卷有抓手",
+    "scope": "卷内",
+    "status": "planted",
+    "plant": [],
+    "payoff": []
+  }
+]
