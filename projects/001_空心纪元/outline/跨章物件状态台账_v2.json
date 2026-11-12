@@ -127,5 +127,16 @@
     "condition": "可用",
     "from_chapter": 15,
     "note": "15 递针线场道具；17 随后路包走"
+  },
+  {
+    "name": "马尔科的手套",
+    "aliases": [
+      "手套"
+    ],
+    "location": "柜台最里面（与缺碟同处）",
+    "holder": "梅姨",
+    "condition": "没怎么穿旧",
+    "from_chapter": 6,
+    "note": "缺损族新增；17 撤离后随酒吧焚毁，不再出现"
   }
 ]
