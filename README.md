@@ -7,6 +7,7 @@
 - [system/](system/README.md)：跨项目通用写作规则、协作规则与资料维护规范。
 - [projects/](projects/README.md)：各部小说的独立资料。
 - [《空心纪元》](projects/001_空心纪元/README.md)：首个入库项目。
+- [reviews/](reviews/2026-11-12_整卷三方评审对账.md)：整卷评审与跨席对账留档；只作通用写作机制的准入证据，不属作品资料层，也不改作品目录。
 
 ## 维护原则
 

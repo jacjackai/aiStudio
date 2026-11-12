@@ -20,8 +20,12 @@
 查项：
   1. 物件状态：章节行里出现物件名／别名，且同行命中状态转移动词 → OBJECT_STATE
      候选，报告台账当前状态供人工对照「本章是否已改变」。
-  2. 人称指代（默认关闭，给 --pronoun-roster 才跑）：同行出现具名人物与异性
-     代词 → PRONOUN 候选。口径刻意窄（同行＋具名），仍会误报，必须回原文判。
+  2. 人称指代（默认关闭，给 --pronoun-roster 才跑）：代词须落在句读／引号之后
+     作独立回指（排除复合词素与「托住他／把他送出门」这类宾语位），且代词之前
+     距离最近的具名人物性别相反 → PRONOUN 候选。同行多位具名不自动跳过，
+     否则「A 做了某事。他…B」这类真错会被漏掉。口径刻意窄，仍会误报，必须回原文判。
+     「他们／他的／他家／其他人／她们／她的」等复合词素一律不算独立代词
+     （2026-11-12 实测：宽口径下 6 章 28 个候选中人称 20 个，会淹没物件候选）。
 
 用法：
   check_object_state.py <章节.md...> --ledger <台账.json> \
@@ -38,6 +42,31 @@ import tempfile
 DEFAULT_VERBS = ('拿出', '取出', '掏出', '放回', '放下', '搁在', '留在', '留下',
                  '带走', '揣进', '装进', '收进', '递给', '捡起', '揣着', '带着',
                  '披上', '穿上', '摘下', '扣上', '摔坏', '磕坏', '弄丢')
+
+# 第三人称代词作独立词时才算候选。中文无分词边界，用「前后词素」表排除复合词：
+# 前缀＝「其他／利他／排他／无他」，后缀＝「他们／他的／她家／她们／他人／他乡」等。
+# 属语言级通用词法，不是作品词表；宁漏勿误，漏掉的由人工回原文判。
+PRONOUN_PREFIX = frozenset('其利排无维')
+PRONOUN_SUFFIX = frozenset('们的家人俩自乡处日方国杀律信物项者族')
+# 代词作回指主语时通常落在句读／引号之后；动词或介词后的「他／她」多是宾语
+# （「托住他」「把他送出门」「看向她」），指代的是另一个人，不算本项的候选。
+PRONOUN_BOUNDARY = frozenset('。！？；，、：“”‘’（）()《》…—　 \t')
+
+
+def standalone_pronoun_positions(line, pronoun):
+    """返回行内该代词作独立回指出现的字符下标（复合词素／宾语位已排除）。"""
+    hits = []
+    for i, ch in enumerate(line):
+        if ch != pronoun:
+            continue
+        prev = line[i - 1] if i else ''
+        nxt = line[i + 1] if i + 1 < len(line) else ''
+        if prev in PRONOUN_PREFIX or nxt in PRONOUN_SUFFIX:
+            continue
+        if prev and prev not in PRONOUN_BOUNDARY:
+            continue
+        hits.append(i)
+    return hits
 
 
 def load_json(path, what):
@@ -104,15 +133,23 @@ def scan(path, objects, verbs, roster):
                 })
             break
         if roster:
-            present = [(n, g) for n, g in roster if n in line]
-            if '他' in line and any(g == '女' for _, g in present):
-                hits.append({'kind': 'PRONOUN', 'line': no,
-                             'pronoun': '他', 'names': [n for n, g in present if g == '女'],
-                             'text': line.strip()[:120]})
-            if '她' in line and any(g == '男' for _, g in present):
-                hits.append({'kind': 'PRONOUN', 'line': no,
-                             'pronoun': '她', 'names': [n for n, g in present if g == '男'],
-                             'text': line.strip()[:120]})
+            present = [(n, g, line.find(n)) for n, g in roster if n in line]
+            # 取代词之前、距离最近的具名人物作先行词；同行多位具名不自动跳过，
+            # 否则「A 做了某事。他…B」这类真错会被漏掉。仍须回原文判语义。
+            for pronoun, opposite in (('他', '女'), ('她', '男')):
+                matched_name = None
+                for p in standalone_pronoun_positions(line, pronoun):
+                    prior = [x for x in present if x[2] < p]
+                    if not prior:
+                        continue
+                    name, gender, _ = max(prior, key=lambda x: x[2])
+                    if gender == opposite:
+                        matched_name = name
+                        break
+                if matched_name:
+                    hits.append({'kind': 'PRONOUN', 'line': no,
+                                 'pronoun': pronoun, 'names': [matched_name],
+                                 'text': line.strip()[:120]})
     return hits, None
 
 
@@ -161,26 +198,45 @@ def run(paths, ledger, verbs, roster, as_json):
 def self_test():
     d = tempfile.mkdtemp(prefix='check_obj_')
     led = os.path.join(d, 'objects.json')
-    roster = os.path.join(d, 'roster.txt')
+    roster_f = os.path.join(d, 'roster_f.txt')
+    roster_m = os.path.join(d, 'roster_m.txt')
     ch = os.path.join(d, '第19章.md')
     clean = os.path.join(d, '第20章.md')
+    keep = os.path.join(d, '第21章.md')
     with open(led, 'w', encoding='utf-8') as f:
         json.dump([{'id': 'O1', 'name': '铜扣', 'aliases': ['扣子'],
                     'location': '柜面', 'holder': '无人', 'condition': '完好',
                     'since_chapter': 17, 'since_line': 12}], f, ensure_ascii=False)
-    with open(roster, 'w', encoding='utf-8') as f:
-        f.write('# 具名人物\n角色一|女\n')
+    with open(roster_f, 'w', encoding='utf-8') as f:
+        f.write('# 具名人物\n角色一|女\n角色三|女\n')
+    with open(roster_m, 'w', encoding='utf-8') as f:
+        f.write('角色二|男\n')
     with open(ch, 'w', encoding='utf-8') as f:
         f.write('# 第19章\n\n她从包里拿出那枚铜扣。\n\n角色一这才看见外衣。'
-                '他拿起来穿上。\n')
+                '他拿起来穿上。\n\n角色一递过杯子。他接过去，随后走到角色三面前。\n')
+    # 复合词素／所有格／宾语位不得当独立回指；收紧前这里会报一串人称噪声。
     with open(clean, 'w', encoding='utf-8') as f:
-        f.write('# 第20章\n\n天亮了，他们继续走。\n')
-    r1, rep = run([ch], led, list(DEFAULT_VERBS), roster, False)
-    r2, _ = run([clean], led, list(DEFAULT_VERBS), roster, False)
+        f.write('# 第20章\n\n角色一看见他们继续走，他家的门关着，他的包放在桌边，'
+                '其他人没说话。\n\n角色二看着她家的窗，她的杯子还在，她们没走。\n\n'
+                '角色二托住他，把人送出门洞。\n')
+    # 真实独立代词仍须抓到（防收紧过度漏报）。
+    with open(keep, 'w', encoding='utf-8') as f:
+        f.write('# 第21章\n\n角色一站在门口，他站起来把门带上。\n')
+    verbs = list(DEFAULT_VERBS)
+    r1, rep = run([ch], led, verbs, roster_f, False)
+    r2, _ = run([clean], led, verbs, roster_f, False)
+    r3, _ = run([clean], led, verbs, roster_m, False)
+    r4, rep4 = run([keep], led, verbs, roster_f, False)
     kinds = sorted(h['kind'] for h in rep[0]['hits'])
-    print(f'SELF-TEST rc={(r1, r2)} 命中类型={kinds}'
-          f'（期望 (1,0) 且含 OBJECT_STATE/PRONOUN）', file=sys.stderr)
-    return 0 if (r1, r2) == (1, 0) and 'OBJECT_STATE' in kinds and 'PRONOUN' in kinds else 1
+    keep_kinds = sorted(h['kind'] for h in rep4[0]['hits'])
+    pronouns = sum(1 for h in rep[0]['hits'] if h['kind'] == 'PRONOUN')
+    print(f'SELF-TEST rc={(r1, r2, r3, r4)} 命中类型={kinds} keep={keep_kinds} '
+          f'人称候选={pronouns}（期望 (1,0,0,1)、含 OBJECT_STATE/PRONOUN、'
+          f'keep 含 PRONOUN、人称候选≥2）', file=sys.stderr)
+    good = ((r1, r2, r3, r4) == (1, 0, 0, 1)
+            and 'OBJECT_STATE' in kinds and 'PRONOUN' in kinds
+            and 'PRONOUN' in keep_kinds and pronouns >= 2)
+    return 0 if good else 1
 
 
 def main():
