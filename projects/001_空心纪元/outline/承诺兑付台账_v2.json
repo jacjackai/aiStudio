@@ -112,7 +112,13 @@
         "text": "杯子先放这儿。回来再拿"
       }
     ],
-    "payoff": []
+    "payoff": [
+      {
+        "chapter": 18,
+        "line": 91,
+        "text": "那只搪瓷杯搁在原处，杯沿的豁口朝着里头"
+      }
+    ]
   },
   {
     "id": "OBJ-BUTTON",
@@ -120,7 +126,13 @@
     "scope": "卷内",
     "status": "planted",
     "plant": [],
-    "payoff": []
+    "payoff": [
+      {
+        "chapter": 18,
+        "line": 77,
+        "text": "那颗扣子，她自己钉的那颗。指尖隔着布按了按，钉得牢，没歪"
+      }
+    ]
   },
   {
     "id": "OBJ-KEYS",
