@@ -35,6 +35,8 @@ POLITE_WORDS = [
     "谢谢", "多谢", "麻烦", "劳驾", "不好意思", "抱歉", "有劳", "请",
 ]
 QUOTE_RE = re.compile(r'“([^”]*)”')
+# X是X 形态（X 1—3 字）：昨天是昨天／以前是以前／走了是走了——禅机候选的形状家族
+ZEN_XSHI = re.compile(r'(.{1,3})是\1')
 
 
 def extract_dialogue_lines(text):
@@ -90,9 +92,18 @@ def analyze(path, min_rounds):
 
     zen_candidates = []
     for no, say in dialogue:
-        core = strip_punct(say)
-        if len(core) <= 8 and ("不是" in core or "就是" in core or core.count("是") >= 2):
-            zen_candidates.append({"line": no, "text": say[:40]})
+        # 形态级扩展（2026-11-13，T-20261113-01-rweval 写手席提案）：按句读分句后再判；
+        # 修正 rw16-S5 漏检根因——「昨天是昨天」只有一个「是」，旧条件 count("是")>=2
+        # 抓不到 X是X 形状，补 fullmatch(r'(.{1,3})是\1') 形态匹配（rw03-S1／rw16-S5 同族；
+        # 逐字禁句仍归 check_regression.py 回归清单，本脚本只定位候选）
+        for clause in re.split(r'[，,；;、。]', say):
+            core = strip_punct(clause)
+            if (core and len(core) <= 8
+                    and ("不是" in core or "就是" in core
+                         or core.count("是") >= 2
+                         or ZEN_XSHI.fullmatch(core))):
+                zen_candidates.append({"line": no, "text": say[:40]})
+                break
 
     # v3 问句开启密度（2026-11-12 作者点名病型：通过提问推动对话）
     # 相邻两轮：前一轮以「？」结尾（发问），统计发问轮占比与最长连续发问串
@@ -181,8 +192,20 @@ if __name__ == "__main__":
         live = tempfile.NamedTemporaryFile('w', suffix='.md', delete=False, encoding='utf-8')
         live.write('# 第02章　测试\n\n“哟，干完了，多谢多谢。”\n\n“没事儿，没事儿，那我现在先走了。”\n\n“哎，等会儿，水还没喝完。麻烦把水喝了。”\n\n“哎呀，谢谢。”\n')
         live.close()
+        fam = tempfile.NamedTemporaryFile('w', suffix='.md', delete=False, encoding='utf-8')
+        # X是X 形态族样本（rw03-S1「以前是以前」／rw16-S5「昨天是昨天」，T-20261113-01-rweval）：
+        # 单分句与多分句变体都必须进 zen_candidates——逐字禁句抓不住的家族由形态定位兜底
+        fam.write('# 第03章　测试\n\n“昨天是昨天。”\n\n“以前是以前，往后是往后。”\n\n“会调酒吗？”\n\n“不会。”\n')
+        fam.close()
         sys.argv = ['check_dialogue_shape.py', dead.name, live.name]
         rc = main()
-        print(f'SELF-TEST rc={rc}（期望 1：死样本判候选、活样本通过）', file=sys.stderr)
-        sys.exit(0 if rc == 1 else 1)
+        fam_r, fam_err = analyze(fam.name, 6)
+        zen_texts = [c["text"] for c in (fam_r or {}).get("zen_candidates", [])]
+        fam_ok = (not fam_err
+                  and any('昨天是昨天' in t for t in zen_texts)
+                  and any('以前是以前' in t for t in zen_texts))
+        print(f'SELF-TEST rc={rc}（期望 1：死样本判候选、活样本通过）'
+              f'｜X是X 形态族 zen 命中={"OK" if fam_ok else "MISS: " + repr(zen_texts)}',
+              file=sys.stderr)
+        sys.exit(0 if (rc == 1 and fam_ok) else 1)
     sys.exit(main())
