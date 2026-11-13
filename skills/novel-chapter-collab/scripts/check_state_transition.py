@@ -40,7 +40,11 @@
   EVENT_DUPLICATE   同一 event 被多章标为首次发生
   STATE_REOPEN      closed 条目的验收回读为 reopened（含 expected_next 冲突）
   STATE_UNVERIFIED  closed 条目尚未回读
+  STATE_UNCHANGED   本章声明有事件发生，四字段快照却与上一章逐字全同（流水账形态）
   TEXT_REOPEN       前章末命中收束词、后章开卷段命中重开词（正文通道）
+
+EVENT_DUPLICATE 只按事件标签判重，不承担语义判重；STATE_UNCHANGED 只报
+「四格填满但状态没变」的形式候选，状态变化是否真实发生仍由独立判词人回读。
 
 用法：
   check_state_transition.py --state-table <快照.json> \
@@ -57,6 +61,49 @@ import tempfile
 DEFAULT_PATTERN = '第{n:02d}章.md'
 DEFAULT_TAIL_LINES = 8
 DEFAULT_HEAD_PARAS = 3
+SNAPSHOT_FIELDS = ('present', 'situation', 'objects', 'constraints')
+EMPTY_VALUES = (None, '', [], {})
+
+
+def snapshot_of(row):
+    """四字段快照的可比表示；与字段顺序无关，dict 排序后序列化。"""
+    return tuple(json.dumps(row.get(k), ensure_ascii=False, sort_keys=True)
+                 for k in SNAPSHOT_FIELDS)
+
+
+def has_snapshot(row):
+    return any(row.get(k) not in EMPTY_VALUES for k in SNAPSHOT_FIELDS)
+
+
+def unchanged_hits(rows):
+    """流水账形态：本章声明有事件，四字段却与上一章逐字全同。
+
+    按章分组、每章取最后一条有快照的记录作代表；上一章没有快照时不比较
+    （缺登记属另一种缺口，不在此报）。定位非判官：同样的快照也可能真的
+    什么都没发生，须回原文判事件是否成立。
+    """
+    by_chapter = {}
+    for r in rows:
+        n = r.get('chapter')
+        if isinstance(n, int):
+            by_chapter.setdefault(n, []).append(r)
+    hits = []
+    prev = None  # (章号, 快照, 上一章是否填了快照)
+    for n in sorted(by_chapter):
+        group = by_chapter[n]
+        rep = next((r for r in reversed(group) if has_snapshot(r)), group[-1])
+        snap = snapshot_of(rep)
+        filled = has_snapshot(rep)
+        declares_event = any((r.get('event') or '').strip()
+                             and r.get('first_occurrence') is True for r in group)
+        if prev and prev[2] and filled and declares_event and snap == prev[1]:
+            hits.append({
+                'kind': 'STATE_UNCHANGED', 'chapter': n, 'prev_chapter': prev[0],
+                'event': rep.get('event'),
+                'text': '本章声明有事件发生，四字段快照却与上一章全同；回原文判状态是否真的变化',
+            })
+        prev = (n, snap, filled)
+    return hits
 
 
 def load_json(path, label):
@@ -113,6 +160,7 @@ def structural_hits(rows):
                 'id': r.get('id'), 'event': r.get('event'),
                 'text': '本章末收束状态尚无验收回读，不能记为已核对',
             })
+    hits.extend(unchanged_hits(rows))
     return hits
 
 
@@ -212,7 +260,15 @@ def self_test():
          'evidence_line': 3},
         {'id': 'S3', 'chapter': 2, 'event': '另起一事', 'first_occurrence': True,
          'closed': True, 'expected_next': 'unchanged', 'actual_next': None,
+         'present': ['角色一'], 'situation': '仍在屋里',
+         'objects': {'物件': '柜面'}, 'constraints': ['门已落闩'],
          'evidence_line': 8},
+        # 流水账：本章声明「又一日」发生，四字段却逐字复制上一章。
+        {'id': 'S4', 'chapter': 3, 'event': '又一日', 'first_occurrence': True,
+         'closed': False, 'expected_next': 'any', 'actual_next': None,
+         'present': ['角色一'], 'situation': '仍在屋里',
+         'objects': {'物件': '柜面'}, 'constraints': ['门已落闩'],
+         'evidence_line': 3},
     ], open(table, 'w', encoding='utf-8'), ensure_ascii=False)
     json.dump({'close_markers': ['落了闩', '回来了就好'],
                'reopen_markers': ['出巷口', '一切顺利'],
@@ -229,8 +285,8 @@ def self_test():
                                 pattern=DEFAULT_PATTERN, json=False))
     hits = structural_hits(json.load(open(table, encoding='utf-8')))
     kinds = {h['kind'] for h in hits}
-    need = {'EVENT_DUPLICATE', 'STATE_REOPEN', 'STATE_UNVERIFIED'}
-    print(f'SELF-TEST rc={rc} 结构命中={sorted(kinds)}（期望 rc=1 且含三类）',
+    need = {'EVENT_DUPLICATE', 'STATE_REOPEN', 'STATE_UNVERIFIED', 'STATE_UNCHANGED'}
+    print(f'SELF-TEST rc={rc} 结构命中={sorted(kinds)}（期望 rc=1 且含四类）',
           file=sys.stderr)
     return 0 if rc == 1 and need <= kinds else 1
 

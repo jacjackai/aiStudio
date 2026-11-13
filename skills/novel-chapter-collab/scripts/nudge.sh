@@ -1,17 +1,23 @@
 #!/usr/bin/env bash
-# dev-collab 网页规划席投递：原生填充 → GitHub chip → 思考 → 发送 → 投递确认
+# dev-collab 网页规划席投递：原生填充 →〔失败则原生 paste fallback〕→ GitHub chip → 思考 → 发送 → 投递确认
 # 投递确认只核「这条进了 thread、composer 已清空」；等回帖是 wait_reply.sh 的事，通道死活是 probe_seat.sh 的事。
 # 用法: nudge.sh <消息文本文件> <bsk短码> [--dry-run] [--force]
 #       nudge.sh --self-test        # 固定回归样本＋本地模拟，不连页面、不发送
+#       环境变量 NUDGE_FORCE_PASTE=1：跳过 fill 直连 paste fallback（回归这条路径用）
 #
 # 2026-11-06 重写（bsk 0.4.2）：旧版用 document.execCommand('insertText') 注入，
 # 该动作被扩展记成「人类输入」，标签页翻成 mode=human 后永久收回控制权（cooperate wait 不阻塞，
-# 官方 wait→sync 恢复路径是空转）。现在：打字一律走 `bsk fill --no-clear`（原生填充，不清场），
+# 官方 wait→sync 恢复路径是空转）。现在：打字首选 `bsk fill --no-clear`（原生填充，不清场），
 # 清场走原生 Meta+A + Backspace，点击/按键一律用原生 click/press。禁止在任何 evaluate 里写 DOM 文本。
 #
-# 2026-11-08 加固定回归自测（issue #25 P6；现七项 A—G）：composer 可见选择器、清场后长度 0、
+# 2026-11-13 补 paste fallback：部分会话里 fill 持续报「page moved focus away」，
+# 三轮重试一个字也落不进去。改派原生 ClipboardEvent('paste')（DataTransfer 带 text/plain）
+# 让 ProseMirror 自己插入——浏览器原生粘贴事件，不是写 DOM 文本，不会记成人类 input 活动；
+# 已退役的 execCommand/insertText 不得复活。fallback 前后同样清场回读＋PRE-SEND 硬校验。
+#
+# 2026-11-08 加固定回归自测（issue #25 P6；2026-11-13 增 J，现十项 A—J）：composer 可见选择器、清场后长度 0、
 # GitHub chip 不计入全长、UTF-16 长度核算（测试串含 BMP＋补充平面），另加动作目标唯一、
-# chip 节点判据、投递确认轮询。任何一项失败 rc 5，且在发送前退出；
+# chip 节点判据、投递确认轮询、URL mark、dry-run 残留幂等、paste fallback 边界。任何一项失败 rc 5，且在发送前退出；
 # 真实投递每次先跑同一套自测，不允许「自测失败但继续发送」。
 # 2026-11-08 补：SPA 切会话后页面会残留隐藏 .ProseMirror（实测新聊天页 2 个：旧节点藏旧草稿、
 # 新节点为空），选择器因「matched 2 elements」拒动、fill 落到旧节点。点/填/按键改走快照 ref
@@ -134,6 +140,16 @@ skip_th = src.count('THINK already on')
 check('I 残留幂等', skip_chip >= 1 and skip_th >= 1,
       f'chip 跳过 {skip_chip} 处（需 ≥1）＋思考跳过 {skip_th} 处（需 ≥1）')
 
+# J. paste fallback 边界（2026-11-13）：fill 失败只允许原生粘贴事件，不得直接写 DOM 文本
+#    （自指字符串一律拼接拆开，避免自测代码本身把计数凑绿）。
+pe = src.count("new Clipboard" + "Event('paste'")
+sd = src.count("dt.set" + "Data('text/plain'")
+sw = src.count("NUDGE_FORCE" + "_PASTE")
+call = src.count('act evaluate "$paste' + '_js"')
+dom_assign = src.count('.text' + 'Content =') + src.count('.inner' + 'HTML =')
+check('J paste fallback 边界', pe >= 1 and sd >= 1 and sw >= 2 and call >= 1 and dom_assign == 0,
+      f'paste 事件 {pe}／setData {sd}／回归开关 {sw}／evaluate 调用 {call}／DOM 赋值 {dom_assign}（需 0）')
+
 if fails:
     print('SELF-TEST FAIL: ' + '、'.join(fails))
     sys.exit(5)
@@ -253,8 +269,10 @@ d=json.load(sys.stdin); print(1 if d["head"]==sys.argv[1] and d["len"]==int(sys.
 fi
 
 # ---- 2 原生填充（--no-clear：默认清场步会触发页面重渲染导致 fill 失焦） ----
+# fill 三轮仍报「page moved focus away」时走 paste fallback；NUDGE_FORCE_PASTE=1 直连该路径做回归。
 if [ "${has:-0}" != "1" ]; then
   ok=0; st2=""
+  if [ "${NUDGE_FORCE_PASTE:-0}" != "1" ]; then
   for round in 0 1 2; do
     # 0.4.2 实测：navigate 刚落地或页面空闲重排后，composer 尚未水合完毕，
     # 直接 fill 报「page moved focus away from the fill target」且一个字都落不进去。
@@ -287,7 +305,32 @@ d=json.load(sys.stdin); print(1 if d["head"]==sys.argv[1] and d["len"]==int(sys.
     echo "WARMUP round=$round 按键预热后重试"
     sleep 2
   done
-  [ "${ok:-0}" = "1" ] || { echo "ABORT: 填充回读不符（${st2:-页面竞态}）"; exit 3; }
+  fi
+  if [ "${ok:-0}" != "1" ]; then
+    echo "[1-paste] FILL_FAILED：改用原生 paste fallback（${st2:-页面竞态}）"
+    # 预热轮可能留下字符；paste 是追加语义，先清场并回读确认，不带污染进正文。
+    act click "$(composer_ref)" >/dev/null
+    act press "Meta+A" "--ref" "$(composer_ref)" >/dev/null
+    act press "Backspace" "--ref" "$(composer_ref)" >/dev/null
+    sleep 1
+    st3="$(composer_state)"
+    left="$(printf '%s' "${st3:-页面竞态}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["len"])' 2>/dev/null)"
+    [ "${left:--1}" = "0" ] || { echo "ABORT: paste 前清场未确认（len=${left:--1}，${st3:-页面竞态}）"; exit 3; }
+    paste_js="$(python3 - "$msg" <<'PY'
+import json, sys
+lit = json.dumps(sys.argv[1], ensure_ascii=False)
+lit = lit.replace('\u2028', '\\u2028').replace('\u2029', '\\u2029')
+print("(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).find(x => x.offsetParent); if (!e) return 'NO_EDITOR'; e.focus(); const dt = new DataTransfer(); dt.setData('text/plain', " + lit + "); const ev = new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true}); e.dispatchEvent(ev); return 'PASTE_DISPATCHED'; })()")
+PY
+)"
+    act evaluate "$paste_js" >/dev/null
+    sleep 1
+    st2="$(composer_state)"
+    ok="$(printf '%s' "${st2:-页面竞态}" | python3 -c 'import json,sys
+d=json.load(sys.stdin); print(1 if d["head"]==sys.argv[1] and d["len"]==int(sys.argv[2]) else 0)' "$want" "$want_len" 2>/dev/null)"
+    echo "[1-paste] 回读 ${st2}"
+    [ "${ok:-0}" = "1" ] || { echo "ABORT: paste fallback 回读不符（未发送）"; exit 3; }
+  fi
 fi
 
 # ---- 3 挂 GitHub chip（幂等：--dry-run 留下的 chip 直接复用；再点一次会摘掉） ----
