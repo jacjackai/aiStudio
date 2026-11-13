@@ -17,21 +17,38 @@
    "markers": ["……"], "min_hits": 3, "scope": "line",
    "exempt_samples": [], "regression_cases": ["……"]},
   {"id": "F3", "label": "复述式顶针问答", "kind": "echo",
-   "min_shared": 3, "scope": "dialogue", "regression_cases": ["……"]},
+   "min_shared": 3, "scope": "dialogue", "require_question_lead": true,
+   "noise_baseline": "抽样 7 例／误报 7 例", "regression_cases": ["……"]},
   {"id": "F4", "label": "自定义形态", "kind": "regex",
    "regex": "……", "scope": "line", "regression_cases": ["……"]}
 ]
 
+可选登记字段（作品层自填，通用层不写死）：
+  noise_baseline          该族在真实稿上的抽样误报率／样本数；扫描时提示
+                          「候选只供验收侧消化、不下发写手、不作判词」
+  exempt_reason           豁免样本的「理由＋谁豁免」；有 exempt_samples 却缺此
+                          字段时显式 WARN，防止「全豁免」无痕。**边界**：
+                          exempt_samples 只作验收侧留痕，内核不据此过滤候选
+                          （字面豁免会被换措辞绕过，且语义豁免须由独立判词人
+                          回原文给出），工具不假装已豁免。
+  require_question_lead   echo 族专用，默认 true，见下
+
 kind 说明：
   balanced 在句内找「A，B」子串（支持嵌在多分句长台词里）、两半字数相近且共享 ≥3 个不同字 → 对仗／回环候选；共享阈值可经 min_shared_chars 覆盖，默认 3 是实测降噪值（阈值 2 会把普通口语对仗一并捞进来）
   synonym  同章内 markers 命中行数 ≥ min_hits → 同义复述候选（字面不重复也抓得到）
-  echo     相邻两条对白共享连续片段 ≥ min_shared 字 → 复述顶针候选
+  echo     相邻两条对白共享连续片段 ≥ min_shared 字 → 复述顶针候选；**默认只认
+           「前轮问句 → 后轮答句」的相邻对**（判据只看问号，不判语义），与
+           生产技能「乒乓型＝问句与答句同字回声」保持一致。2026-11-13 端到端
+           演练实测：放宽到任意相邻对白时真实稿报 59 项、抽样 7/7 全误报
+           （报数复核／称呼简称／追问确认／附和转话题），收窄后只留问句回声。
+           设 require_question_lead=false 可回退旧行为。
   regex    自定义正则命中（作品层自带表达式，通用层不提供表达式）
 
 定位非判官：一律只报候选，回原文判语义；豁免须另留「理由＋谁豁免」，
 不得只写「全豁免」。
 """
 import re
+import sys
 
 QUOTE_RE = re.compile(r'“([^”]*)”')
 # 按逗号取相邻两半做子串匹配：警句常嵌在多分句长台词里，整行锚定会漏。
@@ -159,7 +176,12 @@ def scan_lines(lines, families, relaxed=False):
                                      'text': dict(lines).get(no, '')[:120]})
         elif kind == 'echo':
             need = int(fam.get('min_shared', MIN_SHARED_DEFAULT))
+            qlead = fam.get('require_question_lead', True)
             for (n1, t1), (n2, t2) in zip(pool, pool[1:]):
+                # 只认「前轮问句 → 后轮答句」：报数复核／称呼简称／追问确认／
+                # 附和转话题在真实稿上全是噪声。判据只看问号，不做语义判定。
+                if qlead and not re.search(r'[？?]', t1):
+                    continue
                 shared = _longest_shared(t1.strip(), t2.strip())
                 if shared >= need and t1.strip() and t2.strip():
                     hits.append({'family': fid, 'label': label, 'kind': kind,
@@ -188,3 +210,42 @@ def check_regression_cases(families):
                 gaps.append({'family': fam['id'], 'case': case,
                              'reason': '回归用例未被本族命中，尺子失灵或用例登记有误'})
     return gaps, total
+
+
+def self_test():
+    """共享内核自测：echo 收窄／回退／四族基本能力／回归用例自检。
+
+    两个消费者（check_shape_families.py、check_regression.py）都 import 本模块，
+    自测放内核里，避免维护第二套尺子测试实现。
+    """
+    echo = [{'id': 'E', 'label': '顶针', 'kind': 'echo',
+             'scope': 'dialogue', 'min_shared': 3}]
+    yes = scan_text('“就一枚？”\n“就一枚。”', echo)
+    no_report = scan_text('“十五瓶。”\n“十五瓶。”', echo)
+    no_ask = scan_text('“留两瓶。”\n“留两瓶？”', echo)
+    legacy = [dict(echo[0], require_question_lead=False)]
+    back = scan_text('“十五瓶。”\n“十五瓶。”', legacy)
+    bal = scan_text('甲不挑乙，乙不挑甲。',
+                    [{'id': 'B', 'kind': 'balanced', 'scope': 'dialogue'}])
+    syn = scan_text('没有人答。\n也没有答。\n她没有答。',
+                    [{'id': 'S', 'kind': 'synonym', 'scope': 'line',
+                      'markers': ['答'], 'min_hits': 3}])
+    rx = scan_text('任意一句。',
+                   [{'id': 'R', 'kind': 'regex', 'scope': 'line', 'regex': '任意'}])
+    reg = [{'id': 'E2', 'kind': 'echo', 'scope': 'dialogue', 'min_shared': 3,
+            'regression_cases': ['“就一枚？”\n“就一枚。”']}]
+    gaps, total = check_regression_cases(reg)
+    ok = (len(yes) == 1 and not no_report and not no_ask and len(back) == 1
+          and len(bal) == 1 and len(syn) == 3 and len(rx) == 1
+          and not gaps and total == 1)
+    print(f'SELF-TEST 问句回声={len(yes)} 陈述噪声={len(no_report)}/{len(no_ask)} '
+          f'回退旧行为={len(back)} balanced={len(bal)} synonym={len(syn)} '
+          f'regex={len(rx)} 用例GAP={len(gaps)}/{total}', file=sys.stderr)
+    return 0 if ok else 1
+
+
+if __name__ == '__main__':
+    if '--self-test' in sys.argv or len(sys.argv) == 1:
+        sys.exit(self_test())
+    print('shape_families.py 是共享内核，只提供 --self-test', file=sys.stderr)
+    sys.exit(4)

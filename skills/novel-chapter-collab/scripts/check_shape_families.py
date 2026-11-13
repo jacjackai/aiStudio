@@ -20,6 +20,12 @@
 报不出即「尺子失灵」，不得标收敛（十问 §3 零发现校验的执行路由）。
 
 **定位非判官**：一律只报候选，不判退正文、不改稿、不要求写手登记任何东西。
+
+**接通契约（2026-11-13 G5）**：注册表可登记 `noise_baseline`（真实稿抽样误报率）
+与 `exempt_reason`（理由＋谁豁免）。带噪声基线的族会在报告里提示「候选只供
+验收侧消化、不下发写手、不作判词」；有豁免样本却没留理由的显式 WARN，防止
+「全豁免」无痕。`exempt_samples` 只作留痕、**工具不据此过滤候选**，豁免判断
+回原文由独立判词人给出。echo 族默认只认「问句→答句」相邻对，见 `shape_families.py` 头部。
 rc：0=无候选且用例自检全过；1=有候选／用例 GAP 待人工核；2=格式错；3=文件错；4=用法错
 """
 import argparse
@@ -86,6 +92,14 @@ def run(args):
 
     gaps, total = check_regression_cases(families)
 
+    for fam in families:
+        nb = fam.get('noise_baseline')
+        if nb:
+            print(f'WARN 族 {fam["id"]} 噪声基线 {nb}｜候选只供验收侧消化，'
+                  f'不下发写手、不作判词')
+        if fam.get('exempt_samples') and not fam.get('exempt_reason'):
+            print(f'WARN 族 {fam["id"]} 有豁免样本却未留「理由＋谁豁免」')
+
     for r in report:
         if r['hits']:
             for h in r['hits']:
@@ -122,7 +136,7 @@ def self_test():
          'markers': ['没有答', '没有人答', '也没答'], 'min_hits': 3,
          'regression_cases': ['没有人答。']},
         {'id': 'F3', 'label': '复述顶针', 'kind': 'echo', 'scope': 'dialogue',
-         'min_shared': 3, 'regression_cases': ['“先收着那张纸。”\n“那张纸先收着。”']},
+         'min_shared': 3, 'regression_cases': ['“那张纸先收着？”\n“那张纸先收着。”']},
     ]
     json.dump(families, open(fam_path, 'w', encoding='utf-8'), ensure_ascii=False)
     open(ch, 'w', encoding='utf-8').write(
@@ -135,9 +149,13 @@ def self_test():
     text = open(ch, encoding='utf-8').read()
     kinds = {h['kind'] for h in scan_text(text, families)}
     gaps, total = check_regression_cases(families)
-    print(f'SELF-TEST rc={rc} 形态命中={sorted(kinds)} 用例GAP={len(gaps)}/{total}'
-          f'（期望 rc=1、含 balanced/synonym、GAP=0）', file=sys.stderr)
-    return 0 if rc == 1 and {'balanced', 'synonym'} <= kinds and not gaps else 1
+    echo_only = [f for f in families if f['id'] == 'F3']
+    noise = scan_text('“十五瓶。”\n“十五瓶。”', echo_only)
+    print(f'SELF-TEST rc={rc} 形态命中={sorted(kinds)} 用例GAP={len(gaps)}/{total} '
+          f'echo陈述噪声={len(noise)}'
+          f'（期望 rc=1、含 balanced/synonym、GAP=0、陈述噪声=0）', file=sys.stderr)
+    return 0 if (rc == 1 and {'balanced', 'synonym'} <= kinds
+                 and not gaps and not noise) else 1
 
 
 def main():

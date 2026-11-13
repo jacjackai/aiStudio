@@ -1,0 +1,45 @@
+[
+  {
+    "id": "F1",
+    "label": "对仗／回环警句",
+    "kind": "balanced",
+    "scope": "dialogue",
+    "min_shared_chars": 3,
+    "noise_baseline": "3 例抽样／2 例误报（2026-11-13 演练：工序指令、指路顶针）",
+    "exempt_samples": [],
+    "regression_cases": [
+      "抄不抄是你的事，认不认是他们的事。",
+      "纸在你手里，话就在你嘴里。",
+      "活不挑人，人挑不了路。",
+      "走慢的不许等急的，走急的不许催慢的。"
+    ]
+  },
+  {
+    "id": "F2",
+    "label": "同义复述·无人应答",
+    "kind": "synonym",
+    "scope": "line",
+    "markers": ["没有人答", "也没有答", "没有答", "没有人再问", "谁也没问"],
+    "min_hits": 3,
+    "noise_baseline": "5 例抽样／0 例误报（2026-11-13 演练：全为真命中）",
+    "exempt_samples": [],
+    "regression_cases": [
+      "脚步声在土路上沙沙响着。没有人答。",
+      "可可也没有答。",
+      "她没有答。"
+    ]
+  },
+  {
+    "id": "F3",
+    "label": "复述式顶针问答",
+    "kind": "echo",
+    "scope": "dialogue",
+    "min_shared": 3,
+    "require_question_lead": true,
+    "noise_baseline": "7 例抽样／7 例误报（2026-11-13 演练：报数复核／追问／称呼／附和）",
+    "exempt_samples": [],
+    "regression_cases": [
+      "“就一枚？”\n“就一枚。”"
+    ]
+  }
+]

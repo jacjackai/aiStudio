@@ -10,11 +10,18 @@
   ① 版本状态声明唯一   project/STATUS.md 存在且不含「候选／待裁决／待作者裁定／待定」
   ② 远端同步           git 有 upstream 且 @{u}..HEAD 为 0
   ③ 偏离追认           --deviations JSON 每条 acknowledged 为真
-  ④ 独立判词记录       --verdict 文件含「独立判词」与「来源」标记
-  ⑤ 全口径读数         --readings 为 measure_prose.py --json 输出，五项与同比齐全
+  ④ 独立判词记录       --verdict 须具五要素：独立判词标记／来源／判词人／未参与声明／日期；
+                        含演练占位、自评通过、待独立判词等字样一律报 GAP（**不放宽 B 口径**）
+  ⑤ 全口径读数         --readings 为 measure_prose.py --out 的纯 JSON，五项与同比齐全；
+                        另兼容 --json 原始「人类报告＋末行 JSON」混合流（G1 接通契约）
 
 通用性：项目路径、判词、读数、偏离清单全部经参数传入，脚本不内置任何作品
 专名或路径。任何一项未配置时显式报「未配置」，**不得假装检查通过**。
+
+**2026-11-13 接通契约修订（G1／G2）**：④ 原只查「独立判词」「来源」两个词，
+一份自称占位的演练文件即可让收官前置通过；现加要素校验与占位拒绝，工具层
+只能验形式，判词人是否真正独立仍由收官判词卡裁定。⑤ 原要求纯 JSON，而
+measure_prose.py --json 输出是混合流，两个同批工具直接接不上；现两边都通。
 
 用法：
   check_release.py --project <书目录> [--repo <git仓库>] [--verdict <判词.md>] \
@@ -26,6 +33,7 @@ import argparse
 import glob
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -33,6 +41,12 @@ import tempfile
 UNDECIDED_WORDS = ('候选', '待裁决', '待作者裁定', '待定')
 READING_FIELDS = ('dialogue_weight', 'rounds_per_kchar', 'avg_para_len',
                   'dialogue_start_pct', 'weight_variance')
+VERDICT_REQUIRED = ('独立判词', '来源', '判词人')
+INDEPENDENCE_RE = re.compile(r'未参与|非施工方|未参加|未介入')
+DATE_RE = re.compile(r'20\d{2}\s*[-/年.]\s*\d{1,2}\s*[-/月.]\s*\d{1,2}|20\d{6}')
+PLACEHOLDER_RE = re.compile(
+    r'演练占位|占位文件|仅供验证|不构成.{0,12}判词|不是.{0,10}判词|'
+    r'待独立判词|自评通过|MOCK|mock')
 
 
 def gap(kind, text):
@@ -111,22 +125,51 @@ def check_verdict(path):
             text = f.read()
     except OSError as e:
         return [gap('INDEPENDENT_VERDICT_MISSING', str(e))]
-    if '待独立判词' in text and '独立判词' not in text.replace('待独立判词', ''):
-        return [gap('INDEPENDENT_VERDICT_MISSING', '仅写「自评通过·待独立判词」，不得作验收结论')]
-    missing = [w for w in ('独立判词', '来源') if w not in text]
+    # 占位／自评／待判词一律拒绝：B 分级独立的收官前置不能在工具层被绕过。
+    if PLACEHOLDER_RE.search(text):
+        return [gap('VERDICT_PLACEHOLDER',
+                    '判词含演练占位／自评通过／待独立判词等字样，不得作独立判词')]
+    missing = [w for w in VERDICT_REQUIRED if w not in text]
     if missing:
-        return [gap('VERDICT_NO_SOURCE', f'判词缺来源标记：{missing}')]
+        return [gap('VERDICT_NO_SOURCE', f'判词缺要素：{missing}')]
+    if not INDEPENDENCE_RE.search(text):
+        return [gap('VERDICT_NO_INDEPENDENCE',
+                    '判词缺「未参与该版本写作／修复／自我解释」声明')]
+    if not DATE_RE.search(text):
+        return [gap('VERDICT_NO_DATE', '判词缺出具日期')]
     return []
+
+
+def load_readings(path):
+    """纯 JSON 优先；兼容 measure_prose.py --json 的「人类报告＋末行 JSON」混合流。
+
+    只认最后一个以 { 开头的非空行，避免把报告里的任意片段当读数；后续
+    check_readings 仍会校验 current 五项与 delta，格式不合照样报 GAP。
+    """
+    try:
+        with open(path, encoding='utf-8') as f:
+            raw = f.read()
+    except OSError as e:
+        return None, str(e)
+    try:
+        return json.loads(raw), None
+    except ValueError:
+        pass
+    cands = [ln.strip() for ln in raw.splitlines() if ln.strip().startswith('{')]
+    if cands:
+        try:
+            return json.loads(cands[-1]), None
+        except ValueError:
+            pass
+    return None, '文件不是纯 JSON，末行也无可读 JSON 对象'
 
 
 def check_readings(path):
     if not path:
         return [gap('READINGS_MISSING', '未给 --readings，全口径读数缺失')]
-    try:
-        with open(path, encoding='utf-8') as f:
-            data = json.load(f)
-    except (OSError, ValueError) as e:
-        return [gap('READINGS_MISSING', str(e))]
+    data, err = load_readings(path)
+    if err:
+        return [gap('READINGS_MISSING', err)]
     cur = data.get('current') if isinstance(data, dict) else None
     if not isinstance(cur, dict):
         return [gap('READINGS_INCOMPLETE', '读数缺 current 汇总')]
@@ -168,10 +211,14 @@ def self_test():
         open(os.path.join(md, f'第{i:02d}章.md'), 'w', encoding='utf-8').write('x')
     json.dump([{'id': 'D1', 'acknowledged': True}],
               open(dev, 'w', encoding='utf-8'), ensure_ascii=False)
-    open(vd, 'w', encoding='utf-8').write('# 独立判词\n\n来源：另一会话通读。\n')
+    good_verdict = ('# 独立判词\n\n来源：独立只读评审席通读全卷。\n'
+                    '判词人：独立评审席（登记于收官判词卡）。\n'
+                    '未参与：未参与该版本写作、修复与自我解释。\n'
+                    '日期：2026-11-13。\n')
+    open(vd, 'w', encoding='utf-8').write(good_verdict)
     cur = {k: 1.0 for k in READING_FIELDS}
-    json.dump({'current': cur, 'delta': {'dialogue_weight': 1.0}},
-              open(rd, 'w', encoding='utf-8'), ensure_ascii=False)
+    payload = {'current': cur, 'delta': {'dialogue_weight': 1.0}}
+    json.dump(payload, open(rd, 'w', encoding='utf-8'), ensure_ascii=False)
     repo = os.path.join(d, 'repo')
     os.makedirs(repo)
     subprocess.run(['git', 'init', '-q', repo], capture_output=True)
@@ -187,11 +234,34 @@ def self_test():
         '# 版本状态\n\n现行稿 A，唯一权威；稿B 已判废归档。\n')
     rc2 = run(a)
     after = check_version(proj) + check_sync(repo)
+    # G2：合格判词过、占位文件被拒、缺要素被拒
+    vp = os.path.join(d, 'verdict_placeholder.md')
+    open(vp, 'w', encoding='utf-8').write(
+        '# 独立判词\n\n来源：演练沙盒。\n本文件为演练占位，不是真实判词。\n')
+    v_ok = check_verdict(vd) == []
+    v_placeholder = [g['kind'] for g in check_verdict(vp)]
+    vi = os.path.join(d, 'verdict_incomplete.md')
+    open(vi, 'w', encoding='utf-8').write('# 独立判词\n\n来源：某处。\n')
+    v_missing = [g['kind'] for g in check_verdict(vi)]
+    # G1：混合流末行 JSON 可读、无 JSON 的文件仍报 GAP
+    mixed = os.path.join(d, 'mixed.txt')
+    open(mixed, 'w', encoding='utf-8').write(
+        '=== 当前版（2 章）===\n  对白字重 %   23.59\n'
+        + json.dumps(payload, ensure_ascii=False) + '\n')
+    r_mixed = [g['kind'] for g in check_readings(mixed)]
+    bad = os.path.join(d, 'bad.txt')
+    open(bad, 'w', encoding='utf-8').write('就是一段人类报告，没有 JSON 对象。\n')
+    r_bad = [g['kind'] for g in check_readings(bad)]
     ok = (rc == 1 and rc2 == 1 and 'VERSION_UNDECIDED' in kinds
           and 'VERSION_UNDECLARED' in kinds and 'SYNC_UNKNOWN' in kinds
-          and len(after) == 1)
+          and len(after) == 1 and v_ok
+          and v_placeholder == ['VERDICT_PLACEHOLDER']
+          and v_missing == ['VERDICT_NO_SOURCE']
+          and r_mixed == [] and r_bad == ['READINGS_MISSING'])
     print(f'SELF-TEST rc={rc}/{rc2} 改状态后GAP={len(after)} '
-          f'类型={sorted(kinds)}（期望 1/1、含三类、改后剩1）', file=sys.stderr)
+          f'类型={sorted(kinds)}／G2判词={v_ok},{v_placeholder},{v_missing} '
+          f'／G1混合流={r_mixed},坏文件={r_bad}'
+          f'（期望 1/1、含三类、改后剩1、判词三类判定正确、混合流通过）', file=sys.stderr)
     return 0 if ok else 1
 
 

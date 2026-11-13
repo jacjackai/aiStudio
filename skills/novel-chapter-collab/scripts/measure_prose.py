@@ -12,9 +12,15 @@
   章间方差 weight_variance       各章对白字重的总体方差（另报极差 weight_range）
 
 用法：
-  measure_prose.py <章节.md...> [--compare <上一版目录>] [--json]
+  measure_prose.py <章节.md...> [--compare <上一版目录>] [--json] [--out <读数.json>]
   measure_prose.py --self-test
 rc：0=统计完成（有偏离读数也 rc 0）；3=文件错；4=用法错
+
+**工具间交接（2026-11-13 接通契约 G1）**：`--json` 的输出是「人类可读报告＋
+末行 JSON」混合流，直接重定向给 `check_release.py --readings` 会解析失败。
+正式交接一律用 `--out <读数.json>` 写纯 JSON 文件；消费侧另兼容混合流末行，
+两者都不要求人工再跑一遍提取步骤。`--out` 的提示信息只进 stderr，不污染
+`--json` 的末行 JSON 约定。
 """
 import argparse
 import json
@@ -101,10 +107,20 @@ def run(args):
     for w in warnings:
         print(w)
     fmt('当前版', cur, delta)
+    payload = {'current': cur, 'baseline': base, 'delta': delta,
+               'per_chapter': per, 'warnings': warnings}
     if args.json:
-        print(json.dumps({'current': cur, 'baseline': base, 'delta': delta,
-                          'per_chapter': per, 'warnings': warnings},
-                         ensure_ascii=False))
+        print(json.dumps(payload, ensure_ascii=False))
+    out = getattr(args, 'out', None)
+    if out:
+        try:
+            with open(out, 'w', encoding='utf-8') as f:
+                json.dump(payload, f, ensure_ascii=False, indent=2)
+                f.write('\n')
+            print(f'读数 JSON 已写入：{out}', file=sys.stderr)
+        except OSError as e:
+            print(f'[ERR] 读数 JSON 写入失败：{e}', file=sys.stderr)
+            return 3
     return 0
 
 
@@ -121,7 +137,8 @@ def self_test():
             f'# 第{i:02d}章\n\n“去哪儿？”\n\n“巷口。”\n\n“几时回？”\n\n“天黑前。”\n'
             + '他沿着墙根走了一路，把看见的门牌都记下来。' * 3 + '\n')
     paths = [os.path.join(new, f'第{i:02d}章.md') for i in (1, 2)]
-    a = argparse.Namespace(chapters=paths, compare=old, json=True)
+    out_path = os.path.join(d, 'readings.json')
+    a = argparse.Namespace(chapters=paths, compare=old, json=True, out=out_path)
     import contextlib
     import io
     buf = io.StringIO()
@@ -129,11 +146,14 @@ def self_test():
         rc = run(a)
     line = buf.getvalue().strip().splitlines()[-1]
     data = json.loads(line)
+    with open(out_path, encoding='utf-8') as f:
+        out_data = json.load(f)
     ok = (rc == 0 and data['delta']['dialogue_weight'] > 0
           and all(k in data['current'] for k in FIELDS)
-          and len(data['per_chapter']) == 2)
+          and len(data['per_chapter']) == 2 and out_data == data)
     print(f'SELF-TEST rc={rc} 对白字重同比={data["delta"]["dialogue_weight"]:+.2f}'
-          f'（期望 >0 且五项齐全）', file=sys.stderr)
+          f'／--out 纯JSON一致={out_data == data}'
+          f'（期望 >0 且五项齐全、末行仍是 JSON、落盘可被 json.load 读）', file=sys.stderr)
     return 0 if ok else 1
 
 
@@ -142,6 +162,7 @@ def main():
     ap.add_argument('chapters', nargs='*', help='章节正文 .md')
     ap.add_argument('--compare', help='上一版正文目录（按同名章文件比对）')
     ap.add_argument('--json', action='store_true')
+    ap.add_argument('--out', help='写纯 JSON 读数文件，供 check_release.py --readings 直接消费')
     a = ap.parse_args()
     if not a.chapters:
         print('ERR 需至少一个章节文件', file=sys.stderr)
