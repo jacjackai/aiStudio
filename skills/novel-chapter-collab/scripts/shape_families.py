@@ -35,6 +35,12 @@
 
 kind 说明：
   balanced 在句内找「A，B」子串（支持嵌在多分句长台词里）、两半字数相近且共享 ≥3 个不同字 → 对仗／回环候选；共享阈值可经 min_shared_chars 覆盖，默认 3 是实测降噪值（阈值 2 会把普通口语对仗一并捞进来）
+  aphorism balanced 全能力＋两个警句窄模板（2026-11-14 警句补形态票，F1 回归 GAP 2/4 实测后加）：
+             ①紧凑否定型「A的不是B，是C」（B/C 各 1—4 字）——「你陪的不是笑，是刀」型，
+               balanced 因后半过短共享不足而漏；
+             ②单句评价型「X是A的不是B的」（无逗号单句 ≤16 字）——「路是走熟的不是好熟的」型，
+               balanced 依赖逗号结构必然漏。
+             两模板只认短型（长度上限内），自然对白的长否定句不触发。
   synonym  同章内 markers 命中行数 ≥ min_hits → 同义复述候选（字面不重复也抓得到）
   echo     相邻两条对白共享连续片段 ≥ min_shared 字 → 复述顶针候选；**默认只认
            「前轮问句 → 后轮答句」的相邻对**（判据只看问号，不判语义），与
@@ -53,6 +59,9 @@ import sys
 QUOTE_RE = re.compile(r'“([^”]*)”')
 # 按逗号取相邻两半做子串匹配：警句常嵌在多分句长台词里，整行锚定会漏。
 BALANCED_FIND_RE = re.compile(r'([^，,。！？；;]{2,12})[，,]([^，,。！？；;]{2,12})')
+# 警句窄模板（aphorism 族专用，2026-11-14）：只认短型，长度上限内才触发。
+COMPACT_NEG_RE = re.compile(r'([^，,。！？；;]{2,10}的不是[^，,。！？；;]{1,4})[，,]是([^，,。！？；;]{1,4})')
+EVAL_CLAUSE_RE = re.compile(r'^(.{1,6})是(.{1,6})的不是(.{1,6})的$')
 MIN_SHARED_DEFAULT = 3
 MIN_SHARED_CHARS_DEFAULT = 3
 MIN_HITS_DEFAULT = 3
@@ -64,7 +73,7 @@ def load_families(data):
     for f in data:
         if not isinstance(f, dict) or not f.get('id') or not f.get('kind'):
             return None, '每条家族须含 id 与 kind'
-        if f['kind'] not in ('balanced', 'synonym', 'echo', 'regex'):
+        if f['kind'] not in ('balanced', 'aphorism', 'synonym', 'echo', 'regex'):
             return None, f"未知 kind：{f['kind']}"
         if f['kind'] == 'regex' and not f.get('regex'):
             return None, f"{f['id']}：regex 族须给 regex"
@@ -112,6 +121,25 @@ def _balanced(text, min_shared=MIN_SHARED_CHARS_DEFAULT):
     return None
 
 
+def _aphorism_extras(text):
+    """aphorism 族附加检测：紧凑否定型＋单句评价型（balanced 漏的两类）。
+
+    只认短型：compact 限定「的不是B」与「是C」各 1—4 字且无内嵌标点；
+    eval 限定无逗号单句 ≤16 字。自然对白的长否定句（「不是临时凑的」类）
+    无 ，是 尾、无 不是…的 双尾，均不触发。
+    """
+    d = []
+    m = COMPACT_NEG_RE.search(text.strip())
+    if m:
+        d.append(f'紧凑否定型「…的不是A，是B」：{m.group(0)}')
+    for seg in re.split(r'[，,]', text.strip()):
+        seg = seg.strip()
+        m2 = EVAL_CLAUSE_RE.match(seg)
+        if m2:
+            d.append(f'单句评价型「X是A的不是B的」：{seg}')
+    return '；'.join(d) if d else None
+
+
 def _longest_shared(a, b):
     best = 0
     for i in range(len(a)):
@@ -134,7 +162,7 @@ def scan_lines(lines, families, relaxed=False):
         label = fam.get('label', '')
         scope = fam.get('scope', 'line')
         pool = units if scope == 'dialogue' else lines
-        if kind == 'balanced':
+        if kind in ('balanced', 'aphorism'):
             # 警句常嵌在多分句长台词里，按句读切短句再找「A，B」。
             # 整段无引号时（如独立的回归用例文本）退回逐行短句，避免尺子失灵。
             pool = short_units((quotes or units) if scope == 'dialogue' else lines)
@@ -149,13 +177,18 @@ def scan_lines(lines, families, relaxed=False):
                     hits.append({'family': fid, 'label': label, 'kind': kind,
                                  'line': no, 'detail': '自定义形态命中',
                                  'text': text.strip()[:120]})
-        elif kind == 'balanced':
+        elif kind in ('balanced', 'aphorism'):
             need_shared = int(fam.get('min_shared_chars', MIN_SHARED_CHARS_DEFAULT))
             for no, text in pool:
                 d = _balanced(text, need_shared)
                 if d:
                     hits.append({'family': fid, 'label': label, 'kind': kind,
                                  'line': no, 'detail': d, 'text': text.strip()[:120]})
+                elif kind == 'aphorism':
+                    d2 = _aphorism_extras(text)
+                    if d2:
+                        hits.append({'family': fid, 'label': label, 'kind': kind,
+                                     'line': no, 'detail': d2, 'text': text.strip()[:120]})
         elif kind == 'synonym':
             markers = fam['markers']
             matched = [(no, [m for m in markers if m in text])
@@ -227,19 +260,32 @@ def self_test():
     back = scan_text('“十五瓶。”\n“十五瓶。”', legacy)
     bal = scan_text('甲不挑乙，乙不挑甲。',
                     [{'id': 'B', 'kind': 'balanced', 'scope': 'dialogue'}])
+    aphi_fam = [{'id': 'A', 'kind': 'aphorism', 'scope': 'dialogue'}]
+    aphi_hit = sum(len(scan_text(c, aphi_fam)) for c in (
+        '纸在你手里，话就在你嘴里。',
+        '活不挑人，人挑不了路。',
+        '路是走熟的不是好熟的。',
+        '你陪的不是笑，是刀。'))
+    aphi_benign = scan_text('“这不是临时凑的。”', aphi_fam)
+    aphi_benign2 = scan_text('“他不是从镇上来的。”', aphi_fam)
     syn = scan_text('没有人答。\n也没有答。\n她没有答。',
                     [{'id': 'S', 'kind': 'synonym', 'scope': 'line',
                       'markers': ['答'], 'min_hits': 3}])
     rx = scan_text('任意一句。',
                    [{'id': 'R', 'kind': 'regex', 'scope': 'line', 'regex': '任意'}])
     reg = [{'id': 'E2', 'kind': 'echo', 'scope': 'dialogue', 'min_shared': 3,
-            'regression_cases': ['“就一枚？”\n“就一枚。”']}]
+            'regression_cases': ['“就一枚？”\n“就一枚。”']},
+           {'id': 'A2', 'kind': 'aphorism', 'scope': 'dialogue',
+            'regression_cases': ['纸在你手里，话就在你嘴里。',
+                                 '路是走熟的不是好熟的。']}]
     gaps, total = check_regression_cases(reg)
     ok = (len(yes) == 1 and not no_report and not no_ask and len(back) == 1
           and len(bal) == 1 and len(syn) == 3 and len(rx) == 1
-          and not gaps and total == 1)
+          and aphi_hit == 4 and not aphi_benign and not aphi_benign2
+          and not gaps and total == 3)
     print(f'SELF-TEST 问句回声={len(yes)} 陈述噪声={len(no_report)}/{len(no_ask)} '
-          f'回退旧行为={len(back)} balanced={len(bal)} synonym={len(syn)} '
+          f'回退旧行为={len(back)} balanced={len(bal)} aphorism={aphi_hit}/4 '
+          f'良性误报={len(aphi_benign)}/{len(aphi_benign2)} synonym={len(syn)} '
           f'regex={len(rx)} 用例GAP={len(gaps)}/{total}', file=sys.stderr)
     return 0 if ok else 1
 
