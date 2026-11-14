@@ -1,0 +1,16 @@
+{"ts": "2026-11-14T17:09:05.221882+00:00", "event": "acceptance_check", "chapter": "01", "verdict": "BLOCKED", "missing": ["读者四问记录缺失（对话验收记录或簿记中）", "派工评论 6880862461 未能在 issue #31 上核实: "]}
+{"ts": "2026-11-14T17:09:28.513438+00:00", "event": "acceptance_check", "chapter": "01", "verdict": "BLOCKED", "missing": ["读者四问记录缺失（对话验收记录或簿记中）", "派工评论 6880862461 未能在 issue #31 上核实: "]}
+{"ts": "2026-11-14T17:09:37.298177+00:00", "event": "acceptance_check", "chapter": "01", "verdict": "BLOCKED", "missing": ["读者四问记录缺失（对话验收记录或簿记中）", "派工评论 6880862461 未能在 issue #31 上核实: "]}
+{"ts": "2026-11-14T17:09:59.632234+00:00", "event": "acceptance_check", "chapter": "01", "verdict": "PASS"}
+{"ts": "2026-11-14T17:10:09.976998+00:00", "event": "acceptance_check", "chapter": "01", "verdict": "BLOCKED", "missing": ["对话验收记录文件缺失: /Users/jack/myProject/gpt-novel/projects/001_空心纪元/reviews/对话验收记录_v4_ch1-3.md"]}
+{"ts": "2026-11-14T17:10:22.091518+00:00", "event": "acceptance_check", "chapter": "02", "verdict": "PASS"}
+{"ts": "2026-11-14T17:10:24.601505+00:00", "event": "acceptance_check", "chapter": "03", "verdict": "BLOCKED", "missing": ["机检 dialogue_shape 失败 rc=1（闸自行执行）: ript/第一卷_重写版v4/第03章.md：★非人对话候选\n   对话 104 轮｜润滑 0｜礼貌 0\n   问句占比 0.21｜最长连续发问 2 轮\n   电报串 1 段\n   禅机候选 5 处\n   非人对话候选——人工回原文核查；豁免类型（审讯/紧急/熟人默契/冷战/有意保持距离/动作完成人际互动）由人工判断\n"]}
+{"ts": "2026-11-14T17:10:45.910544+00:00", "event": "acceptance_check", "chapter": "03", "verdict": "PASS"}
+{"ts": "2026-11-14T17:10:48.381302+00:00", "event": "acceptance_check", "chapter": "01", "verdict": "PASS"}
+{"ts": "2026-11-14T17:10:50.633816+00:00", "event": "acceptance_check", "chapter": "02", "verdict": "PASS"}
+{"ts": "2026-11-14T17:10:59.076385+00:00", "event": "acceptance_check", "chapter": "01", "verdict": "PASS"}
+{"ts": "2026-11-14T17:11:02.028676+00:00", "event": "acceptance_check", "chapter": "02", "verdict": "PASS"}
+{"ts": "2026-11-14T17:11:04.057736+00:00", "event": "acceptance_check", "chapter": "03", "verdict": "PASS"}
+{"ts": "2026-11-14T17:11:15.415719+00:00", "event": "acceptance_check", "chapter": "01", "verdict": "PASS"}
+{"ts": "2026-11-14T17:11:18.054663+00:00", "event": "acceptance_check", "chapter": "02", "verdict": "PASS"}
+{"ts": "2026-11-14T17:11:20.166653+00:00", "event": "acceptance_check", "chapter": "03", "verdict": "PASS"}
