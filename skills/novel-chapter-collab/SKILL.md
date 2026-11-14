@@ -457,3 +457,16 @@ GitHub 是双方唯一的共享真源。**未同步的版本不存在**——Cha
 - `scripts/nudge.sh`：bsk 敲门投递（**原生 fill** →〔三轮失败／`NUDGE_FORCE_PASTE=1` → 原生 `ClipboardEvent('paste')` fallback〕→ 挂 chip → 重开思考 → 硬校验 → 发送 → **投递确认**）。用法：`nudge.sh <消息文件> <bsk短码> [--dry-run] [--force]`；`nudge.sh --self-test` 只跑本地自测、不连页面。成功末行打 `DELIVERY CONFIRMED`；thread 未命中或 composer 未清空时 rc 5 并提示「先查页面，不要重发」。0.4.2 下打字只能走 `bsk fill --no-clear`，见 §4「禁在 evaluate 里打字」。**composer 目标一律用快照 ref**：SPA 切会话后页面会残留隐藏 `.ProseMirror`（实测新聊天页 2 个：旧节点藏旧草稿、新节点为空），CSS 选择器会因「matched 2 elements」拒动或把字填进旧节点；点/填/按键只走 `textbox "询问 ChatGPT"` 的 ref。**GitHub chip 判据按节点**：chip 是编辑器内 `contenteditable=false` 的 mention，`innerText` 不换行，按行匹配会假报缺失；改为在可见 composer 内找 `GitHub` 叶子节点。**固定回归自测（2026-11-08，issue #25 P6；2026-11-13 增 J，现十项 A—J）**：每次真实投递先跑同一套——A composer 可见选择器（量测点）、B 清场后长度 0、C chip 不计入全长、D UTF-16 长度核算（固定串含 BMP＋补充平面）、E 动作不直连 `.ProseMirror`（`--selector` 0 处且 `composer_ref` 10 处）、F chip 节点判据（按行匹配 0 处、节点判据两处）、G 投递确认有界轮询（12 次＋user 节点判据）、H 投递确认 mark 避开 URL 段、I `--dry-run` 残留幂等、J paste fallback 边界（只允许原生 `ClipboardEvent`＋`DataTransfer`，不得直接写 DOM 文本或复活已退役的注入法，且 `NUDGE_FORCE_PASTE` 回归开关在位）；任一项失败 rc 5 且在发送前退出，不允许「自测失败但继续发送」。两处安装位跑同一份脚本，不维护第二套测试实现。
 - `scripts/probe_seat.sh`：**通道健康探针**（只读，不产生人类活动记录）。读耗尽横幅／思考按钮 disabled／停止生成按钮／composer 长度。用法：`probe_seat.sh <bsk短码> [--json]`；rc 0=通道可用（空闲或正在生成）、2=通道已死（横幅或思考禁用）、3=拿不到页面（会话已停／未开）。**只作提示，不作闸**：`unreachable` 常因 bsk 会话空闲自停，不代表对席死了。
 - `scripts/wait_reply.sh`：**回帖监听**，ChatGPT **新评论或编辑既有评论**都算回帖，命中即退出并打印正文与 `kind=NEW|EDIT`。用法（`run_in_background` 起）：`wait_reply.sh <issue号> [--slot 秒=300] [--slots 次=1] [--since ISO8601] [--session bsk短码] [--claim] [--reknock] [--reknock-msg 文件]`；总预算＝slot×slots，**最小单位 5 分钟一格**（2026-11-07 作者口径，原 15 分钟太长），每格到期打 `SLOT_TIMEOUT i/n` 检查点（带 `--session` 时附 `PROBE` 行）；格内每 ≤15 秒查一次 GitHub，回帖命中即退出、不受格宽影响。**`--claim`**：只认含机读承接标记（默认 `｜CLAIM`／`｜DONE`，`CLAIM_MARK` 可换）的评论为合格回帖，口头评论打 `NON_CLAIM_REPLY`（去重后）继续等，对席把已贴评论编辑成 CLAIM 也算命中（EDIT 路径）。**`--reknock`（须配 `--session`）**：格到期按探针分诊——通道活着但没在生成→自动经 nudge.sh 补敲（内置催办文案，`--reknock-msg` 可换，预算 `REKNOCK_MAX` 默认 1，补敲走 nudge 全套自测＋投递确认）；在生成→跳过；探针不可达→跳过（bsk 空闲自停是常态，自动重建通道是席位层动作）；通道已死→rc 5。补敲后下一格到期仍无合格承接且「活着但没在生成」→ rc 5（卡死，需席位/人工介入）。rc 0=有回复，2=全部格子到期仍未回帖，4=参数错，5=通道死／补敲失败／补敲后仍卡死。旧写法 `<issue> <秒>` 仍可用，按该秒数作总预算、窗口仍切 5 分钟；不带新 flag 时行为与旧版一致。改完脚本先跑 `wait_reply.sh --self-test`（本地 fixture 七项：CLAIM 命中／口头不命中／编辑成 DONE／自席跳过／无 --claim 兼容／催办文案单行＋含链接与 CLAIM 指令），再用已知时间戳跑 3 秒真 issue 自测（NEW、EDIT、默认三种起点各一次，确认能立刻命中历史回帖），再挂后台。默认 `GH_REPO=jacjackai/gpt-novel`、本机标记 `[qoder]`、承接标记正则 `CLAIM_MARK=｜CLAIM|｜DONE`，可用环境变量覆盖。**已知边界**：只取 `per_page=100` 第一页，评论超 100 条会漏；真到那步改成分页或按 `since` 逐页翻，别让它默默漏。
+
+### 验收必做检查单（2026-11-15，作者两次追问「写完以后没有对话技能排查吗」后固化——命中案例：验收席连续半程执行三次：dialogue_shape 定位器替代八项记录／六病点验替代新稿八项重跑）
+
+每章验收按本单逐项打勾，**漏项即验收未完成**（宁可慢，不可半程）。本单不替代各技能正文，只作执行完整性闸：
+
+- [ ] ① 卡面派工合规（CLAIM 机读＋基线＋写集）
+- [ ] ② 正文提取落盘（逐字，来源评论 id 登记）
+- [ ] ③ 机检全套：verify（字数/硬边界词）＋keywords＋废名（含历史换名防复发）＋gravity（概念词）＋dialogue_shape＋POV＋object_state（台账在时）＋n-gram 跨章/章内重复＋时代符号扫描（按三层底盘表禁清单）
+- [ ] ④ **novel-dialogue §5 对话验收记录八项逐项跑**（对**当前文本**，不是对上一版）：交换动作单元与拒绝后果／拒绝后果句／闲篇水字／证据 id／连续四轮纯台词／关系线落地／声线同功能对换（新句重测）／人物核对段
+- [ ] ⑤ 「人物核对段」存在性校验（写手交付缺失＝B 级，验收席代补留痕；下次派工票明文要求自带）
+- [ ] ⑥ 读者四问＋开卷钩分档判词（第 1 章）＋B 档情绪事件（两位具名、一处带后果）
+- [ ] ⑦ 上版立案病逐条点验关闭（本版立案则登记）
+- [ ] ⑧ 判词（PASS/REWORK）＋簿记登记（台账/快照/承诺回填/三类变化分账）＋提交留痕（Task/Seat trailers）
