@@ -118,3 +118,5 @@
 {"ts": "2026-11-15T07:26:40.868458+00:00", "chapter": "01", "event": "committed", "detail": {"head": "59c00ca90d526dc80e4debe302b58216523fab87", "body_blob": "0ea78211d4dda342bdbd20437bad3f7141216c16"}}
 {"ts": "2026-11-15T07:26:41.294831+00:00", "chapter": "02", "event": "committed", "detail": {"head": "59c00ca90d526dc80e4debe302b58216523fab87", "body_blob": "35e0bacad28daa20e7fc42dcbd71e7278c1b2b87"}}
 {"ts": "2026-11-15T07:26:41.724275+00:00", "chapter": "03", "event": "committed", "detail": {"head": "59c00ca90d526dc80e4debe302b58216523fab87", "body_blob": "078b7807bfae3700798fefdaf14d6a160bec8f1c"}}
+{"ts": "2026-11-15T18:43:25.866934+00:00", "event": "acceptance_check", "run_id": "363a45e881f3", "chapter": "01", "verdict": "BLOCKED", "evidence": "./projects/001_空心纪元/ledger/runs/363a45e881f3/evidence.json", "detail": {"body_blob": "0ea78211d4dda342bdbd20437bad3f7141216c16"}}
+{"ts": "2026-11-15T18:52:44.882245+00:00", "event": "acceptance_check", "run_id": "b9b978d90e79", "chapter": "01", "verdict": "BLOCKED", "evidence": "./projects/001_空心纪元/ledger/runs/b9b978d90e79/evidence.json", "detail": {"body_blob": "0ea78211d4dda342bdbd20437bad3f7141216c16"}}

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#! [2026-11-16 #35 S-01 指针化] 本检查器已被唯一卡面闸 skills/novel-chapter-collab/scripts/check_dispatch.py 取代（双 validator 收敛，见 #35 复审 S-01）；保留代码作历史复现，不再进现行出卡流程。/usr/bin/env python3
 """check_card.py — 章节卡 v2 卡面完整性闸（通用技能版）
 
 旧派工单六制已退役：卡面命中旧制章节名直接 rc 2，防旧格式回流。

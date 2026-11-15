@@ -1,5 +1,7 @@
 # 章节卡模板 v2（2026-11-09 作者拍板改制）
 
+> **【2026-11-16 #35 S-01 指针化】本文件的「卡面」模板体已被唯一规范模板 `skills/novel-chapter-collab/templates/dispatch-sheet.md` 取代（该模板已并入场景发动机/翻页钩/开卷钩/世界观锚点/钟期限卡面行，卡面闸唯一＝chapter-collab 的 check_dispatch.py）。本文件只保留下方「使用规则」「新旧对照速查」作规划参考；出卡一律用 dispatch-sheet.md。`check_card.py` 同转指针（见其文件头）。**
+
 > 本模板取代 `skills/novel-chapter-collab/templates/dispatch-sheet.md` 派工单制。
 > 改制动因：旧派工单管理文本（约 4300 字）长于其所管的正文（2400—2600 字预算），
 > 写手被条款捆死，产出「记账腔」。改制后写手只收一张卡：梗概＋出场＋红线。

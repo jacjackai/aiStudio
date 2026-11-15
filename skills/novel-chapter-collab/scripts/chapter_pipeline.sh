@@ -9,14 +9,43 @@ set -uo pipefail
 # bash 3.2 + UTF-8 locale 潜伏 bug：case 块里中文字符串与 $VAR 混排时误读变量名（实测
 # 「章 $NN stage=$CUR——…」在 en_US.UTF-8 下报 CUR: unbound；LC_ALL=C 正常）。锁 C locale。
 export LC_ALL=C
+export PYTHONIOENCODING=utf-8  # 2026-11-16：C locale 下 python 内嵌输出中文路径（章文件名）须显式 utf-8
 export PATH="$HOME/.local/bin:$PATH"
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
-PROJ="projects/001_空心纪元"
+# 2026-11-16 全面审查 #35 F-01：项目专属值（PROJ/正文目录/章文件名/repo/票号）全部外置到
+# 项目管线配置 pipeline_config.json（各项目 ledger/ 下一份；通用层不带任何作品默认值）。
+# 显式：PIPELINE_CONFIG=/path 可指定；缺省自动搜 <root>/projects/*/ledger/pipeline_config.json，
+# 多份或缺失 → fail-closed 报「未配置」（退出码 3）。
+resolve_config() {
+  local cfg="${PIPELINE_CONFIG:-}"
+  if [ -z "$cfg" ]; then
+    local hits n; hits=$(ls "$ROOT"/projects/*/ledger/pipeline_config.json 2>/dev/null); n=$(echo "$hits" | grep -c . || true)
+    if [ "$n" -ne 1 ]; then echo "[FATAL] 未配置：pipeline_config.json 命中 $n 份（须唯一；多项目请设 PIPELINE_CONFIG）" >&2; exit 3; fi
+    cfg="$hits"
+  fi
+  [ -f "$cfg" ] || { echo "[FATAL] 未配置：$cfg 不存在" >&2; exit 3; }
+  CFG_PATH="$cfg"
+  PROJ=$(python3 - "$cfg" << 'PY' || { echo "[FATAL] 未配置：config 必备字段缺失（project/repo/manuscript_dir/chapter_file）" >&2; exit 3; }
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+missing = [k for k in ("project", "repo", "manuscript_dir", "chapter_file") if not d.get(k)]
+if missing:
+    sys.stderr.write("缺字段: " + ",".join(missing) + "\n"); sys.exit(1)
+print(d["project"])
+PY
+)
+  REPO=$(python3 -c "import json;print(json.load(open('$cfg',encoding='utf-8'))['repo'])")
+  CFG_MS=$(python3 -c "import json;print(json.load(open('$cfg',encoding='utf-8'))['manuscript_dir'])")
+  TICKET=$(python3 -c "import json;print(json.load(open('$cfg',encoding='utf-8')).get('ticket',0))")
+}
+resolve_config
 LEDGER="$ROOT/$PROJ/ledger"
 EVENTS="$LEDGER/events.jsonl"
 LEDGER_JSON="$LEDGER/ledger.json"
 SCRIPTS="$ROOT/skills/novel-chapter-collab/scripts"
 LOCK="$LEDGER/.lock"
+
+chapter_path() { python3 -c "import json;print(json.load(open('$CFG_PATH',encoding='utf-8'))['chapter_file'].format(num=$1))"; }
 
 ensure_dirs() { mkdir -p "$LEDGER" "$LEDGER/runs"; [ -f "$EVENTS" ] || : > "$EVENTS"; }
 
@@ -106,7 +135,7 @@ st() { # st <chapter> <key> —— 从投影读
   python3 -c "import json,sys; d=json.load(open('$LEDGER_JSON')); print(json.dumps(d.get('$1',{}).get('$2','')))" 2>/dev/null || echo '""'
 }
 stage_of() { python3 -c "import json;print(json.load(open('$LEDGER_JSON')).get('$1',{}).get('stage','none'))" 2>/dev/null || echo none; }
-body_blob() { git -C "$ROOT" hash-object "$ROOT/$PROJ/manuscript/第一卷_重写版v4/第$(printf '%02d' $((10#$1)))章.md" 2>/dev/null | head -c 40; }
+body_blob() { git -C "$ROOT" hash-object "$ROOT/$PROJ/$CFG_MS/$(chapter_path "$1")" 2>/dev/null | head -c 40; }
 
 with_lock() { # 单写者锁（mkdir 原子锁，macOS 兼容；15s 自旋超时）
   local n=0
@@ -166,10 +195,10 @@ _resume)
     WAIT_DISPATCH|EXTRACT) ;;  # 这两个阶段才走提取
   esac
   # P0-1：提取前校验评论属于本票且章号=NN（GitHub API + 标题双重绑定）
-  V=$(python3 - "$DC" "$NN" "$ROOT" << 'PY'
+  V=$(python3 - "$DC" "$NN" "$ROOT" "$REPO" << 'PY'
 import json, subprocess, re, sys
-cid, nn, root = sys.argv[1], sys.argv[2], sys.argv[3]
-r = subprocess.run(["gh","api",f"repos/jacjackai/gpt-novel/issues/comments/{cid}","--jq","{u:.issue_url,b:.body}"],capture_output=True,text=True)
+cid, nn, root, repo = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+r = subprocess.run(["gh","api",f"repos/{repo}/issues/comments/{cid}","--jq","{u:.issue_url,b:.body}"],capture_output=True,text=True)
 if r.returncode != 0: print("BLOCKED: 评论不可达"); sys.exit(1)
 d = json.loads(r.stdout)
 if f"/issues/" not in d.get("u",""): print("BLOCKED: 评论不在本仓库"); sys.exit(1)
@@ -187,10 +216,10 @@ PY
   append_event "$NN" dispatch_confirmed "{\"comment\":$DC}"; project_ledger
   # 提取：先写临时文件→章号校验→原子替换（P0-1）
   ETMP=$(mktemp /tmp/extract-XXXX.md)
-  python3 - "$DC" "$ETMP" "$NN" << 'PY' || { echo "[FATAL] 提取失败"; rm -f "$ETMP"; exit 9; }
+  python3 - "$DC" "$ETMP" "$NN" "$REPO" << 'PY' || { echo "[FATAL] 提取失败"; rm -f "$ETMP"; exit 9; }
 import json, subprocess, re, sys
-cid, tmp, nn = sys.argv[1], sys.argv[2], sys.argv[3]
-body = subprocess.run(["gh","api",f"repos/jacjackai/gpt-novel/issues/comments/{cid}","--jq",".body"],capture_output=True,text=True).stdout
+cid, tmp, nn, repo = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+body = subprocess.run(["gh","api",f"repos/{repo}/issues/comments/{cid}","--jq",".body"],capture_output=True,text=True).stdout
 lines = body.split("\n")
 start = next((i for i,l in enumerate(lines) if re.match(r'#\s*第\s*\d+\s*章', l)), None)
 if start is None: print("评论缺章标题", file=sys.stderr); sys.exit(2)
@@ -200,7 +229,7 @@ text = "\n".join(lines[start:]).strip() + "\n"
 open(tmp, "w", encoding="utf-8").write(text)
 PY
   NB=$(git -C "$ROOT" hash-object "$ETMP")
-  DEST="$ROOT/$PROJ/manuscript/第一卷_重写版v4/第${NN}章.md"
+  DEST="$ROOT/$PROJ/$CFG_MS/$(chapter_path "$NN")"
   B_OLD=$(st "$NN" body_blob | tr -d '"')
   if [ "$NB" != "$B_OLD" ]; then
     append_event "$NN" body_changed "{\"old\":\"$B_OLD\",\"new\":\"$NB\"}"; project_ledger  # P0-3：提取即登记新 blob
@@ -221,7 +250,7 @@ _check)
   case "$CUR" in WAIT_REVIEW|WAIT_VERDICT|GATE_PASS) ;; *) echo "章 $NN stage=$CUR——check 须在语义验收阶段后"; exit 1;; esac
   echo "[GATE] 运行验收闸……"
   GERR="$LEDGER/last_gate_stderr_$NN.log"
-  GOUT=$(python3 "$SCRIPTS/acceptance_check.py" --num "$NN" --root "$ROOT" --proj "$PROJ" --ticket 31 --dispatch-comment "$DC" 2>"$GERR"); RC=$?
+  GOUT=$(python3 "$SCRIPTS/acceptance_check.py" --num "$NN" --root "$ROOT" --config "$CFG_PATH" --ticket "$TICKET" --dispatch-comment "$DC" 2>"$GERR"); RC=$?
   VERDICT=$(printf '%s' "$GOUT" | python3 -c "import sys,json
 try: print(json.load(sys.stdin).get('verdict','ERR'))
 except Exception: print('ERR')" 2>/dev/null || echo ERR)
@@ -246,7 +275,7 @@ _committed)
   G=$(stage_of "$NN")
   case "$G" in WAIT_VERDICT|GATE_PASS) ;; *) echo "章 $NN stage=$G——须先过闸"; exit 1;; esac
   HEAD=$(git -C "$ROOT" rev-parse HEAD)
-  HEADB=$(git -C "$ROOT" show "HEAD:$PROJ/manuscript/第一卷_重写版v4/第${NN}章.md" 2>/dev/null | git -C "$ROOT" hash-object --stdin)
+  HEADB=$(git -C "$ROOT" show "HEAD:$PROJ/$CFG_MS/$(chapter_path "$NN")" 2>/dev/null | git -C "$ROOT" hash-object --stdin)
   LB=$(st "$NN" body_blob | tr -d '"')
   [ "$HEADB" = "$LB" ] || { echo "拒绝：HEAD 章 blob ≠ 验收绑定 blob——先重新验收"; exit 1; }
   # GPT 第四轮：committed 须同时校验 最近验收＝PASS 且 run 与 gate 一致（非 PASS/过期验收不得提交）
@@ -267,5 +296,5 @@ d=json.load(open('$LEDGER_JSON'))
 for k,v in sorted(d.items()): print(k, v.get('stage','?'), 'gate='+str(v.get('gate','-')))" 2>/dev/null; fi
   ;;
 
-*) echo "用法: $0 start <NN> | resume <NN> --dispatch-comment <id> | check <NN> | committed <NN> | rebuild | status [NN]"; exit 1;;
+*) echo "用法: $0 start <NN> | resume <NN> --dispatch-comment <id> | check <NN> | committed <NN> | rebuild | status [NN]（用法错退出码 3，与 checker 约定一致；状态错仍 1/2）" >&2; exit 3;;
 esac

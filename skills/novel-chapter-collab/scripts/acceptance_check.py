@@ -35,27 +35,57 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--num", required=True)
     ap.add_argument("--root", required=True)
-    ap.add_argument("--proj", default="projects/001_空心纪元")
-    ap.add_argument("--ticket", required=True, type=int)
+    ap.add_argument("--config", default=None, help="项目管线配置（pipeline_config.json）；缺省自动搜 <root>/projects/*/ledger/pipeline_config.json，多份或缺失→fail-closed 报未配置（2026-11-16 #35 F-01：项目专属值全部外置，通用层不带任何作品默认值）")
+    ap.add_argument("--ticket", type=int, default=None, help="缺省取 config.ticket")
     ap.add_argument("--dispatch-comment", required=True, type=int)
-    ap.add_argument("--repo", default="jacjackai/gpt-novel")
+    ap.add_argument("--repo", default=None, help="缺省取 config.repo")
     ap.add_argument("--chapter-file", default=None)
     ap.add_argument("--record", default=None)
     try:
         a = ap.parse_args()
-    except SystemExit:
-        sys.exit(3)
+    except SystemExit as e:
+        sys.exit(0 if e.code in (0, None) else 3)  # 2026-11-16 #35 S-05：--help 返回 0，参数错才 3
 
-    root, proj, num = a.root, a.proj, a.num
-    ms_dir = os.path.join(root, proj, "manuscript", "第一卷_重写版v4")
+    import glob as _glob
+    if a.config:
+        cfg_path = a.config if os.path.isabs(a.config) else os.path.join(a.root, a.config)
+        if not os.path.isfile(cfg_path):
+            log("[×] 未配置：--config 指定文件不存在 " + cfg_path); sys.exit(3)
+    else:
+        cands = _glob.glob(os.path.join(a.root, "projects", "*", "ledger", "pipeline_config.json"))
+        if len(cands) != 1:
+            log("[×] 未配置：pipeline_config.json 自动搜索命中 %d 份（须唯一或显式 --config）：%s" % (len(cands), cands))
+            sys.exit(3)
+        cfg_path = cands[0]
+    try:
+        CFG = json.load(open(cfg_path, encoding="utf-8"))
+    except Exception as ex:
+        log("[×] 未配置：pipeline_config.json 不可读（%s）" % ex); sys.exit(3)
+    for k in ("project", "repo", "manuscript_dir", "record_file", "forbid_names", "banned_words", "pov_names"):
+        if not CFG.get(k):
+            log("[×] 未配置：config 缺必备字段 %s" % k); sys.exit(3)
+
+    root, num = a.root, a.num
+    proj = CFG["project"]
+    repo = a.repo or CFG["repo"]
+    ticket = a.ticket if a.ticket is not None else int(CFG.get("ticket", 0))
+    if ticket <= 0:
+        log("[×] 未配置：config.ticket 缺失（--ticket 亦未给）"); sys.exit(3)
+    a.repo, a.ticket = repo, ticket
+    ms_dir = os.path.join(root, proj, CFG["manuscript_dir"])
     tools = os.path.join(root, "skills", "novel-chapter-collab", "scripts")
-    kw_path = os.path.join(root, proj, "outline", "keywords", f"v4-{num}.txt")
-    card_path = os.path.join(root, proj, "outline", "章节卡_重写版v4", f"v4-{num}.md")
-    ch_path = a.chapter_file or os.path.join(ms_dir, f"第{num}章.md")
-    record_path = a.record or os.path.join(root, proj, "reviews", "对话验收记录_v4_ch1-3.md")
+    try:
+        num_i = int(num)
+    except ValueError:
+        log("[×] 未配置：--num 非数字（%s）" % num); sys.exit(3)
+    kw_path = os.path.join(root, proj, CFG["keywords_file"].format(num=num_i))
+    card_path = os.path.join(root, proj, CFG.get("card_dir", ""), CFG["card_file"].format(num=num_i))
+    ch_path = a.chapter_file or os.path.join(ms_dir, CFG["chapter_file"].format(num=num_i))
+    record_path = a.record or os.path.join(root, proj, CFG["record_file"])
     ledger_dir = os.path.join(root, proj, "ledger")
     runs_dir = os.path.join(ledger_dir, "runs", RUN_ID)
     os.makedirs(runs_dir, exist_ok=True)
+    log("[config] " + os.path.relpath(cfg_path, root))
 
     missing, warnings = [], []
     ev = {"run_id": RUN_ID, "chapter": num, "checked_at": datetime.now(timezone.utc).isoformat(),
@@ -84,11 +114,11 @@ def main():
                          ensure_ascii=False, indent=1))
         sys.exit({"PASS": 0, "BLOCKED": 1, "REVIEW_REQUIRED": 2}[verdict])
 
-    # ① 目标文件 + blob（正文/卡/keywords/回归清单/物件台账/验收记录 全部入包）
+    # ① 目标文件 + blob（正文/卡/keywords/回归清单/物件台账/验收记录 全部入包；路径全出 config）
     rec_path = record_path
     targets = {"正文": ch_path, "卡": card_path, "keywords": kw_path,
-               "回归清单": os.path.join(ms_dir, "定点回归清单.json"),
-               "物件台账": os.path.join(ledger_dir, "objects_v4.json"),
+               "回归清单": os.path.join(ms_dir, CFG.get("regression_list", "定点回归清单.json")),
+               "物件台账": os.path.join(ledger_dir, CFG.get("object_ledger", "objects_v4.json")),
                "验收记录": rec_path}
     for label, path in targets.items():
         if not os.path.isfile(path):
@@ -101,17 +131,18 @@ def main():
     body_blob = ev["targets"]["正文"]["blob"]
     log(f"[①] 目标齐（正文 blob {body_blob[:12]}；全部 blob 入证据包）")
 
-    # ② 机检注册表（九项；定位器/判据分治）
+    # ② 机检注册表（九项；定位器/判据分治；词表/人名/字数全部出 config，通用层不带作品默认值）
     registry = [
         ("verify_chapter", [sys.executable, os.path.join(tools, "verify_chapter.py"), ch_path,
-                            "--min", "2000", "--max", "5200", "--keywords-file", kw_path]),
+                            "--min", str(CFG.get("char_min", 2000)), "--max", str(CFG.get("char_max", 5200)),
+                            "--keywords-file", kw_path]),
         ("check_names", [sys.executable, os.path.join(tools, "check_names.py"), ch_path,
-                         "--forbid", "伊莲,伊莲·维尔,Elen,Elen Veyr,阿棠,梁秋禾,秋禾,梅姐,亚纶,阿箬"]),
+                         "--forbid", CFG["forbid_names"]]),
         ("check_word_gravity", [sys.executable, os.path.join(tools, "check_word_gravity.py"), ch_path,
-                                "--banned", "账,名单"]),
+                                "--banned", CFG["banned_words"]]),
         ("check_dialogue_shape", [sys.executable, os.path.join(tools, "check_dialogue_shape.py"), ch_path]),
         ("check_pov_order", [sys.executable, os.path.join(tools, "check_pov_order.py"), ch_path,
-                             "--names", "梅姨,阿蔓,阿萍,秋穗,小林,何欢"]),
+                             "--names", CFG["pov_names"]]),
         ("check_object_state", [sys.executable, os.path.join(tools, "check_object_state.py"),
                                 "--ledger", os.path.join(ledger_dir, "objects_v4.json"), ch_path]),
         ("check_regression", [sys.executable, os.path.join(tools, "check_regression.py"),
@@ -319,7 +350,8 @@ print(len(ga & gb))
     semantic_done = bool(ev.get("record", {}).get("semantic_signed"))
     # P1-1 checker 可信基线：工作区闸 blob vs Git HEAD 中闸 blob——有未提交修改→REVIEW_REQUIRED（签字需复核）
     my_sha = ev["checker"]["sha"]
-    hrc, head_checker, _ = run(["git", "-C", root, "show", "HEAD:skills/novel-chapter-collab/scripts/acceptance_check.py"], timeout=30)
+    checker_rel = os.path.relpath(os.path.abspath(__file__), root)
+    hrc, head_checker, _ = run(["git", "-C", root, "show", "HEAD:" + checker_rel], timeout=30)
     if hrc == 0:
         head_blob = subprocess.run(["git", "-C", root, "hash-object", "--stdin"], input=head_checker,
                                    capture_output=True, text=True).stdout.strip()
