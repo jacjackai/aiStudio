@@ -76,7 +76,8 @@ def main():
         os.makedirs(ledger_dir, exist_ok=True)
         with open(evl, "a", encoding="utf-8") as f:
             f.write(json.dumps({"ts": ev["checked_at"], "event": "acceptance_check", "run_id": RUN_ID,
-                                "chapter": num, "verdict": verdict, "evidence": evp}, ensure_ascii=False) + "\n")
+                                "chapter": num, "verdict": verdict, "evidence": evp,
+                                "detail": {"body_blob": body_blob}}, ensure_ascii=False) + "\n")
         print(json.dumps({"verdict": verdict, "run_id": RUN_ID, "missing": missing,
                           "warnings": warnings, "evidence_path": evp}, ensure_ascii=False, indent=1))
         sys.exit({"PASS": 0, "BLOCKED": 1, "REVIEW_REQUIRED": 2}[verdict])
@@ -220,27 +221,14 @@ print(len(ga & gb))
         finish("BLOCKED", {"missing": missing, "warnings": warnings})
     # 结构化判词行＝人工语义签字的载体：已签且绑定当前正文 → 人工判定完成（闭环）
     semantic_done = bool(ev.get("record", {}).get("semantic_signed"))
-    # checker 可信版本：与上一次 gate_pass 的 checker sha 比对，变更→REVIEW_REQUIRED（闸本身被改，签字需复核）
+    # P1-1 checker 可信基线：工作区闸 blob vs Git HEAD 中闸 blob——有未提交修改→REVIEW_REQUIRED（签字需复核）
     my_sha = ev["checker"]["sha"]
-    last_gate_sha = None
-    evl = os.path.join(ledger_dir, "events.jsonl")
-    if os.path.isfile(evl):
-        for line in reversed(open(evl, encoding="utf-8").readlines()):
-            try:
-                e = json.loads(line)
-            except Exception:
-                continue
-            if e.get("event") == "gate_pass":
-                rid = (e.get("detail") or {}).get("run_id", "")
-                ep = os.path.join(ledger_dir, "runs", rid, "evidence.json")
-                if os.path.isfile(ep):
-                    try:
-                        last_gate_sha = json.load(open(ep, encoding="utf-8")).get("checker", {}).get("sha")
-                    except Exception:
-                        pass
-                break
-    if last_gate_sha and last_gate_sha != my_sha:
-        finish("REVIEW_REQUIRED", {"warnings": warnings + [f"checker 版本变更（{str(last_gate_sha)[:12]} -> {my_sha[:12]}）——闸本身被修改，语义签字需复核"]})
+    hrc, head_checker, _ = run(["git", "-C", root, "show", "HEAD:skills/novel-chapter-collab/scripts/acceptance_check.py"], timeout=30)
+    if hrc == 0:
+        head_blob = subprocess.run(["git", "-C", root, "hash-object", "--stdin"], input=head_checker,
+                                   capture_output=True, text=True).stdout.strip()
+        if head_blob and head_blob != my_sha:
+            finish("REVIEW_REQUIRED", {"warnings": warnings + [f"checker 有未提交修改（HEAD blob {head_blob[:12]} ≠ 运行版 {my_sha[:12]}）——先提交闸再验收"]})
     if warnings and not semantic_done:
         finish("REVIEW_REQUIRED", {"warnings": warnings,
                                    "note": "硬证据齐但结构化判词未签——验收席判后写判词行重跑"})
