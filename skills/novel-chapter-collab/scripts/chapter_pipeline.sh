@@ -77,7 +77,13 @@ resume)
     WAIT_DISPATCH|EXTRACT|MECHECK|WAIT_REVIEW|GATE|WAIT_VERDICT|COMMIT_READY) ;;
     *) echo "章 $NN stage=$CUR 不可 resume"; exit 1;;
   esac
-  # 产物校验：正文 blob 与台账不一致则登记变化（下游证据失效）
+  # 分阶段恢复：WAIT_REVIEW/GATE/WAIT_VERDICT 不覆盖正文（只更新评论 id）；其余重走提取
+  if [ "$CUR" = "WAIT_REVIEW" ] || [ "$CUR" = "GATE" ] || [ "$CUR" = "WAIT_VERDICT" ]; then
+    st_set "$NN" dispatch_comment "$DC"
+    ev "$NN" resume_review "{"comment":$DC,"from":"$CUR"}"
+    echo "[WAIT_REVIEW] 章 $NN 保持语义验收阶段（正文不覆盖）。完成验收后：$0 check $NN"
+    exit 0
+  fi
   B_NOW=$(body_blob "$NN"); B_OLD=$(python3 -c "import json;print(json.load(open('$LEDGER_JSON')).get('$NN',{}).get('body_blob',''))" 2>/dev/null)
   if [ "$B_NOW" != "$B_OLD" ]; then
     st_set "$NN" body_blob "\"$B_NOW\""
@@ -139,7 +145,7 @@ except Exception: print('ERR')" 2>/dev/null || echo ERR)
 committed)
   NN="${2:?}"; NN=$(printf '%02d' $((10#$NN)))
   G=$(st_get_stage "$NN")
-  case "$G" in WAIT_VERDICT|GATE) ;; *) echo "章 $NN stage=$G——须先过闸"; exit 1;; esac
+  case "$G" in WAIT_VERDICT|GATE|GATE_PASS) ;; *) echo "章 $NN stage=$G——须先过闸"; exit 1;; esac
   HEAD=$(git -C "$ROOT" rev-parse HEAD)
   HEADB=$(git -C "$ROOT" show "HEAD:$PROJ/manuscript/第一卷_重写版v4/第${NN}章.md" 2>/dev/null | git -C "$ROOT" hash-object --stdin)
   LB=$(python3 -c "import json;print(json.load(open('$LEDGER_JSON')).get('$NN',{}).get('body_blob',''))" 2>/dev/null)
@@ -179,6 +185,8 @@ for ln, line in enumerate(lines, 1):
     elif t == "extracted": d[ch]["stage"] = "WAIT_REVIEW"
     elif t == "acceptance_check":
         d[ch]["last_run_id"] = e.get("run_id"); d[ch]["last_verdict"] = e.get("verdict")
+        bb = (e.get("detail") or {}).get("body_blob")
+        if bb: d[ch]["body_blob"] = bb
     elif t == "gate_pass":
         d[ch]["stage"] = "WAIT_VERDICT"; d[ch]["gate"] = "PASS"; d[ch]["gate_run_id"] = e["detail"].get("run_id")
     elif t == "gate_signed":
