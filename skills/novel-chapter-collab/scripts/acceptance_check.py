@@ -247,8 +247,8 @@ print(len(ga & gb))
     if hrc == 0:
         head_blob = subprocess.run(["git", "-C", root, "hash-object", "--stdin"], input=head_checker,
                                    capture_output=True, text=True).stdout.strip()
-            if head_blob and head_blob != my_sha:
-                finish("REVIEW_REQUIRED", {"warnings": warnings + [f"checker 有未提交修改（HEAD blob {head_blob[:12]} ≠ 运行版 {my_sha[:12]}）——先提交闸再验收"]})
+        if head_blob and head_blob != my_sha:
+            finish("REVIEW_REQUIRED", {"warnings": warnings + [f"checker 有未提交修改（HEAD blob {head_blob[:12]} ≠ 运行版 {my_sha[:12]}）——先提交闸再验收"]})
     # P1-1b 已提交更新复核：最近一次带 checker_sha 的闸事件若与运行版不符——签字是用旧 checker 做的，须重验
     last_signed = None
     evp_ = os.path.join(ledger_dir, "events.jsonl")
