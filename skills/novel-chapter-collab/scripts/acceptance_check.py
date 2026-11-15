@@ -143,6 +143,9 @@ def main():
             mk_block = re.search(r"## 第" + num + r"章\n([\s\S]*?)(?=\n## 第|\n## (?!第)|\Z)", rt_text)
             scope = mk_block.group(1) if mk_block else ""
             mkr = re.search(re.escape(name) + r" 人工核（第" + num + r"章）[：:][^\n]*", scope, re.M)
+            if len(re.findall(re.escape(name) + r" 人工核（第" + num + r"章）[：:]", scope)) > 1:
+                missing.append(f"{name} 人工核 marker 重复行（每定位器每章恰好一条）")
+                continue
             if not mkr:
                 missing.append(f"{name} 报候选（rc=1）且本章区块缺「{name} 人工核（第{num}章）：」标记——人工判后补标记重跑")
                 continue
