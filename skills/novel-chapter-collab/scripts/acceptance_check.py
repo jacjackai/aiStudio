@@ -116,9 +116,11 @@ def main():
 
     # ① 目标文件 + blob（正文/卡/keywords/回归清单/物件台账/验收记录 全部入包；路径全出 config）
     rec_path = record_path
+    obj_ledger_path = os.path.join(ledger_dir, CFG.get("object_ledger", "objects_v4.json"))
+    regression_list_path = os.path.join(ms_dir, CFG.get("regression_list", "定点回归清单.json"))
     targets = {"正文": ch_path, "卡": card_path, "keywords": kw_path,
-               "回归清单": os.path.join(ms_dir, CFG.get("regression_list", "定点回归清单.json")),
-               "物件台账": os.path.join(ledger_dir, CFG.get("object_ledger", "objects_v4.json")),
+               "回归清单": regression_list_path,
+               "物件台账": obj_ledger_path,
                "验收记录": rec_path}
     for label, path in targets.items():
         if not os.path.isfile(path):
@@ -144,9 +146,9 @@ def main():
         ("check_pov_order", [sys.executable, os.path.join(tools, "check_pov_order.py"), ch_path,
                              "--names", CFG["pov_names"]]),
         ("check_object_state", [sys.executable, os.path.join(tools, "check_object_state.py"),
-                                "--ledger", os.path.join(ledger_dir, "objects_v4.json"), ch_path]),
+                                "--ledger", obj_ledger_path, ch_path]),
         ("check_regression", [sys.executable, os.path.join(tools, "check_regression.py"),
-                              "--list", os.path.join(ms_dir, "定点回归清单.json"),
+                              "--list", regression_list_path,
                               "--chapter", num, "--file", ch_path]),
         ("check_ghost_reference", [sys.executable, os.path.join(tools, "check_ghost_reference.py"), ch_path]),
         ("check_terms", [sys.executable, os.path.join(tools, "check_terms.py"), ch_path]),
