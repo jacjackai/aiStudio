@@ -79,7 +79,9 @@ def main():
                                 "chapter": num, "verdict": verdict, "evidence": evp,
                                 "detail": {"body_blob": body_blob}}, ensure_ascii=False) + "\n")
         print(json.dumps({"verdict": verdict, "run_id": RUN_ID, "missing": missing,
-                          "warnings": warnings, "evidence_path": evp}, ensure_ascii=False, indent=1))
+                          "warnings": warnings, "evidence_path": evp,
+                          "body_blob": body_blob, "checker_sha": ev["checker"]["sha"]},
+                         ensure_ascii=False, indent=1))
         sys.exit({"PASS": 0, "BLOCKED": 1, "REVIEW_REQUIRED": 2}[verdict])
 
     # ① 目标文件 + blob（正文/卡/keywords/回归清单/物件台账/验收记录 全部入包）
@@ -201,11 +203,17 @@ print(len(ga & gb))
                 else:
                     item_status[it] = {"status": im.group(1), "evidence": (im.group(2) or "")[:80]}
             ev["record"]["items"] = item_status
+            na_count = sum(1 for v in item_status.values() if v["status"] == "N/A")
+            if len(item_status) == 8 and na_count == 8:
+                missing.append(f"第{num}章八项全 N/A——无任何有效验收内容，不构成验收")
             if not any("八项" in m for m in missing): log("[③] 八项逐项状态行齐且无 FAIL ✓")
             q_ok = 0
             for mark in "①②③④⑤":
-                qm = re.search(re.escape(mark) + r"([^①②③④⑤]{4,})", block)
-                if not qm or len(qm.group(1).strip("：:，。、 \n")) < 4:
+                qs = re.findall(re.escape(mark) + r"([^①②③④⑤]{4,})", block)
+                if len(qs) > 1:
+                    missing.append(f"第{num}章四问 {mark} 标记重复 {len(qs)} 次（P1-6：须各自唯一）")
+                    continue
+                if not qs or len(qs[0].strip("：:，。、 \n")) < 4:
                     missing.append(f"第{num}章四问 {mark} 缺实质回答（空标记不构成回答）")
                 else:
                     q_ok += 1
@@ -239,8 +247,23 @@ print(len(ga & gb))
     if hrc == 0:
         head_blob = subprocess.run(["git", "-C", root, "hash-object", "--stdin"], input=head_checker,
                                    capture_output=True, text=True).stdout.strip()
-        if head_blob and head_blob != my_sha:
-            finish("REVIEW_REQUIRED", {"warnings": warnings + [f"checker 有未提交修改（HEAD blob {head_blob[:12]} ≠ 运行版 {my_sha[:12]}）——先提交闸再验收"]})
+            if head_blob and head_blob != my_sha:
+                finish("REVIEW_REQUIRED", {"warnings": warnings + [f"checker 有未提交修改（HEAD blob {head_blob[:12]} ≠ 运行版 {my_sha[:12]}）——先提交闸再验收"]})
+    # P1-1b 已提交更新复核：最近一次带 checker_sha 的闸事件若与运行版不符——签字是用旧 checker 做的，须重验
+    last_signed = None
+    evp_ = os.path.join(ledger_dir, "events.jsonl")
+    if os.path.isfile(evp_):
+        for line in open(evp_, encoding="utf-8"):
+            try:
+                e = json.loads(line)
+            except Exception:
+                continue
+            if str(e.get("chapter")).zfill(2) == num.zfill(2) and e.get("event") in ("gate_pass", "gate_signed"):
+                sha = (e.get("detail") or {}).get("checker_sha")
+                if sha:
+                    last_signed = sha
+    if last_signed and last_signed != my_sha:
+        finish("REVIEW_REQUIRED", {"warnings": warnings + [f"checker 在签字后已更新（签字版 {last_signed[:12]} ≠ 运行版 {my_sha[:12]}）——旧签字失效，须重新验收"]})
     if warnings and not semantic_done:
         finish("REVIEW_REQUIRED", {"warnings": warnings,
                                    "note": "硬证据齐但结构化判词未签——验收席判后写判词行重跑"})

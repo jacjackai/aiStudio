@@ -213,7 +213,10 @@ except Exception: print('ERR')" 2>/dev/null || echo ERR)
   echo "$GOUT" | tail -5
   # 退出码传播（P1 复审项）：不吞闸状态
   case "$VERDICT" in
-    PASS) append_event "$NN" gate_pass "{\"run_id\":\"$(printf '%s' "$GOUT" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("run_id",""))' 2>/dev/null)\"}"; project_ledger
+    PASS) GD=$(printf '%s' "$GOUT" | python3 -c 'import sys,json
+d = json.load(sys.stdin)
+print(json.dumps({"run_id": d.get("run_id",""), "body_blob": d.get("body_blob",""), "checker_sha": d.get("checker_sha","")}, ensure_ascii=False))' 2>/dev/null || echo '{}')
+       append_event "$NN" gate_pass "$GD"; project_ledger
        echo "[WAIT_VERDICT·暂停] 闸 PASS。验收席判词确认并真实 commit 后：$0 committed $NN"; exit 0 ;;
     REVIEW_REQUIRED) echo "REVIEW_REQUIRED：语义判词未签（checker 变更或候选未核）——人工处理后重跑。"; exit 2 ;;
     BLOCKED) echo "BLOCKED：缺证据。"; exit 1 ;;
