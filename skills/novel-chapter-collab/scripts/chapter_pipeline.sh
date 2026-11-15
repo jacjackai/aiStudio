@@ -26,11 +26,10 @@ from datetime import datetime, timezone
 ch, ev, de, path = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 rec = {"ts": datetime.now(timezone.utc).isoformat(), "chapter": ch, "event": ev,
        "detail": json.loads(de) if de else {}}
-tmp = path + ".tmp"
-with open(tmp, "a", encoding="utf-8") as f:
+# 追加模式（保留全部历史事件）——不用 tmp/replace（tmp 只含新事件，replace 会销毁历史）
+with open(path, "a", encoding="utf-8") as f:
     f.write(json.dumps(rec, ensure_ascii=False) + "\n")
     f.flush(); os.fsync(f.fileno())
-os.replace(tmp, path)
 PY
 }
 
@@ -119,7 +118,7 @@ _start)
   CUR=$(stage_of "$NN")
   if [ "$CUR" != "none" ]; then echo "章 $NN 已在台账（stage=$CUR）"; exit 1; fi
   B=$(body_blob "$NN"); [ -z "$B" ] && { echo "正文文件不存在"; exit 1; }
-  mutate "$NN" start "{\"body_blob\":\"$B\"}"
+  append_event "$NN" start "{\"body_blob\":\"$B\"}"; project_ledger
   echo "[WAIT_DISPATCH·暂停] 章 $NN 启动（正文 blob ${B:0:12}）。出派工票＋网页投递后："
   echo "  $0 resume $NN --dispatch-comment <id>"
   ;;
@@ -139,10 +138,18 @@ _resume)
   # P0-2：**所有阶段**统一先做正文 blob 检测（变化即失效全下游）
   B_NOW=$(body_blob "$NN"); B_OLD=$(st "$NN" body_blob | tr -d '"')
   if [ "$B_NOW" != "$B_OLD" ]; then
-    mutate "$NN" body_changed "{\"old\":\"$B_OLD\",\"new\":\"$B_NOW\"}"
+    append_event "$NN" body_changed "{\"old\":\"$B_OLD\",\"new\":\"$B_NOW\"}"; project_ledger
     echo "[resume] 正文 blob 已变化——下游旧验收/签字全部失效：${B_OLD:0:12} -> ${B_NOW:0:12}"
   fi
   CUR=$(stage_of "$NN")  # body_changed 可能已回退阶段
+  # 阶段分支（GPT 复审：WAIT_REVIEW/GATE_PASS 恢复不重新提取——只更新评论 id）
+  case "$CUR" in
+    WAIT_REVIEW|WAIT_VERDICT|GATE_PASS)
+      append_event "$NN" dispatch_review_note "{\"comment\":$DC}"; project_ledger
+      append_event "$NN" resume_review "{\"comment\":$DC,\"from\":\"$CUR\"}"; project_ledger
+      exit 0 ;;
+    WAIT_DISPATCH|EXTRACT) ;;  # 这两个阶段才走提取
+  esac
   # P0-1：提取前校验评论属于本票且章号=NN（GitHub API + 标题双重绑定）
   V=$(python3 - "$DC" "$NN" "$ROOT" << 'PY'
 import json, subprocess, re, sys
@@ -162,8 +169,7 @@ PY
     BLOCKED*) echo "$V"; exit 1 ;;
     *) echo "$V"; exit 1 ;;
   esac
-  mutate "$NN" dispatch_confirmed "{\"comment\":$DC}"
-  st_set_stage() { mutate "$NN" stage_forced "{\"stage\":\"$1\"}" ; }
+  append_event "$NN" dispatch_confirmed "{\"comment\":$DC}"; project_ledger
   # 提取：先写临时文件→章号校验→原子替换（P0-1）
   ETMP=$(mktemp /tmp/extract-XXXX.md)
   python3 - "$DC" "$ETMP" "$NN" << 'PY' || { echo "[FATAL] 提取失败"; rm -f "$ETMP"; exit 9; }
@@ -182,10 +188,10 @@ PY
   DEST="$ROOT/$PROJ/manuscript/第一卷_重写版v4/第${NN}章.md"
   B_OLD=$(st "$NN" body_blob | tr -d '"')
   if [ "$NB" != "$B_OLD" ]; then
-    mutate "$NN" body_changed "{\"old\":\"$B_OLD\",\"new\":\"$NB\"}"   # P0-3：提取即登记新 blob
+    append_event "$NN" body_changed "{\"old\":\"$B_OLD\",\"new\":\"$NB\"}"; project_ledger  # P0-3：提取即登记新 blob
   fi
   mkdir -p "$(dirname "$DEST")"; mv "$ETMP" "$DEST"   # 原子替换
-  mutate "$NN" extracted "{\"body_blob\":\"$NB\"}"
+  append_event "$NN" extracted "{\"body_blob\":\"$NB\"}"; project_ledger
   echo "[WAIT_REVIEW·暂停] 提取完成（新 blob ${NB}_12位已写回台账）。"
   echo "AI 语义验收（对话八项＋四问＋判词，绑 body-blob: ${NB}_完）完成后：$0 check $NN"
   ;;
@@ -207,7 +213,7 @@ except Exception: print('ERR')" 2>/dev/null || echo ERR)
   echo "$GOUT" | tail -5
   # 退出码传播（P1 复审项）：不吞闸状态
   case "$VERDICT" in
-    PASS) mutate "$NN" gate_pass "{\"run_id\":\"$(printf '%s' "$GOUT" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("run_id",""))' 2>/dev/null)\"}"
+    PASS) append_event "$NN" gate_pass "{\"run_id\":\"$(printf '%s' "$GOUT" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("run_id",""))' 2>/dev/null)\"}"; project_ledger
        echo "[WAIT_VERDICT·暂停] 闸 PASS。验收席判词确认并真实 commit 后：$0 committed $NN"; exit 0 ;;
     REVIEW_REQUIRED) echo "REVIEW_REQUIRED：语义判词未签（checker 变更或候选未核）——人工处理后重跑。"; exit 2 ;;
     BLOCKED) echo "BLOCKED：缺证据。"; exit 1 ;;
@@ -225,7 +231,7 @@ _committed)
   HEADB=$(git -C "$ROOT" show "HEAD:$PROJ/manuscript/第一卷_重写版v4/第${NN}章.md" 2>/dev/null | git -C "$ROOT" hash-object --stdin)
   LB=$(st "$NN" body_blob | tr -d '"')
   [ "$HEADB" = "$LB" ] || { echo "拒绝：HEAD 章 blob ≠ 验收绑定 blob——先重新验收"; exit 1; }
-  mutate "$NN" committed "{\"head\":\"$HEAD\",\"body_blob\":\"$HEADB\"}"
+  append_event "$NN" committed "{\"head\":\"$HEAD\",\"body_blob\":\"$HEADB\"}"; project_ledger
   echo "[COMMITTED] 章 $NN ↔ 真实 commit $HEAD（blob 一致）。"
   ;;
 

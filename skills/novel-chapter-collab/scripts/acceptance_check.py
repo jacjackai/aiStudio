@@ -138,7 +138,15 @@ def main():
         elif name in LOCALIZERS and rc == 1:
             marker = re.search(re.escape(name) + r" 人工核（第" + num + r"章）[：:]\s*(.+)", rt_text)
             if marker:
-                ev["mechecks"][name]["human_review"] = {"conclusion": marker.group(1)[:200], "by": "zcode 验收席"}
+                # P1-1：人工核结论须在记录中绑定当前正文 blob——旧 marker 不豁免新正文
+                mbl = re.search(r"body-blob[：:]\s*([0-9a-f]{40})", block if "block" in dir() else "")
+                cur_blob = mbl.group(1) if mbl else body_blob
+                mk_block = re.search(r"## 第" + num + r"章\n([\s\S]*?)(?=\n## |\Z)", rt_text)
+                blob_in_block = body_blob  # 默认当前正文（区块内无 body-blob 行则绑当前）
+                if mk_block:
+                    mb2 = re.search(r"body-blob[：:]\s*([0-9a-f]{40})", mk_block.group(1))
+                    if mb2: blob_in_block = mb2.group(1)
+                ev["mechecks"][name]["human_review"] = {"conclusion": marker.group(1)[:200], "by": "zcode 验收席", "body_blob": blob_in_block}
                 warnings.append(f"{name} 候选经人工核豁免：{marker.group(1)[:80]}")
                 log(f"[②] {name} 候选人工核豁免 ✓")
             else:
@@ -194,11 +202,15 @@ print(len(ga & gb))
                     item_status[it] = {"status": im.group(1), "evidence": (im.group(2) or "")[:80]}
             ev["record"]["items"] = item_status
             if not any("八项" in m for m in missing): log("[③] 八项逐项状态行齐且无 FAIL ✓")
-            qmarks = [q for q in re.findall(r"[①②③④⑤][^①②③④⑤]{4,}", block) if len(q.strip("①②③④⑤：:，。、 \n")) >= 4]
-            if len(qmarks) < 4:
-                missing.append(f"第{num}章四问不足四项实质回答（{len(qmarks)}/5——空标记不构成回答）")
+            q_ok = 0
+            for mark in "①②③④⑤":
+                qm = re.search(re.escape(mark) + r"([^①②③④⑤]{4,})", block)
+                if not qm or len(qm.group(1).strip("：:，。、 \n")) < 4:
+                    missing.append(f"第{num}章四问 {mark} 缺实质回答（空标记不构成回答）")
+                else:
+                    q_ok += 1
             else:
-                ev["record"]["four_questions"] = len(qmarks)
+                ev["record"]["four_questions"] = q_ok
                 log("[④] 四问可识别回答 ✓")
             msig = re.search(r"验收席判词[：:]\s*PASS\s*[—-]+\s*判定人[：:]\s*([^；;]+)[；;]\s*body-blob[：:]\s*([0-9a-f]{40})", block)
             if not msig:
