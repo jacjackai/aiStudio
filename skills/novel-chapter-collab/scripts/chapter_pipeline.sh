@@ -72,7 +72,10 @@ for ln, line in enumerate(lines, 1):
         d[ch].pop("last_verdict", None); d[ch].pop("commit", None)  # P1-3：下游全清
     elif t == "hands_on_done":
         d[ch]["stage"] = "WAIT_REVIEW"  # 手动干预完成，保持语义验收阶段
-    elif t == "acceptance_check":
+    elif t == "reverify":
+        d[ch]["stage"] = "WAIT_REVIEW"
+        for k in ("gate", "gate_run_id", "gate_signed_by", "commit", "last_run_id", "last_verdict"):
+            d[ch].pop(k, None)  # 已提交章再验收：下游全清，须重过闸＋重 commit    elif t == "acceptance_check":
         d[ch]["last_run_id"] = e.get("run_id"); d[ch]["last_verdict"] = e.get("verdict")
         if det.get("body_blob"): d[ch]["body_blob"] = det["body_blob"]
     elif t == "gate_pass":
@@ -135,7 +138,7 @@ _resume)
   ensure_dirs
   CUR=$(stage_of "$NN")
   case "$CUR" in
-    WAIT_DISPATCH|EXTRACT|WAIT_REVIEW|WAIT_VERDICT|GATE_PASS) ;;
+    WAIT_DISPATCH|EXTRACT|WAIT_REVIEW|WAIT_VERDICT|GATE_PASS|COMMITTED) ;;
     *) echo "章 $NN stage=$CUR 不可 resume"; exit 1;;
   esac
   # P0-2：**所有阶段**统一先做正文 blob 检测（变化即失效全下游）
@@ -145,11 +148,14 @@ _resume)
     echo "[resume] 正文 blob 已变化——下游旧验收/签字全部失效：${B_OLD:0:12} -> ${B_NOW:0:12}"
   fi
   CUR=$(stage_of "$NN")  # body_changed 可能已回退阶段
-  # 阶段分支（GPT 复审：WAIT_REVIEW/GATE_PASS 恢复不重新提取——只更新评论 id）
   case "$CUR" in
     WAIT_REVIEW|WAIT_VERDICT|GATE_PASS)
       append_event "$NN" dispatch_review_note "{\"comment\":$DC}"; project_ledger
       append_event "$NN" resume_review "{\"comment\":$DC,\"from\":\"$CUR\"}"; project_ledger
+      exit 0 ;;
+    COMMITTED)
+      append_event "$NN" reverify "{\"from\":\"COMMITTED\",\"reason\":\"闸/记录升级或正文复核——回退 WAIT_REVIEW，须重过闸＋重 commit\"}"; project_ledger
+      echo "[reverify] ch $NN COMMITTED back to WAIT_REVIEW"
       exit 0 ;;
     WAIT_DISPATCH|EXTRACT) ;;  # 这两个阶段才走提取
   esac
