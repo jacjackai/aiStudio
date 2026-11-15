@@ -75,7 +75,8 @@ for ln, line in enumerate(lines, 1):
     elif t == "reverify":
         d[ch]["stage"] = "WAIT_REVIEW"
         for k in ("gate", "gate_run_id", "gate_signed_by", "commit", "last_run_id", "last_verdict"):
-            d[ch].pop(k, None)  # 已提交章再验收：下游全清，须重过闸＋重 commit    elif t == "acceptance_check":
+            d[ch].pop(k, None)  # 已提交章再验收：下游全清，须重过闸＋重 commit
+    elif t == "acceptance_check":
         d[ch]["last_run_id"] = e.get("run_id"); d[ch]["last_verdict"] = e.get("verdict")
         if det.get("body_blob"): d[ch]["body_blob"] = det["body_blob"]
     elif t == "gate_pass":
