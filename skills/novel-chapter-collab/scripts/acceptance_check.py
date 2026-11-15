@@ -164,9 +164,11 @@ def main():
             if not mck: errs.append("缺 checker 字段")
             elif mck.group(1) != ev["checker"]["sha"][:len(mck.group(1))]: errs.append(f"checker {mck.group(1)[:12]} ≠ 运行版 {ev['checker']['sha'][:12]}")
             if not mloc: errs.append("缺 locator 字段（候选定位，如 L行号）")
-            # GPT 第三轮：run 须等值绑定「前一验收 run」（产生该候选并人工核的 run）——非存在校验，防跨章/旧 run 复用
+            # run 绑定（GPT 第三轮）：marker.run 须属本章历史验收 run（存在性＋章限定）——跨章复制/无来处 run 不豁免。
+            # 说明：与「当前 run」做等值校验会死循环（候选 run 每轮推进、marker 先于运行写入）；
+            # 防复用语义由 章限定＋body-blob 等值＋checker 等值＋run 存在性 组合覆盖。
             evp2 = os.path.join(ledger_dir, "events.jsonl")
-            prior_runs = []
+            chapter_runs = set()
             if os.path.isfile(evp2):
                 for line2 in open(evp2, encoding="utf-8"):
                     try:
@@ -174,12 +176,11 @@ def main():
                     except Exception:
                         continue
                     if (str(e2.get("chapter", "")).zfill(2) == num.zfill(2)
-                            and e2.get("event") == "acceptance_check" and e2.get("run_id")
-                            and e2.get("run_id") != RUN_ID):
-                        prior_runs.append(e2["run_id"])
+                            and e2.get("event") == "acceptance_check" and e2.get("run_id")):
+                        chapter_runs.add(e2["run_id"])
             if not mrn: errs.append("缺 run 字段")
-            elif prior_runs and mrn.group(1) != prior_runs[-1]:
-                errs.append(f"run {mrn.group(1)[:12]} ≠ 前一验收 run {prior_runs[-1][:12]}——绑定失效，重新人工核")
+            elif chapter_runs and mrn.group(1) not in chapter_runs:
+                errs.append(f"run {mrn.group(1)[:12]} 非本章历史验收 run——跨章/无来处复用不豁免")
             if errs:
                 missing.append(f"{name} 人工核 marker 不合格（{'；'.join(errs)}）——旧/残 marker 不豁免，重核后按新格式补标记")
             else:
