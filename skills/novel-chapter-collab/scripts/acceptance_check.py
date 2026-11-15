@@ -164,23 +164,33 @@ def main():
             if not mck: errs.append("缺 checker 字段")
             elif mck.group(1) != ev["checker"]["sha"][:len(mck.group(1))]: errs.append(f"checker {mck.group(1)[:12]} ≠ 运行版 {ev['checker']['sha'][:12]}")
             if not mloc: errs.append("缺 locator 字段（候选定位，如 L行号）")
-            # run 绑定（GPT 第三轮）：marker.run 须属本章历史验收 run（存在性＋章限定）——跨章复制/无来处 run 不豁免。
-            # 说明：与「当前 run」做等值校验会死循环（候选 run 每轮推进、marker 先于运行写入）；
-            # 防复用语义由 章限定＋body-blob 等值＋checker 等值＋run 存在性 组合覆盖。
-            evp2 = os.path.join(ledger_dir, "events.jsonl")
-            chapter_runs = set()
-            if os.path.isfile(evp2):
-                for line2 in open(evp2, encoding="utf-8"):
+            # run 绑定（GPT 第四轮 6891018923）：marker.run 指向的 run 须与「该 run 的历史证据包」交叉核验——
+            # 章号/正文 blob/checker sha/该定位器 rc=1 四件套，防随意借用本章其他历史 run（非候选 run）。
+            if not mrn:
+                errs.append("缺 run 字段")
+            else:
+                he = os.path.join(ledger_dir, "runs", mrn.group(1), "evidence.json")
+                if not os.path.isfile(he):
+                    errs.append(f"run {mrn.group(1)[:12]} 无证据包（runs/{mrn.group(1)}/evidence.json 缺失，fail-closed）")
+                else:
                     try:
-                        e2 = json.loads(line2)
-                    except Exception:
-                        continue
-                    if (str(e2.get("chapter", "")).zfill(2) == num.zfill(2)
-                            and e2.get("event") == "acceptance_check" and e2.get("run_id")):
-                        chapter_runs.add(e2["run_id"])
-            if not mrn: errs.append("缺 run 字段")
-            elif chapter_runs and mrn.group(1) not in chapter_runs:
-                errs.append(f"run {mrn.group(1)[:12]} 非本章历史验收 run——跨章/无来处复用不豁免")
+                        hev = json.load(open(he, encoding="utf-8"))
+                    except Exception as ex:
+                        hev = {}
+                        errs.append(f"run {mrn.group(1)[:12]} 证据包不可读（{ex}）")
+                    if hev:
+                        if str(hev.get("chapter", "")).zfill(2) != num.zfill(2):
+                            errs.append(f"run 章号 {hev.get('chapter')} ≠ 本章 {num}")
+                        hblob = (hev.get("targets") or {}).get("正文", {}).get("blob", "")
+                        if not hblob or hblob != body_blob:
+                            errs.append("run 证据包正文 blob ≠ 当前正文（候选已变，重新人工核）")
+                        hck = (hev.get("checker") or {}).get("sha", "")
+                        if not hck:
+                            errs.append("run 证据包缺 checker sha")
+                        elif mck and not hck.startswith(mck.group(1)):
+                            errs.append(f"run 证据包 checker {hck[:12]} ≠ marker 签字 checker {mck.group(1)[:12]}（候选非当前签字版本生成）")
+                        if hev.get("mechecks", {}).get(name, {}).get("rc") != 1:
+                            errs.append(f"run {mrn.group(1)[:12]} 中 {name} 无候选（rc≠1）——marker 指向的不是该候选证据")
             if errs:
                 missing.append(f"{name} 人工核 marker 不合格（{'；'.join(errs)}）——旧/残 marker 不豁免，重核后按新格式补标记")
             else:
@@ -253,11 +263,12 @@ print(len(ga & gb))
                     missing.append(f"第{num}章八项 {it} {stt} 缺证据/理由（空结论不构成验收）")
                     continue
                 if stt == "N/A":
+                    # GPT 第四轮：严格枚举（等值）——「合法前缀＋任意尾缀」不得通过；补充说明另走行尾注记，不混入类别字段
                     if not na_cats:
                         missing.append(f"第{num}章八项 {it} N/A 但记录缺 NA-CATEGORIES 枚举行（fail-closed）")
                         continue
-                    if not any(evid == c or evid.startswith(c) for c in na_cats):
-                        missing.append(f"第{num}章八项 {it} N/A 理由「{evid[:30]}」不在受控枚举内（NA-CATEGORIES）——未知类别 fail-closed")
+                    if evid not in na_cats:
+                        missing.append(f"第{num}章八项 {it} N/A 理由「{evid[:40]}」非受控枚举项（须与 NA-CATEGORIES 某项逐字相等）")
                         continue
                 item_status[it] = {"status": stt, "evidence": evid[:80]}
             ev["record"]["items"] = item_status

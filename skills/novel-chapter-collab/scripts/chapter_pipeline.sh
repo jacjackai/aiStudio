@@ -79,6 +79,11 @@ for ln, line in enumerate(lines, 1):
     elif t == "acceptance_check":
         d[ch]["last_run_id"] = e.get("run_id"); d[ch]["last_verdict"] = e.get("verdict")
         if det.get("body_blob"): d[ch]["body_blob"] = det["body_blob"]
+        if e.get("verdict") != "PASS":
+            # GPT 第四轮：非 PASS 验收使旧 gate 失效——旧 PASS/签字/commit 不得残留被误读为当前
+            d[ch]["stage"] = "WAIT_REVIEW"
+            for k in ("gate", "gate_run_id", "gate_signed_by", "commit"):
+                d[ch].pop(k, None)
     elif t == "gate_pass":
         d[ch]["stage"] = "WAIT_VERDICT"; d[ch]["gate"] = "PASS"; d[ch]["gate_run_id"] = det.get("run_id")
     elif t == "gate_signed":
@@ -244,6 +249,10 @@ _committed)
   HEADB=$(git -C "$ROOT" show "HEAD:$PROJ/manuscript/第一卷_重写版v4/第${NN}章.md" 2>/dev/null | git -C "$ROOT" hash-object --stdin)
   LB=$(st "$NN" body_blob | tr -d '"')
   [ "$HEADB" = "$LB" ] || { echo "拒绝：HEAD 章 blob ≠ 验收绑定 blob——先重新验收"; exit 1; }
+  # GPT 第四轮：committed 须同时校验 最近验收＝PASS 且 run 与 gate 一致（非 PASS/过期验收不得提交）
+  LV=$(st "$NN" last_verdict | tr -d '"'); LRI=$(st "$NN" last_run_id | tr -d '"'); GRI=$(st "$NN" gate_run_id | tr -d '"')
+  [ "$LV" = "PASS" ] || { echo "拒绝：最近验收 verdict=$LV（须 PASS）——先重过闸"; exit 1; }
+  [ -n "$LRI" ] && [ "$LRI" = "$GRI" ] || { echo "拒绝：last_run $LRI ≠ gate_run $GRI（签字与最近验收不同 run）——先重过闸"; exit 1; }
   append_event "$NN" committed "{\"head\":\"$HEAD\",\"body_blob\":\"$HEADB\"}"; project_ledger
   echo "[COMMITTED] 章 $NN ↔ 真实 commit $HEAD（blob 一致）。"
   ;;
