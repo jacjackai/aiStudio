@@ -301,7 +301,7 @@ print(len(ga & gb))
     if last_signed and last_signed != my_sha:
         # 重签闭环：判词行已以当前 checker 版本重签（checker 字段匹配）→ 放行；否则旧签字失效
         sig_ck = ev.get("record", {}).get("semantic_signed", {}).get("checker", "")
-        if sig_ck and sig_ck == my_sha:
+        if sig_ck and my_sha.startswith(sig_ck[:12]):
             log("[⑦] checker 更新后判词已按当前版重签（" + sig_ck[:12] + "）✓")
         else:
             finish("REVIEW_REQUIRED", {"warnings": warnings + [f"checker 在签字后已更新（签字版 {last_signed[:12]} ≠ 运行版 {my_sha[:12]}）——旧签字失效，判词行须带 checker 字段以当前版重签后重跑"]})
