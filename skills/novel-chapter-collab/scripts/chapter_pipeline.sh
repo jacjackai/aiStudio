@@ -6,6 +6,9 @@
 # 三个暂停点：WAIT_DISPATCH（等网页派工）／WAIT_REVIEW（等语义验收）／WAIT_VERDICT（等判词提交授权）。
 # 并发：flock 单写者锁；ledger 原子写（tmp+rename）。
 set -uo pipefail
+# bash 3.2 + UTF-8 locale 潜伏 bug：case 块里中文字符串与 $VAR 混排时误读变量名（实测
+# 「章 $NN stage=$CUR——…」在 en_US.UTF-8 下报 CUR: unbound；LC_ALL=C 正常）。锁 C locale。
+export LC_ALL=C
 export PATH="$HOME/.local/bin:$PATH"
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 PROJ="projects/001_空心纪元"
