@@ -185,6 +185,8 @@ print(len(ga & gb))
                 im = re.search(re.escape(it) + r"[：:]\s*(PASS|N/A|FAIL|已补)(?:\s*[—-]+\s*(.+))?", block)
                 if not im:
                     missing.append(f"第{num}章八项缺独立状态行: {it}（须「项目：PASS/N/A——证据」格式）")
+                elif im.group(1) == "N/A" and not (im.group(2) or "").strip():
+                    missing.append(f"第{num}章八项 {it} = 空 N/A（须带理由——纯 N/A 不构成验收结论）")
                 elif im.group(1) == "FAIL":
                     missing.append(f"第{num}章八项 {it} = FAIL")
                 else:
@@ -216,9 +218,33 @@ print(len(ga & gb))
 
     if missing:
         finish("BLOCKED", {"missing": missing, "warnings": warnings})
-    if warnings:
+    # 结构化判词行＝人工语义签字的载体：已签且绑定当前正文 → 人工判定完成（闭环）
+    semantic_done = bool(ev.get("record", {}).get("semantic_signed"))
+    # checker 可信版本：与上一次 gate_pass 的 checker sha 比对，变更→REVIEW_REQUIRED（闸本身被改，签字需复核）
+    my_sha = ev["checker"]["sha"]
+    last_gate_sha = None
+    evl = os.path.join(ledger_dir, "events.jsonl")
+    if os.path.isfile(evl):
+        for line in reversed(open(evl, encoding="utf-8").readlines()):
+            try:
+                e = json.loads(line)
+            except Exception:
+                continue
+            if e.get("event") == "gate_pass":
+                rid = (e.get("detail") or {}).get("run_id", "")
+                ep = os.path.join(ledger_dir, "runs", rid, "evidence.json")
+                if os.path.isfile(ep):
+                    try:
+                        last_gate_sha = json.load(open(ep, encoding="utf-8")).get("checker", {}).get("sha")
+                    except Exception:
+                        pass
+                break
+    if last_gate_sha and last_gate_sha != my_sha:
+        finish("REVIEW_REQUIRED", {"warnings": warnings + [f"checker 版本变更（{str(last_gate_sha)[:12]} -> {my_sha[:12]}）——闸本身被修改，语义签字需复核"]})
+    if warnings and not semantic_done:
         finish("REVIEW_REQUIRED", {"warnings": warnings,
-                                   "note": "硬证据齐＋结构化签字绑定成立；定位器候选已登记人工核——验收席确认后写台账 GATE_PASS"})
+                                   "note": "硬证据齐但结构化判词未签——验收席判后写判词行重跑"})
+    # 有 warnings 但判词已签 → 人工判定已完成（判词行即签字载体），PASS
     finish("PASS")
 
 if __name__ == "__main__":

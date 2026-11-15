@@ -136,10 +136,11 @@ except Exception: print('ERR')" 2>/dev/null || echo ERR)
   case "$VERDICT" in
     PASS) st_set "$NN" stage '"WAIT_VERDICT"'; st_set "$NN" gate '"PASS"'; ev "$NN" gate_pass "{\"run_id\":\"$(printf '%s' "$GOUT" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("run_id",""))' 2>/dev/null)\"}"
        echo "[WAIT_VERDICT·暂停] 闸 PASS。验收席确认判词并执行真实 git commit 后：$0 committed $NN" ;;
-    REVIEW_REQUIRED) echo "REVIEW_REQUIRED：语义判词未签字——人工判后重跑 check。" ;;
-    BLOCKED) echo "BLOCKED：缺证据，按缺项补齐后重跑 check。" ;;
-    *) echo "[GATE-ERROR] gate runner rc=$RC - not a state. stderr: $GERR" ;;
+    REVIEW_REQUIRED) echo "REVIEW_REQUIRED：语义判词未签字——人工判后重跑 check。"; exit 2 ;;
+    BLOCKED) echo "BLOCKED：缺证据，按缺项补齐后重跑 check。"; exit 1 ;;
+    *) echo "[GATE-ERROR] gate runner rc=$RC - not a state. stderr: $GERR"; exit 3 ;;
   esac
+  exit 0
   ;;
 
 committed)
@@ -176,7 +177,9 @@ for ln, line in enumerate(lines, 1):
     d.setdefault(ch, {})
     t = e["event"]
     if t == "start":
-        d[ch]["stage"] = "WAIT_DISPATCH"; d[ch]["body_blob"] = e["detail"].get("body_blob")
+        d.setdefault(ch, {})
+        if "stage" not in d[ch]: d[ch]["stage"] = "WAIT_DISPATCH"  # start 只初始化，不覆盖已有推进（历史回填场景）
+        if e["detail"].get("body_blob"): d[ch]["body_blob"] = e["detail"]["body_blob"]
     elif t == "body_changed":
         d[ch]["body_blob"] = e["detail"].get("new"); d[ch]["stage"] = "EXTRACT"
         d[ch]["gate"] = None  # 正文变更→旧验收失效
@@ -191,6 +194,9 @@ for ln, line in enumerate(lines, 1):
         d[ch]["stage"] = "WAIT_VERDICT"; d[ch]["gate"] = "PASS"; d[ch]["gate_run_id"] = e["detail"].get("run_id")
     elif t == "gate_signed":
         d[ch]["gate_signed_by"] = e["detail"].get("by"); d[ch]["stage"] = "GATE_PASS"
+    elif t == "body_changed":
+        d[ch]["body_blob"] = e["detail"].get("new"); d[ch]["gate"] = None
+        d[ch].pop("gate_signed_by", None); d[ch]["stage"] = "EXTRACT"
     elif t == "committed": d[ch]["stage"] = "COMMITTED"; d[ch]["commit"] = e["detail"].get("head")
 json.dump(d, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 print("ledger 已由 events 回放重建")

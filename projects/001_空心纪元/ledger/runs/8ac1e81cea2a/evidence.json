@@ -1,0 +1,42 @@
+{
+ "run_id": "8ac1e81cea2a",
+ "chapter": "99",
+ "checked_at": "2026-11-15T04:25:23.933926+00:00",
+ "checker": {
+  "path": "/Users/jack/myProject/gpt-novel/skills/novel-chapter-collab/scripts/acceptance_check.py",
+  "sha": "27a172bccac0524beb6d5ae7aea6f8868f6bbd31"
+ },
+ "targets": {
+  "正文": {
+   "path": "/Users/jack/myProject/gpt-novel/projects/001_空心纪元/manuscript/第一卷_重写版v4/第99章.md",
+   "exists": false
+  },
+  "卡": {
+   "path": "/Users/jack/myProject/gpt-novel/projects/001_空心纪元/outline/章节卡_重写版v4/v4-99.md",
+   "exists": false
+  },
+  "keywords": {
+   "path": "/Users/jack/myProject/gpt-novel/projects/001_空心纪元/outline/keywords/v4-99.txt",
+   "exists": false
+  },
+  "回归清单": {
+   "path": "/Users/jack/myProject/gpt-novel/projects/001_空心纪元/manuscript/第一卷_重写版v4/定点回归清单.json",
+   "exists": true,
+   "blob": "fe51488c7066f6687ef680d6bfaa4f7768ef205c"
+  },
+  "物件台账": {
+   "path": "/Users/jack/myProject/gpt-novel/projects/001_空心纪元/ledger/objects_v4.json",
+   "exists": true,
+   "blob": "3a9b0fd7f910a2fa0358a3c29ee6228b2473c4c4"
+  },
+  "验收记录": {
+   "path": "/Users/jack/myProject/gpt-novel/projects/001_空心纪元/reviews/对话验收记录_v4_ch1-3.md",
+   "exists": true,
+   "blob": "dc127bcba309ea81af9a7950aece9246a53d7e6b"
+  }
+ },
+ "mechecks": {},
+ "record": {},
+ "external": {},
+ "verdict": "BLOCKED"
+}
