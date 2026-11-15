@@ -1,0 +1,235 @@
+{
+ "run_id": "d522a2ea9067",
+ "chapter": "03",
+ "checked_at": "2026-11-15T05:59:50.759488+00:00",
+ "checker": {
+  "path": "/Users/jack/myProject/gpt-novel/skills/novel-chapter-collab/scripts/acceptance_check.py",
+  "sha": "faf2d3ad46bfe3e0a18890efc5a32d8f23a78ea7"
+ },
+ "targets": {
+  "正文": {
+   "path": "/Users/jack/myProject/gpt-novel/projects/001_空心纪元/manuscript/第一卷_重写版v4/第03章.md",
+   "exists": true,
+   "blob": "078b7807bfae3700798fefdaf14d6a160bec8f1c"
+  },
+  "卡": {
+   "path": "/Users/jack/myProject/gpt-novel/projects/001_空心纪元/outline/章节卡_重写版v4/v4-03.md",
+   "exists": true,
+   "blob": "042cc76357c67826a43f3a843744735c52c1e03e"
+  },
+  "keywords": {
+   "path": "/Users/jack/myProject/gpt-novel/projects/001_空心纪元/outline/keywords/v4-03.txt",
+   "exists": true,
+   "blob": "1325d4d8478d853ea9f3c1b1bef16e4926121b05"
+  },
+  "回归清单": {
+   "path": "/Users/jack/myProject/gpt-novel/projects/001_空心纪元/manuscript/第一卷_重写版v4/定点回归清单.json",
+   "exists": true,
+   "blob": "fe51488c7066f6687ef680d6bfaa4f7768ef205c"
+  },
+  "物件台账": {
+   "path": "/Users/jack/myProject/gpt-novel/projects/001_空心纪元/ledger/objects_v4.json",
+   "exists": true,
+   "blob": "3a9b0fd7f910a2fa0358a3c29ee6228b2473c4c4"
+  },
+  "验收记录": {
+   "path": "/Users/jack/myProject/gpt-novel/projects/001_空心纪元/reviews/对话验收记录_v4_ch1-3.md",
+   "exists": true,
+   "blob": "dc127bcba309ea81af9a7950aece9246a53d7e6b"
+  }
+ },
+ "mechecks": {
+  "verify_chapter": {
+   "cmd": [
+    "/usr/local/opt/python@3.13/bin/python3.13",
+    "/Users/jack/myProject/gpt-novel/skills/novel-chapter-collab/scripts/verify_chapter.py",
+    "/Users/jack/myProject/gpt-novel/projects/001_空心纪元/manuscript/第一卷_重写版v4/第03章.md",
+    "--min",
+    "2000",
+    "--max",
+    "5200",
+    "--keywords-file",
+    "/Users/jack/myProject/gpt-novel/projects/001_空心纪元/outline/keywords/v4-03.txt"
+   ],
+   "rc": 0,
+   "stdout_full": "文件: /Users/jack/myProject/gpt-novel/projects/001_空心纪元/manuscript/第一卷_重写版v4/第03章.md\n总字符(含空白): 3300\n去空白字符: 3076  (下限 2000, 目标上限 5200, 硬上限 10400, 在范围内)\n汉字数: 2508\n硬边界词命中: 无\n结尾钩子(300字): 嫌她烦？”“烦归烦。”何欢把标签对准架位，停了停，“她问的时候，我至少知道有人看见了。”可可把箱子放稳，没有接话。屋里有人咳嗽，隔帘后传来低声交谈。何欢把最后一包消毒片放进柜格，转身时碰到肩上的勒痕，眉头一下皱紧。“疼就歇会儿。”可可说。“搬完再歇。”“你刚才还说自己能弄。”“我现在不是让你搬了吗？”可可伸手把药箱带子从她肩上取下来。何欢这回没躲，只把另一箱递过去：“拿稳，里面有玻璃瓶。”两个人把箱子搬进里间。可可出来时，门边的旧终端正闪着读取失败的提示，何欢伸手拍了拍外壳，屏幕才重新亮起。窗外屋脊上蹲着那只灰鸟。伤的那边翅膀收得比前几天服帖了些，它在瓦沿上挪了两步，风吹得羽毛翻起，仍没飞走。\n{\"rc\": 0, \"chars_no_ws\": 3076, \"total_chars\": 3300, \"hanzi\": 2508, \"hits\": {}, \"in_range\": true, \"over_target\": false, \"target_max\": 5200, \"hard_max\": 10400, \"trim_required\": false}\n",
+   "stderr_full": "",
+   "body_blob": "078b7807bfae3700798fefdaf14d6a160bec8f1c",
+   "checker_sha": "8ce201459431a4b6d2cfc31c861a3cd9b85137b2"
+  },
+  "check_names": {
+   "cmd": [
+    "/usr/local/opt/python@3.13/bin/python3.13",
+    "/Users/jack/myProject/gpt-novel/skills/novel-chapter-collab/scripts/check_names.py",
+    "/Users/jack/myProject/gpt-novel/projects/001_空心纪元/manuscript/第一卷_重写版v4/第03章.md",
+    "--forbid",
+    "伊莲,伊莲·维尔,Elen,Elen Veyr,阿棠,梁秋禾,秋禾,梅姐,亚纶,阿箬"
+   ],
+   "rc": 0,
+   "stdout_full": "扫描 1 个文件，废名词 10 个，命中 0 处\n",
+   "stderr_full": "",
+   "body_blob": "078b7807bfae3700798fefdaf14d6a160bec8f1c",
+   "checker_sha": "e82b7cefe5d445837633bbe9243b21eafd38ea15"
+  },
+  "check_word_gravity": {
+   "cmd": [
+    "/usr/local/opt/python@3.13/bin/python3.13",
+    "/Users/jack/myProject/gpt-novel/skills/novel-chapter-collab/scripts/check_word_gravity.py",
+    "/Users/jack/myProject/gpt-novel/projects/001_空心纪元/manuscript/第一卷_重写版v4/第03章.md",
+    "--banned",
+    "账,名单"
+   ],
+   "rc": 0,
+   "stdout_full": "== /Users/jack/myProject/gpt-novel/projects/001_空心纪元/manuscript/第一卷_重写版v4/第03章.md\n   高频双字组合（≥3 次）:\n     何欢 × 24\n     可可 × 22\n     梅姨 × 14\n     小林 × 11\n     脚夫 × 11\n     终端 × 10\n     识别 × 10\n     药箱 × 10\n     一下 × 9\n     医疗 × 8\n     疗点 × 8\n     旁边 × 7\n     今天 × 7\n     把药 × 7\n     登记 × 6\n   禁用词: 全部为 0 ✓（概念清除验证通过）\n",
+   "stderr_full": "",
+   "body_blob": "078b7807bfae3700798fefdaf14d6a160bec8f1c",
+   "checker_sha": "13a25c7f04a462338805dbdf5ed42b90c8fe1522"
+  },
+  "check_dialogue_shape": {
+   "cmd": [
+    "/usr/local/opt/python@3.13/bin/python3.13",
+    "/Users/jack/myProject/gpt-novel/skills/novel-chapter-collab/scripts/check_dialogue_shape.py",
+    "/Users/jack/myProject/gpt-novel/projects/001_空心纪元/manuscript/第一卷_重写版v4/第03章.md"
+   ],
+   "rc": 1,
+   "stdout_full": "== /Users/jack/myProject/gpt-novel/projects/001_空心纪元/manuscript/第一卷_重写版v4/第03章.md：★非人对话候选\n   对话 104 轮｜润滑 0｜礼貌 0\n   问句占比 0.21｜最长连续发问 2 轮\n   电报串 1 段\n   禅机候选 5 处\n   非人对话候选——人工回原文核查；豁免类型（审讯/紧急/熟人默契/冷战/有意保持距离/动作完成人际互动）由人工判断\n",
+   "stderr_full": "",
+   "body_blob": "078b7807bfae3700798fefdaf14d6a160bec8f1c",
+   "checker_sha": "a15135b8121220f42fd3cb1ede5a669d44bab0c1",
+   "human_review": {
+    "conclusion": "豁免——短兵对话与非人候选＝发小重逢信息差（2026-11-15 验收席判）。",
+    "by": "zcode 验收席",
+    "body_blob": "078b7807bfae3700798fefdaf14d6a160bec8f1c"
+   }
+  },
+  "check_pov_order": {
+   "cmd": [
+    "/usr/local/opt/python@3.13/bin/python3.13",
+    "/Users/jack/myProject/gpt-novel/skills/novel-chapter-collab/scripts/check_pov_order.py",
+    "/Users/jack/myProject/gpt-novel/projects/001_空心纪元/manuscript/第一卷_重写版v4/第03章.md",
+    "--names",
+    "梅姨,阿蔓,阿萍,秋穗,小林,何欢"
+   ],
+   "rc": 0,
+   "stdout_full": "== /Users/jack/myProject/gpt-novel/projects/001_空心纪元/manuscript/第一卷_重写版v4/第03章.md\n  [ ok ] 梅姨 首现 L65 对话\n  [ ok ] 阿蔓 首现 L129 叙述\n  [ ok ] 小林 首现 L3 叙述\n  [ ok ] 何欢 首现 L75 对话\n--- POV 首现早于介绍：0 处（0＝通过；命中须回原文判语义）---\n",
+   "stderr_full": "",
+   "body_blob": "078b7807bfae3700798fefdaf14d6a160bec8f1c",
+   "checker_sha": "fc4edfbac33053b5cbf022158a3aefb790a98011"
+  },
+  "check_object_state": {
+   "cmd": [
+    "/usr/local/opt/python@3.13/bin/python3.13",
+    "/Users/jack/myProject/gpt-novel/skills/novel-chapter-collab/scripts/check_object_state.py",
+    "--ledger",
+    "/Users/jack/myProject/gpt-novel/projects/001_空心纪元/ledger/objects_v4.json",
+    "/Users/jack/myProject/gpt-novel/projects/001_空心纪元/manuscript/第一卷_重写版v4/第03章.md"
+   ],
+   "rc": 0,
+   "stdout_full": "== /Users/jack/myProject/gpt-novel/projects/001_空心纪元/manuscript/第一卷_重写版v4/第03章.md：0 处候选（回原文核，不判退）\n合计 0 处候选（定位非判官）\n",
+   "stderr_full": "",
+   "body_blob": "078b7807bfae3700798fefdaf14d6a160bec8f1c",
+   "checker_sha": "5b0eb05888fe48920474fa3b8312a1fd72fc8b43"
+  },
+  "check_regression": {
+   "cmd": [
+    "/usr/local/opt/python@3.13/bin/python3.13",
+    "/Users/jack/myProject/gpt-novel/skills/novel-chapter-collab/scripts/check_regression.py",
+    "--list",
+    "/Users/jack/myProject/gpt-novel/projects/001_空心纪元/manuscript/第一卷_重写版v4/定点回归清单.json",
+    "--chapter",
+    "03",
+    "--file",
+    "/Users/jack/myProject/gpt-novel/projects/001_空心纪元/manuscript/第一卷_重写版v4/第03章.md"
+   ],
+   "rc": 0,
+   "stdout_full": "无待检定点。\n",
+   "stderr_full": "",
+   "body_blob": "078b7807bfae3700798fefdaf14d6a160bec8f1c",
+   "checker_sha": "6ea0dc40a2e1492892f604f97502b9dd10787cce"
+  },
+  "check_ghost_reference": {
+   "cmd": [
+    "/usr/local/opt/python@3.13/bin/python3.13",
+    "/Users/jack/myProject/gpt-novel/skills/novel-chapter-collab/scripts/check_ghost_reference.py",
+    "/Users/jack/myProject/gpt-novel/projects/001_空心纪元/manuscript/第一卷_重写版v4/第03章.md"
+   ],
+   "rc": 1,
+   "stdout_full": "== /Users/jack/myProject/gpt-novel/projects/001_空心纪元/manuscript/第一卷_重写版v4/第03章.md：1 处回指词命中（人工回原文核查）\n  L145 [上回] “有药不等于你会用。你上回拿消毒液直接往裂口里倒，疼得半夜睡不着，第二天还说是风吹的。”\n",
+   "stderr_full": "",
+   "body_blob": "078b7807bfae3700798fefdaf14d6a160bec8f1c",
+   "checker_sha": "d1e2b465e8cea9b1d8d4632cf247ac16b9a48c45",
+   "human_review": {
+    "conclusion": "豁免——L145「上回」＝发小当面调侃非幽灵回指（2026-11-15 验收席判）。",
+    "by": "zcode 验收席",
+    "body_blob": "078b7807bfae3700798fefdaf14d6a160bec8f1c"
+   }
+  },
+  "check_terms": {
+   "cmd": [
+    "/usr/local/opt/python@3.13/bin/python3.13",
+    "/Users/jack/myProject/gpt-novel/skills/novel-chapter-collab/scripts/check_terms.py",
+    "/Users/jack/myProject/gpt-novel/projects/001_空心纪元/manuscript/第一卷_重写版v4/第03章.md"
+   ],
+   "rc": 0,
+   "stdout_full": "文件: /Users/jack/myProject/gpt-novel/projects/001_空心纪元/manuscript/第一卷_重写版v4/第03章.md\n参考语料: 2 个文件 / 14 个词\n疑似漂移（同后缀、等长、差 1 字；0 条）:\n  无\n{\"rc\": 0, \"new\": ['人家药箱', '医疗点门', '只旧药箱', '周转箱', '塞进药箱', '托住箱', '旧周转箱', '检查箱', '缺几箱'], \"drift\": []}\n",
+   "stderr_full": "",
+   "body_blob": "078b7807bfae3700798fefdaf14d6a160bec8f1c",
+   "checker_sha": "bde5342ffe97f8713c39dbefde8ac0b917e53ade"
+  },
+  "ngram_vs_第01章.md": {
+   "hits": 0
+  },
+  "ngram_vs_第02章.md": {
+   "hits": 0
+  }
+ },
+ "record": {
+  "body_blob_bound": "078b7807bfae3700798fefdaf14d6a160bec8f1c",
+  "items": {
+   "交换动作单元与拒绝后果": {
+    "status": "PASS",
+    "evidence": "收人段/新秤段/分钱段均有来有往，拒绝带后果。"
+   },
+   "拒绝后果句": {
+    "status": "PASS",
+    "evidence": "「你要走，我也不拦」「先放旁边。补完再过」「他说回头，不等于他已经补了」。"
+   },
+   "闲篇": {
+    "status": "PASS",
+    "evidence": "排热水/塞药/洗脚泼水＝关系温度载体，可指认。"
+   },
+   "证据 id": {
+    "status": "N/A",
+    "evidence": "本章无证据物。"
+   },
+   "连续四轮纯台词": {
+    "status": "PASS",
+    "evidence": "收人段8轮/分钱段8轮/重逢段10+轮，每轮带信息或关系推进。"
+   },
+   "关系线落地": {
+    "status": "PASS",
+    "evidence": "可可×梅姨（收留+长辈温度）/可可×何欢（发小接通）/梅姨×姑娘们（护短在行动）。"
+   },
+   "同功能对换": {
+    "status": "PASS",
+    "evidence": "三组互换均不成立（梅姨↔阿蔓/何欢↔阿蔓/阿萍↔秋穗）。"
+   },
+   "人物核对段": {
+    "status": "N/A",
+    "evidence": "锚点见文末（验收席代补）。"
+   }
+  },
+  "four_questions": 5,
+  "semantic_signed": {
+   "by": "zcode 验收席",
+   "body_blob": "078b7807bfae3700798fefdaf14d6a160bec8f1c"
+  }
+ },
+ "external": {
+  "dispatch_comment": {
+   "id": 6880893228,
+   "verified": true
+  }
+ },
+ "verdict": "PASS"
+}
