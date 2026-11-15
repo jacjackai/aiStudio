@@ -1,14 +1,23 @@
 {
  "01": {
-  "stage": "DISPATCH",
-  "dispatch_comment": 6880862461
+  "stage": "GATE_PASS",
+  "dispatch_comment": 6880862461,
+  "gate": "PASS",
+  "gate_signed_by": "zcode 验收席",
+  "gate_signed_at": "2026-11-15"
  },
  "02": {
-  "stage": "DISPATCH",
-  "dispatch_comment": 6880879745
+  "stage": "GATE_PASS",
+  "dispatch_comment": 6880879745,
+  "gate": "PASS",
+  "gate_signed_by": "zcode 验收席",
+  "gate_signed_at": "2026-11-15"
  },
  "03": {
-  "stage": "DISPATCH",
-  "dispatch_comment": 6880893228
+  "stage": "GATE_PASS",
+  "dispatch_comment": 6880893228,
+  "gate": "PASS",
+  "gate_signed_by": "zcode 验收席",
+  "gate_signed_at": "2026-11-15"
  }
 }
