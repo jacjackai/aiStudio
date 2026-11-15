@@ -183,6 +183,7 @@ for ln, line in enumerate(lines, 1):
     elif t == "body_changed":
         d[ch]["body_blob"] = e["detail"].get("new"); d[ch]["stage"] = "EXTRACT"
         d[ch]["gate"] = None  # 正文变更→旧验收失效
+        d[ch].pop("gate_signed_by", None)  # 旧语义签字一并失效（GPT 复审 P0：分支重复致签字残留）
     elif t == "dispatch_confirmed":
         d[ch]["stage"] = "EXTRACT"; d[ch]["dispatch_comment"] = e["detail"].get("comment")
     elif t == "extracted": d[ch]["stage"] = "WAIT_REVIEW"
@@ -194,9 +195,6 @@ for ln, line in enumerate(lines, 1):
         d[ch]["stage"] = "WAIT_VERDICT"; d[ch]["gate"] = "PASS"; d[ch]["gate_run_id"] = e["detail"].get("run_id")
     elif t == "gate_signed":
         d[ch]["gate_signed_by"] = e["detail"].get("by"); d[ch]["stage"] = "GATE_PASS"
-    elif t == "body_changed":
-        d[ch]["body_blob"] = e["detail"].get("new"); d[ch]["gate"] = None
-        d[ch].pop("gate_signed_by", None); d[ch]["stage"] = "EXTRACT"
     elif t == "committed": d[ch]["stage"] = "COMMITTED"; d[ch]["commit"] = e["detail"].get("head")
 json.dump(d, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 print("ledger 已由 events 回放重建")
