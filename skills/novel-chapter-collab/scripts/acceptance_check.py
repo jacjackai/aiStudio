@@ -138,21 +138,35 @@ def main():
         if rc == 0:
             log(f"[②] 机检 {name} rc=0 ✓")
         elif name in LOCALIZERS and rc == 1:
-            marker = re.search(re.escape(name) + r" 人工核（第" + num + r"章）[：:]\s*(.+)", rt_text)
-            if marker:
-                # P1-1：人工核结论须在记录中绑定当前正文 blob——旧 marker 不豁免新正文
-                mbl = re.search(r"body-blob[：:]\s*([0-9a-f]{40})", block if "block" in dir() else "")
-                cur_blob = mbl.group(1) if mbl else body_blob
-                mk_block = re.search(r"## 第" + num + r"章\n([\s\S]*?)(?=\n## |\Z)", rt_text)
-                blob_in_block = body_blob  # 默认当前正文（区块内无 body-blob 行则绑当前）
-                if mk_block:
-                    mb2 = re.search(r"body-blob[：:]\s*([0-9a-f]{40})", mk_block.group(1))
-                    if mb2: blob_in_block = mb2.group(1)
-                ev["mechecks"][name]["human_review"] = {"conclusion": marker.group(1)[:200], "by": "zcode 验收席", "body_blob": blob_in_block}
-                warnings.append(f"{name} 候选经人工核豁免：{marker.group(1)[:80]}")
-                log(f"[②] {name} 候选人工核豁免 ✓")
+            # P1-5/P1-3（GPT 复审 6890413251）：marker 只认本章区块内；必含 结论/判定人/body-blob/checker/run 六字段，
+            # 任一缺失或不匹配＝不豁免（fail-closed）。旧 marker（缺字段/跨章）一律失效。
+            mk_block = re.search(r"## 第" + num + r"章\n([\s\S]*?)(?=\n## 第|\n## (?!第)|\Z)", rt_text)
+            scope = mk_block.group(1) if mk_block else ""
+            mkr = re.search(re.escape(name) + r" 人工核（第" + num + r"章）[：:][^\n]*", scope, re.M)
+            if not mkr:
+                missing.append(f"{name} 报候选（rc=1）且本章区块缺「{name} 人工核（第{num}章）：」标记——人工判后补标记重跑")
+                continue
+            line = mkr.group(0)
+            conc = re.match(r"^[^：:]*[：:]\s*([^｜\n]*)", line).group(1).strip()
+            mby = re.search(r"判定人[：:]\s*([^｜\n]+)", line)
+            mb3 = re.search(r"body-blob[：:]\s*([0-9a-f]{40})", line)
+            mck = re.search(r"checker[：:]\s*([0-9a-f]{12,40})", line)
+            mrn = re.search(r"run[：:]\s*([0-9a-z]{12,40})", line)
+            errs = []
+            if not conc: errs.append("结论为空")
+            if not mby: errs.append("缺判定人字段")
+            if not mb3: errs.append("缺 body-blob 字段")
+            elif mb3.group(1) != body_blob: errs.append(f"body-blob {mb3.group(1)[:12]} ≠ 当前 {body_blob[:12]}")
+            if not mck: errs.append("缺 checker 字段")
+            elif mck.group(1) != ev["checker"]["sha"][:len(mck.group(1))]: errs.append(f"checker {mck.group(1)[:12]} ≠ 运行版 {ev['checker']['sha'][:12]}")
+            if not mrn: errs.append("缺 run 字段")
+            if errs:
+                missing.append(f"{name} 人工核 marker 不合格（{'；'.join(errs)}）——旧/残 marker 不豁免，重核后按新格式补标记")
             else:
-                missing.append(f"{name} 报候选（rc=1）且记录缺「{name} 人工核（第{num}章）：」标记——人工判后补标记重跑")
+                ev["mechecks"][name]["human_review"] = {"conclusion": conc[:200], "by": mby.group(1).strip(),
+                                                       "body_blob": mb3.group(1), "checker": mck.group(1), "run": mrn.group(1)}
+                warnings.append(f"{name} 候选经人工核豁免：{conc[:80]}")
+                log(f"[②] {name} 候选人工核豁免 ✓（marker 六字段绑定）")
         else:
             missing.append(f"机检 {name} rc={rc}（非零）——{(err or out)[-140:]}（人工判后如属豁免登记标记）")
 
@@ -189,19 +203,31 @@ print(len(ga & gb))
             missing.append(f"第{num}章记录绑定 blob {mblob.group(1)[:12]} ≠ 当前正文 blob {body_blob[:12]}——正文已变，旧验收失效")
         else:
             ev["record"]["body_blob_bound"] = body_blob
-            items = ["交换动作单元与拒绝后果", "拒绝后果句", "闲篇", "证据 id", "连续四轮纯台词",
-                     "关系线落地", "同功能对换", "人物核对段"]
+            # P1-6（GPT 复审 6890413251）：八项名逐字对齐 novel-dialogue §5 规范清单；每项恰好一行；
+            # 状态仅 PASS/N/A/FAIL；N/A 须受控理由（空/占位/「无」类拒绝）；「争议条目」缺项＝须显式 N/A
+            items = ["交换动作单元清单及各单元场型", "拒绝后果句", "证据 id", "可指认损失判词",
+                     "争议条目及裁决状态", "连续四轮纯台词", "关系线落地", "声线同功能对换"]
+            NA_BANNED = re.compile(r"^(无|没有|测试|待补|占位|N/?A|——?)$", re.I)
             item_status = {}
             for it in items:
-                im = re.search(re.escape(it) + r"[：:]\s*(PASS|N/A|FAIL|已补)(?:\s*[—-]+\s*(.+))?", block)
-                if not im:
+                ims = re.findall(re.escape(it) + r"[：:]\s*(PASS|N/A|FAIL|已补)(?:\s*[—-]+\s*(.*?))?\s*$", block, re.M)
+                if len(ims) > 1:
+                    missing.append(f"第{num}章八项 {it} 状态行重复 {len(ims)} 行（P1-6：每项恰好一行）")
+                    continue
+                if not ims:
                     missing.append(f"第{num}章八项缺独立状态行: {it}（须「项目：PASS/N/A——证据」格式）")
-                elif not (im.group(2) or "").strip():
-                    missing.append(f"第{num}章八项 {it} 缺证据/理由（PASS 与 N/A 均须带——空结论不构成验收）")
-                elif im.group(1) == "FAIL":
+                    continue
+                stt, evid = ims[0][0], (ims[0][1] or "").strip()
+                if stt == "FAIL":
                     missing.append(f"第{num}章八项 {it} = FAIL")
-                else:
-                    item_status[it] = {"status": im.group(1), "evidence": (im.group(2) or "")[:80]}
+                    continue
+                if stt == "已补":
+                    missing.append(f"第{num}章八项 {it} = 已补（P1-6：终态只许 PASS/N/A/FAIL）")
+                    continue
+                if not evid or (stt == "N/A" and NA_BANNED.search(evid)):
+                    missing.append(f"第{num}章八项 {it} {stt} 缺受控理由（N/A 理由不得为空/占位/「无」类）")
+                    continue
+                item_status[it] = {"status": stt, "evidence": evid[:80]}
             ev["record"]["items"] = item_status
             na_count = sum(1 for v in item_status.values() if v["status"] == "N/A")
             if len(item_status) == 8 and na_count == 8:
