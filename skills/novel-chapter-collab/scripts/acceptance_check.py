@@ -256,6 +256,13 @@ print(len(ga & gb))
                 missing.append(f"第{num}章判词绑定 blob 与当前正文不一致——旧判词失效")
             else:
                 ev["record"]["semantic_signed"] = {"by": msig.group(1), "body_blob": msig.group(2)}
+                # P1-1b 重签闭环：判词行须带 checker 字段（同一条判词行内；checker 更新后须以新版重签）
+                msig_line = next((l for l in block.splitlines() if "验收席判词" in l and "PASS" in l), "")
+                mck2 = re.search(r"checker[：:]\s*([0-9a-f]{12,40})", msig_line)
+                if mck2:
+                    ev["record"]["semantic_signed"]["checker"] = mck2.group(1)
+                else:
+                    missing.append(f"第{num}章判词行缺 checker 字段（P1-1b：checker 更新后以新版重签须可追溯）")
                 log("[⑤] 结构化判词签字 ✓（判定人 " + msig.group(1) + "）")
 
     # ⑥ 派工评论外部取证
@@ -292,7 +299,12 @@ print(len(ga & gb))
                 if sha:
                     last_signed = sha
     if last_signed and last_signed != my_sha:
-        finish("REVIEW_REQUIRED", {"warnings": warnings + [f"checker 在签字后已更新（签字版 {last_signed[:12]} ≠ 运行版 {my_sha[:12]}）——旧签字失效，须重新验收"]})
+        # 重签闭环：判词行已以当前 checker 版本重签（checker 字段匹配）→ 放行；否则旧签字失效
+        sig_ck = ev.get("record", {}).get("semantic_signed", {}).get("checker", "")
+        if sig_ck and sig_ck == my_sha:
+            log("[⑦] checker 更新后判词已按当前版重签（" + sig_ck[:12] + "）✓")
+        else:
+            finish("REVIEW_REQUIRED", {"warnings": warnings + [f"checker 在签字后已更新（签字版 {last_signed[:12]} ≠ 运行版 {my_sha[:12]}）——旧签字失效，判词行须带 checker 字段以当前版重签后重跑"]})
     if warnings and not semantic_done:
         finish("REVIEW_REQUIRED", {"warnings": warnings,
                                    "note": "硬证据齐但结构化判词未签——验收席判后写判词行重跑"})
