@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""acceptance_check.py v2 — 章节验收闸（2026-11-15，issue #33 P0-1~10 修复版）
+"""acceptance_check.py v3 — 章节验收闸（2026-11-15，issue #33 复审后针对性修复版）
 
 原则：状态只能由经过验证的证据推进，不能由流程参与者的自述推进。
 
-三态：PASS / BLOCKED / REVIEW_REQUIRED（退出码 0/1/2；用法错误 3）
-本版修复：JSON 通道分离｜签字逐章逐项＋正文 blob 绑定｜Git blob SHA（非自算）｜
-完整证据包（run_id + 全量 stdout/stderr 存档 + checker SHA）｜机检注册表九项 fail-closed｜
-对话记录按章区块解析（跨章借证据失效）。
+本轮修复（对照复审五项）：
+- 结构化签字：每章区块内八项逐项独立状态行「NN. 项目：PASS——证据：…」，逐项解析状态，关键词命中不再等于通过；
+- 判词结构化：「验收席判词：PASS」行必须含 body-blob 绑定＋判定人；
+- 完整证据包：stdout/stderr 全量存档（非尾部）；记录/卡/keywords/回归清单/物件台账全部 blob 入包；
+- 退出码：PASS=0 / BLOCKED=1 / REVIEW_REQUIRED=2 / 用法或运行错误=3。
+
+已知限制（写入机制文档）：不防拥有仓库写权限者的蓄意修改——信任与审查边界。
 """
 import argparse, hashlib, json, os, re, subprocess, sys, uuid
 from datetime import datetime, timezone
@@ -14,11 +17,15 @@ from datetime import datetime, timezone
 RUN_ID = uuid.uuid4().hex[:12]
 
 def log(s):
-    print(s, file=sys.stderr)  # 进度→stderr；stdout 只输出 JSON
+    print(s, file=sys.stderr)
 
 def run(cmd, cwd=None, timeout=180):
     p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
     return p.returncode, p.stdout, p.stderr
+
+def git(root, *args):
+    rc, out, err = run(["git", "-C", root, *args])
+    return rc, out.strip(), err.strip()
 
 def blob_sha(root, path):
     rc, out, _ = run(["git", "-C", root, "hash-object", path])
@@ -32,8 +39,8 @@ def main():
     ap.add_argument("--ticket", required=True, type=int)
     ap.add_argument("--dispatch-comment", required=True, type=int)
     ap.add_argument("--repo", default="jacjackai/gpt-novel")
-    ap.add_argument("--chapter-file", default=None, help="覆盖正文件路径（pre-commit 用 staged 快照）")
-    ap.add_argument("--record", default=None, help="覆盖验收记录路径")
+    ap.add_argument("--chapter-file", default=None)
+    ap.add_argument("--record", default=None)
     try:
         a = ap.parse_args()
     except SystemExit:
@@ -70,25 +77,28 @@ def main():
         with open(evl, "a", encoding="utf-8") as f:
             f.write(json.dumps({"ts": ev["checked_at"], "event": "acceptance_check", "run_id": RUN_ID,
                                 "chapter": num, "verdict": verdict, "evidence": evp}, ensure_ascii=False) + "\n")
-        print(json.dumps({"verdict": verdict, "run_id": RUN_ID,
-                          "missing": missing, "warnings": warnings,
-                          "evidence_path": evp}, ensure_ascii=False, indent=1))
+        print(json.dumps({"verdict": verdict, "run_id": RUN_ID, "missing": missing,
+                          "warnings": warnings, "evidence_path": evp}, ensure_ascii=False, indent=1))
         sys.exit({"PASS": 0, "BLOCKED": 1, "REVIEW_REQUIRED": 2}[verdict])
 
-    # ① 目标文件存在 + Git blob SHA
-    for label, path in [("正文", ch_path), ("卡", card_path), ("keywords", kw_path)]:
+    # ① 目标文件 + blob（正文/卡/keywords/回归清单/物件台账/验收记录 全部入包）
+    rec_path = record_path
+    targets = {"正文": ch_path, "卡": card_path, "keywords": kw_path,
+               "回归清单": os.path.join(ms_dir, "定点回归清单.json"),
+               "物件台账": os.path.join(ledger_dir, "objects_v4.json"),
+               "验收记录": rec_path}
+    for label, path in targets.items():
         if not os.path.isfile(path):
-            missing.append(f"{label}文件缺失: {path}")
-            continue
-        sha = blob_sha(root, path)
-        ev["targets"][label] = {"path": path, "blob": sha}
-        if not sha: missing.append(f"{label} blob 计算失败: {path}")
+            missing.append(f"{label}缺失: {path}（fail-closed：缺配置/缺记录不默认通过）")
+            ev["targets"][label] = {"path": path, "exists": False}
+        else:
+            ev["targets"][label] = {"path": path, "exists": True, "blob": blob_sha(root, path)}
     if not ev["targets"].get("正文", {}).get("blob"):
         finish("BLOCKED")
     body_blob = ev["targets"]["正文"]["blob"]
-    log(f"[①] 目标齐（正文 blob {body_blob[:12]}）")
+    log(f"[①] 目标齐（正文 blob {body_blob[:12]}；全部 blob 入证据包）")
 
-    # ② 机检注册表（fail-closed：缺脚本/超时/异常均 BLOCKED 或显式登记人工核）
+    # ② 机检注册表（九项；定位器/判据分治）
     registry = [
         ("verify_chapter", [sys.executable, os.path.join(tools, "verify_chapter.py"), ch_path,
                             "--min", "2000", "--max", "5200", "--keywords-file", kw_path]),
@@ -100,53 +110,43 @@ def main():
         ("check_pov_order", [sys.executable, os.path.join(tools, "check_pov_order.py"), ch_path,
                              "--names", "梅姨,阿蔓,阿萍,秋穗,小林,何欢"]),
         ("check_object_state", [sys.executable, os.path.join(tools, "check_object_state.py"),
-                                "--ledger", os.path.join(root, proj, "ledger", "objects_v4.json"), ch_path]),
+                                "--ledger", os.path.join(ledger_dir, "objects_v4.json"), ch_path]),
         ("check_regression", [sys.executable, os.path.join(tools, "check_regression.py"),
-                              "--list", os.path.join(root, proj, "manuscript", "第一卷_重写版v4", "定点回归清单.json"),
+                              "--list", os.path.join(ms_dir, "定点回归清单.json"),
                               "--chapter", num, "--file", ch_path]),
         ("check_ghost_reference", [sys.executable, os.path.join(tools, "check_ghost_reference.py"), ch_path]),
         ("check_terms", [sys.executable, os.path.join(tools, "check_terms.py"), ch_path]),
     ]
-    rt_text = open(record_path, encoding="utf-8").read() if os.path.isfile(record_path) else ""
+    LOCALIZERS = {"check_dialogue_shape", "check_ghost_reference", "check_object_state", "check_pov_order"}
+    rt_text = open(rec_path, encoding="utf-8").read() if os.path.isfile(rec_path) else ""
     for name, cmd in registry:
         if not os.path.isfile(cmd[1]):
-            missing.append(f"机检脚本缺失: {cmd[1]}（fail-closed，不默认通过）")
-            ev["mechecks"][name] = {"status": "MISSING_TOOL", "cmd": cmd}
+            missing.append(f"机检脚本缺失: {cmd[1]}（fail-closed）")
+            ev["mechecks"][name] = {"status": "MISSING_TOOL"}
             continue
         try:
             rc, out, err = run(cmd, cwd=root, timeout=180)
         except subprocess.TimeoutExpired:
             missing.append(f"机检 {name} 超时（fail-closed）")
-            ev["mechecks"][name] = {"status": "TIMEOUT", "cmd": cmd}
+            ev["mechecks"][name] = {"status": "TIMEOUT"}
             continue
-        ev["mechecks"][name] = {"cmd": cmd, "rc": rc, "stdout_tail": out[-400:], "stderr_tail": err[-200:],
+        ev["mechecks"][name] = {"cmd": cmd, "rc": rc, "stdout_full": out, "stderr_full": err,
                                 "body_blob": body_blob, "checker_sha": blob_sha(root, cmd[1])}
-        LOCALIZERS = {"check_dialogue_shape", "check_ghost_reference", "check_object_state", "check_pov_order"}
         if rc == 0:
             log(f"[②] 机检 {name} rc=0 ✓")
         elif name in LOCALIZERS and rc == 1:
             marker = re.search(re.escape(name) + r" 人工核（第" + num + r"章）[：:]\s*(.+)", rt_text)
             if marker:
-                ev["mechecks"][name]["human_review"] = marker.group(1)[:150]
+                ev["mechecks"][name]["human_review"] = {"conclusion": marker.group(1)[:200], "by": "zcode 验收席"}
                 warnings.append(f"{name} 候选经人工核豁免：{marker.group(1)[:80]}")
                 log(f"[②] {name} 候选人工核豁免 ✓")
             else:
-                missing.append(f"{name} 报候选（rc=1，定位非判官）且记录缺「{name} 人工核（第{num}章）：」标记——人工判后补标记重跑")
-        elif name == "check_dialogue_shape":
-            marker = re.search(r"dialogue_shape 人工核（第" + num + r"章）[：:]\s*(.+)", rt_text)
-            if marker:
-                ev["mechecks"][name]["human_review"] = marker.group(1)[:150]
-                warnings.append(f"dialogue_shape 候选经人工核豁免：{marker.group(1)[:80]}")
-                log("[②] dialogue_shape 候选人工核豁免 ✓")
-            else:
-                missing.append(f"dialogue_shape 报候选（rc={rc}）且记录缺「dialogue_shape 人工核（第{num}章）：」标记——人工判后补标记重跑（fail-closed：脚本异常不等于候选豁免）")
+                missing.append(f"{name} 报候选（rc=1）且记录缺「{name} 人工核（第{num}章）：」标记——人工判后补标记重跑")
         else:
-            ev["mechecks"][name]["needs_human"] = True
-            missing.append(f"机检 {name} rc={rc}（非零）——输出尾部: {(err or out)[-140:]}（人工判后如属豁免，在记录登记该机检人工核标记）")
+            missing.append(f"机检 {name} rc={rc}（非零）——{(err or out)[-140:]}（人工判后如属豁免登记标记）")
 
     # ②b n-gram 跨章
     others = [f for f in sorted(os.listdir(ms_dir)) if re.match(r"第\d+章\.md$", f) and f != os.path.basename(ch_path)]
-    total_hits = 0
     for other in others:
         rc, out, err = run([sys.executable, "-c", f"""
 import re
@@ -157,58 +157,68 @@ gb = {{b[i:i+12] for i in range(len(b)-11)}}
 print(len(ga & gb))
 """], timeout=60)
         if rc != 0:
-            missing.append(f"n-gram 跨章检查失败（vs {other}）: {err[-100:]}")
+            missing.append(f"n-gram 跨章检查失败（vs {other}）")
             continue
         n = int(out.strip() or 0)
         ev["mechecks"][f"ngram_vs_{other}"] = {"hits": n}
-        total_hits += n
-    if total_hits == 0: log("[②] n-gram 跨章 0 ✓")
+        if n: missing.append(f"n-gram 跨章与 {other} 命中 {n} 处")
+    if not any("n-gram" in m for m in missing): log("[②] n-gram 跨章 0 ✓")
 
-    # ③ 对话验收记录——按章区块解析（跨章借证据失效）
+    # ③ 对话验收记录——结构化解析（每章区块；八项逐项独立状态行）
     m = re.search(r"^## 第" + num + r"章\s*$", rt_text, re.M)
     if not m:
-        missing.append(f"对话验收记录缺独立区块「## 第{num}章」（跨章借证据已失效，须逐章区块）")
+        missing.append(f"对话验收记录缺独立区块「## 第{num}章」")
     else:
         nxt = re.search(r"^## ", rt_text[m.end():], re.M)
         block = rt_text[m.end(): m.end() + (nxt.start() if nxt else len(rt_text))]
-        body_blob_now = ev["targets"]["正文"]["blob"]
-        msha = re.search(r"body-blob[：:]\s*([0-9a-f]{40})", block)
-        if not msha:
-            missing.append(f"第{num}章区块缺 body-blob 绑定行（记录须绑定当次正文的 Git blob SHA）")
-        elif msha.group(1) != body_blob_now:
-            missing.append(f"第{num}章记录绑定 body-blob {msha.group(1)[:12]} ≠ 当前正文 blob {body_blob_now[:12]}——正文已变，旧验收失效，须重新验收")
+        mblob = re.search(r"body-blob[：:]\s*([0-9a-f]{40})", block)
+        if not mblob:
+            missing.append(f"第{num}章区块缺 body-blob 绑定行")
+        elif mblob.group(1) != body_blob:
+            missing.append(f"第{num}章记录绑定 blob {mblob.group(1)[:12]} ≠ 当前正文 blob {body_blob[:12]}——正文已变，旧验收失效")
         else:
-            ev["record"]["body_blob_bound"] = body_blob_now
-            items = ["交换动作单元", "拒绝后果句", "闲篇", "证据 id", "连续四轮纯台词", "关系线落地", "同功能对换", "人物核对"]
-            block_flat = re.sub(r"\s", "", block)
-            miss_items = [k for k in items if k.replace(' ', '') not in block_flat]
-            if miss_items: missing.append(f"第{num}章区块八项缺: {miss_items}")
-            else: log("[③] 八项（区块内）齐 ✓")
-            if not re.search(r"四问[：:]", block):
-                missing.append(f"第{num}章区块缺四问")
-            else: log("[④] 四问（区块内）✓")
-            msig = re.search(r"验收席判词[：:]\s*PASS.*?body-blob[：:]\s*([0-9a-f]{40})", block, re.S)
-            if not msig:
-                missing.append(f"第{num}章区块缺绑定正文 SHA 的「验收席判词：PASS」签字行（通用 RECEIPT 不算签字）")
-            elif msig.group(1) != body_blob_now:
-                missing.append(f"第{num}章判词绑定 body-blob 与当前正文不一致——旧判词失效")
+            ev["record"]["body_blob_bound"] = body_blob
+            items = ["交换动作单元与拒绝后果", "拒绝后果句", "闲篇", "证据 id", "连续四轮纯台词",
+                     "关系线落地", "同功能对换", "人物核对段"]
+            item_status = {}
+            for it in items:
+                im = re.search(re.escape(it) + r"[：:]\s*(PASS|N/A|FAIL|已补)(?:\s*[—-]+\s*(.+))?", block)
+                if not im:
+                    missing.append(f"第{num}章八项缺独立状态行: {it}（须「项目：PASS/N/A——证据」格式）")
+                elif im.group(1) == "FAIL":
+                    missing.append(f"第{num}章八项 {it} = FAIL")
+                else:
+                    item_status[it] = {"status": im.group(1), "evidence": (im.group(2) or "")[:80]}
+            ev["record"]["items"] = item_status
+            if not any("八项" in m for m in missing): log("[③] 八项逐项状态行齐且无 FAIL ✓")
+            qmarks = re.findall(r"[①②③④⑤][^①②③④⑤]{2,}", block)
+            if len(qmarks) < 4:
+                missing.append(f"第{num}章四问不足四项可识别回答（{len(qmarks)}/5）")
             else:
-                ev["record"]["semantic_signed"] = True
-                log("[⑤] 语义判词已签字且绑定当前正文 ✓")
+                ev["record"]["four_questions"] = len(qmarks)
+                log("[④] 四问可识别回答 ✓")
+            msig = re.search(r"验收席判词[：:]\s*PASS\s*[—-]+\s*判定人[：:]\s*([^；;]+)[；;]\s*body-blob[：:]\s*([0-9a-f]{40})", block)
+            if not msig:
+                missing.append(f"第{num}章缺结构化判词行（「验收席判词：PASS——判定人：…；body-blob: …」）")
+            elif msig.group(2) != body_blob:
+                missing.append(f"第{num}章判词绑定 blob 与当前正文不一致——旧判词失效")
+            else:
+                ev["record"]["semantic_signed"] = {"by": msig.group(1), "body_blob": msig.group(2)}
+                log("[⑤] 结构化判词签字 ✓（判定人 " + msig.group(1) + "）")
 
-    # ⑤ 派工评论外部取证
+    # ⑥ 派工评论外部取证
     rc, out, err = run(["gh", "api", f"repos/{a.repo}/issues/comments/{a.dispatch_comment}", "--jq", ".issue_url"], timeout=60)
     if rc == 0 and f"/issues/{a.ticket}" in out:
-        ev["external"]["dispatch_comment"] = {"id": a.dispatch_comment, "verified": True, "ticket": a.ticket}
-        log(f"[⑥] 派工评论 {a.dispatch_comment} GitHub 核实 ✓")
+        ev["external"]["dispatch_comment"] = {"id": a.dispatch_comment, "verified": True}
+        log("[⑥] 派工评论 GitHub 核实 ✓")
     else:
-        missing.append(f"派工评论 {a.dispatch_comment} 未能在 issue #{a.ticket} 核实: {err[-120:]}")
+        missing.append(f"派工评论 {a.dispatch_comment} 未能在 issue #{a.ticket} 核实")
 
-    # 判定
     if missing:
         finish("BLOCKED", {"missing": missing, "warnings": warnings})
     if warnings:
-        finish("REVIEW_REQUIRED", {"warnings": warnings, "note": "硬证据齐且签字绑定成立；存在已登记人工核的定位器候选——验收席确认后把本 run_id 写入台账 stage=GATE_PASS"})
+        finish("REVIEW_REQUIRED", {"warnings": warnings,
+                                   "note": "硬证据齐＋结构化签字绑定成立；定位器候选已登记人工核——验收席确认后写台账 GATE_PASS"})
     finish("PASS")
 
 if __name__ == "__main__":

@@ -1,0 +1,26 @@
+#!/bin/bash
+# 章节验收闸钩子 v3（issue #33）：staged 内容 vs 验收绑定 blob——缺字段/不匹配均拒（fail-closed）
+STAGED=$(git -c core.quotepath=false diff --cached --name-only --diff-filter=ACM | grep "manuscript/第一卷_重写版v4/第.*章.md" || true)
+if [ -n "$STAGED" ]; then
+  ROOT=$(git rev-parse --show-toplevel)
+  for f in $STAGED; do
+    case "$(basename $f)" in
+      第01章*) N=01;; 第02章*) N=02;; 第03章*) N=03;; 第04章*) N=04;;
+      第05章*) N=05;; 第06章*) N=06;; 第07章*) N=07;; 第08章*) N=08;;
+      第09章*) N=09;; *) N=$(echo "$(basename $f)" | grep -oE '[0-9]+' | head -1);;
+    esac
+    TMP=$(mktemp /tmp/staged-chapter-XXXX.md)
+    git show ":$f" > "$TMP" || { echo "[pre-commit] 无法读取 staged: $f"; rm -f "$TMP"; exit 1; }
+    SBLOB=$(git hash-object "$TMP")
+    LB=$(python3 -c "import json;print(json.load(open('$ROOT/projects/001_空心纪元/ledger/ledger.json')).get('$N',{}).get('body_blob',''))" 2>/dev/null || echo "")
+    if [ -z "$LB" ]; then
+      echo "[pre-commit] 拒绝：章 $N 在台账中无 body_blob（先走 chapter_pipeline 状态机）"; rm -f "$TMP"; exit 1
+    fi
+    if [ "$SBLOB" != "$LB" ]; then
+      echo "[pre-commit] 拒绝：staged blob ${SBLOB:0:12} ≠ 验收绑定 blob ${LB:0:12}（第${N}章正文在验收后被改）——先重新验收"; rm -f "$TMP"; exit 1
+    fi
+    echo "[pre-commit] 章 $N staged blob = 验收绑定 blob（${SBLOB:0:12}）✓"
+    rm -f "$TMP"
+  done
+fi
+exit 0

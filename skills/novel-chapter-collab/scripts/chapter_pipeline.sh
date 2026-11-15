@@ -33,10 +33,12 @@ st_set() {
   python3 - "$1" "$2" "$3" "$LEDGER_JSON" << 'PY' || { echo "[FATAL] 状态写入失败——状态推进被阻止（fail-closed）" >&2; exit 9; }
 import json, sys
 ch, k, v, path = sys.argv[1], sys.argv[2], json.loads(sys.argv[3]), sys.argv[4]
+raw = open(path, encoding="utf-8").read() if __import__("os").path.isfile(path) else "{}"
 try:
-    d = json.load(open(path, encoding="utf-8"))
+    d = json.loads(raw or "{}")
 except Exception:
-    d = {}
+    print("[FATAL] ledger.json 损坏——禁止静默重置（先 rebuild 或人工修复）", file=sys.stderr)
+    sys.exit(9)
 d.setdefault(ch, {})[k] = v
 json.dump(d, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 PY
@@ -114,6 +116,8 @@ PY
 
 check)
   NN="${2:?}"; NN=$(printf '%02d' $((10#$NN)))
+  ST=$(st_get_stage "$NN")
+  case "$ST" in WAIT_REVIEW|GATE|WAIT_VERDICT) ;; *) echo "章 $NN stage=$ST——check 须在语义验收之后（先 resume）"; exit 1;; esac
   DC=$(python3 -c "import json;print(json.load(open('$LEDGER_JSON')).get('$NN',{}).get('dispatch_comment',0))" 2>/dev/null || echo 0)
   [ "$DC" = "0" ] && { echo "章 $NN 无派工评论 id（先 resume）"; exit 1; }
   echo "[GATE] 运行验收闸（stdout=JSON 判定；进度走 stderr 并存档）……"
@@ -152,16 +156,33 @@ rebuild)
 import json, sys
 evs, out = sys.argv[1], sys.argv[2]
 d = {}
-for line in open(evs, encoding="utf-8"):
-    e = json.loads(line)
+try:
+    lines = open(evs, encoding="utf-8").readlines()
+except Exception as e:
+    print(f"[FATAL] events 不可读: {e}", file=sys.stderr); sys.exit(9)
+for ln, line in enumerate(lines, 1):
+    try:
+        e = json.loads(line)
+    except Exception as ex:
+        print(f"[FATAL] events 第 {ln} 行损坏（fail-closed，不静默跳过）: {ex}", file=sys.stderr); sys.exit(9)
     ch = e.get("chapter")
     if not ch: continue
     d.setdefault(ch, {})
     t = e["event"]
-    if t == "start": d[ch]["stage"] = "WAIT_DISPATCH"
-    elif t == "dispatch_confirmed": d[ch]["stage"] = "EXTRACT"; d[ch]["dispatch_comment"] = e["detail"].get("comment")
+    if t == "start":
+        d[ch]["stage"] = "WAIT_DISPATCH"; d[ch]["body_blob"] = e["detail"].get("body_blob")
+    elif t == "body_changed":
+        d[ch]["body_blob"] = e["detail"].get("new"); d[ch]["stage"] = "EXTRACT"
+        d[ch]["gate"] = None  # 正文变更→旧验收失效
+    elif t == "dispatch_confirmed":
+        d[ch]["stage"] = "EXTRACT"; d[ch]["dispatch_comment"] = e["detail"].get("comment")
     elif t == "extracted": d[ch]["stage"] = "WAIT_REVIEW"
-    elif t == "gate_pass": d[ch]["stage"] = "WAIT_VERDICT"; d[ch]["gate"] = "PASS"
+    elif t == "acceptance_check":
+        d[ch]["last_run_id"] = e.get("run_id"); d[ch]["last_verdict"] = e.get("verdict")
+    elif t == "gate_pass":
+        d[ch]["stage"] = "WAIT_VERDICT"; d[ch]["gate"] = "PASS"; d[ch]["gate_run_id"] = e["detail"].get("run_id")
+    elif t == "gate_signed":
+        d[ch]["gate_signed_by"] = e["detail"].get("by"); d[ch]["stage"] = "GATE_PASS"
     elif t == "committed": d[ch]["stage"] = "COMMITTED"; d[ch]["commit"] = e["detail"].get("head")
 json.dump(d, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 print("ledger 已由 events 回放重建")
