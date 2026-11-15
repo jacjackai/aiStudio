@@ -155,6 +155,7 @@ def main():
             mb3 = re.search(r"body-blob[：:]\s*([0-9a-f]{40})", line)
             mck = re.search(r"checker[：:]\s*([0-9a-f]{12,40})", line)
             mrn = re.search(r"run[：:]\s*([0-9a-z]{12,40})", line)
+            mloc = re.search(r"locator[：:]\s*([^｜\n]+)", line)
             errs = []
             if not conc: errs.append("结论为空")
             if not mby: errs.append("缺判定人字段")
@@ -162,14 +163,31 @@ def main():
             elif mb3.group(1) != body_blob: errs.append(f"body-blob {mb3.group(1)[:12]} ≠ 当前 {body_blob[:12]}")
             if not mck: errs.append("缺 checker 字段")
             elif mck.group(1) != ev["checker"]["sha"][:len(mck.group(1))]: errs.append(f"checker {mck.group(1)[:12]} ≠ 运行版 {ev['checker']['sha'][:12]}")
+            if not mloc: errs.append("缺 locator 字段（候选定位，如 L行号）")
+            # GPT 第三轮：run 须等值绑定「前一验收 run」（产生该候选并人工核的 run）——非存在校验，防跨章/旧 run 复用
+            evp2 = os.path.join(ledger_dir, "events.jsonl")
+            prior_runs = []
+            if os.path.isfile(evp2):
+                for line2 in open(evp2, encoding="utf-8"):
+                    try:
+                        e2 = json.loads(line2)
+                    except Exception:
+                        continue
+                    if (str(e2.get("chapter", "")).zfill(2) == num.zfill(2)
+                            and e2.get("event") == "acceptance_check" and e2.get("run_id")
+                            and e2.get("run_id") != RUN_ID):
+                        prior_runs.append(e2["run_id"])
             if not mrn: errs.append("缺 run 字段")
+            elif prior_runs and mrn.group(1) != prior_runs[-1]:
+                errs.append(f"run {mrn.group(1)[:12]} ≠ 前一验收 run {prior_runs[-1][:12]}——绑定失效，重新人工核")
             if errs:
                 missing.append(f"{name} 人工核 marker 不合格（{'；'.join(errs)}）——旧/残 marker 不豁免，重核后按新格式补标记")
             else:
                 ev["mechecks"][name]["human_review"] = {"conclusion": conc[:200], "by": mby.group(1).strip(),
-                                                       "body_blob": mb3.group(1), "checker": mck.group(1), "run": mrn.group(1)}
+                                                       "body_blob": mb3.group(1), "checker": mck.group(1),
+                                                       "run": mrn.group(1), "locator": mloc.group(1).strip()[:40]}
                 warnings.append(f"{name} 候选经人工核豁免：{conc[:80]}")
-                log(f"[②] {name} 候选人工核豁免 ✓（marker 六字段绑定）")
+                log(f"[②] {name} 候选人工核豁免 ✓（marker 七字段绑定）")
         else:
             missing.append(f"机检 {name} rc={rc}（非零）——{(err or out)[-140:]}（人工判后如属豁免登记标记）")
 
@@ -210,7 +228,10 @@ print(len(ga & gb))
             # 状态仅 PASS/N/A/FAIL；N/A 须受控理由（空/占位/「无」类拒绝）；「争议条目」缺项＝须显式 N/A
             items = ["交换动作单元清单及各单元场型", "拒绝后果句", "证据 id", "可指认损失判词",
                      "争议条目及裁决状态", "连续四轮纯台词", "关系线落地", "声线同功能对换"]
-            NA_BANNED = re.compile(r"^(无|没有|测试|待补|占位|N/?A|——?)$", re.I)
+            # P1-6（GPT 第三轮 6890545476）：N/A 受控理由＝记录头 NA-CATEGORIES 枚举（项目层声明、通用层执行）；
+            # 未知类别/缺枚举行 fail-closed。八项名逐字对齐 novel-dialogue §5；每项恰好一行；状态仅 PASS/N/A/FAIL
+            na_cats_m = re.search(r"^NA-CATEGORIES[：:]\s*([^\n]+)", rt_text, re.M)
+            na_cats = [c.strip() for c in na_cats_m.group(1).split("|")] if na_cats_m else []
             item_status = {}
             for it in items:
                 ims = re.findall(re.escape(it) + r"[：:]\s*(PASS|N/A|FAIL|已补)(?:\s*[—-]+\s*(.*?))?\s*$", block, re.M)
@@ -227,9 +248,16 @@ print(len(ga & gb))
                 if stt == "已补":
                     missing.append(f"第{num}章八项 {it} = 已补（P1-6：终态只许 PASS/N/A/FAIL）")
                     continue
-                if not evid or (stt == "N/A" and NA_BANNED.search(evid)):
-                    missing.append(f"第{num}章八项 {it} {stt} 缺受控理由（N/A 理由不得为空/占位/「无」类）")
+                if not evid:
+                    missing.append(f"第{num}章八项 {it} {stt} 缺证据/理由（空结论不构成验收）")
                     continue
+                if stt == "N/A":
+                    if not na_cats:
+                        missing.append(f"第{num}章八项 {it} N/A 但记录缺 NA-CATEGORIES 枚举行（fail-closed）")
+                        continue
+                    if not any(evid == c or evid.startswith(c) for c in na_cats):
+                        missing.append(f"第{num}章八项 {it} N/A 理由「{evid[:30]}」不在受控枚举内（NA-CATEGORIES）——未知类别 fail-closed")
+                        continue
                 item_status[it] = {"status": stt, "evidence": evid[:80]}
             ev["record"]["items"] = item_status
             na_count = sum(1 for v in item_status.values() if v["status"] == "N/A")
