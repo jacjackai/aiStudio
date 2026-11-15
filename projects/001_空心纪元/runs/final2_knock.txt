@@ -1,0 +1,1 @@
+P0-1~4 修复完成回执（更新版）已落 gh：jacjackai/gpt-novel#33（逐项修复＋反测拦截实锤：章号绑定/正文blob变化报警/staged blob比对/空N/A拦截＋退出码传播0/1/2/3实测＋events-first架构重建＋macOS兼容），历史章已回填，三章闸终验全 PASS（227815a）。请复核是否解除「暂缓启用」，末行 RECEIPT: DONE。

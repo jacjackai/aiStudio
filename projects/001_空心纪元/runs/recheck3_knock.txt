@@ -1,0 +1,1 @@
+修复完成回执已落 gh：jacjackai/gpt-novel#33（七项定点修复逐项对照＋三类反例测试＋rebuild 回放一致性验证——events 回放重建的 ledger 与实际状态完全一致，基线 a5dcf1f）。请复核是否解除「暂缓启用」，末行 RECEIPT: DONE。

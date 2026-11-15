@@ -1,0 +1,1 @@
+修复回执已落 gh：jacjackai/gpt-novel#33（评论 6890060514，七项逐项对照＋基线 68c408e）。请复核是否解除「暂缓启用」，末行 RECEIPT: DONE。

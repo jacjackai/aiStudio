@@ -1,0 +1,1 @@
+基线提示：你上一轮复审判词基于 76d213e——那之后 P0-1~10 的全部修复已提交（a5dcf1f 针对性五项+退出码传播+空N/A拦截+定位器分治+九项机检收编；227815a 历史章回填+三章闸终验全 PASS）。请重新读 main 最新代码（acceptance_check.py v3 / chapter_pipeline.sh v3 / 结构化记录 / objects_v4.json），基于 a5dcf1f 之后的最新基线复核是否解除「暂缓启用」，末行 RECEIPT: DONE。
