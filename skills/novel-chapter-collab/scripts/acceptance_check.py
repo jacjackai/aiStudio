@@ -186,17 +186,17 @@ print(len(ga & gb))
                 im = re.search(re.escape(it) + r"[：:]\s*(PASS|N/A|FAIL|已补)(?:\s*[—-]+\s*(.+))?", block)
                 if not im:
                     missing.append(f"第{num}章八项缺独立状态行: {it}（须「项目：PASS/N/A——证据」格式）")
-                elif im.group(1) == "N/A" and not (im.group(2) or "").strip():
-                    missing.append(f"第{num}章八项 {it} = 空 N/A（须带理由——纯 N/A 不构成验收结论）")
+                elif not (im.group(2) or "").strip():
+                    missing.append(f"第{num}章八项 {it} 缺证据/理由（PASS 与 N/A 均须带——空结论不构成验收）")
                 elif im.group(1) == "FAIL":
                     missing.append(f"第{num}章八项 {it} = FAIL")
                 else:
                     item_status[it] = {"status": im.group(1), "evidence": (im.group(2) or "")[:80]}
             ev["record"]["items"] = item_status
             if not any("八项" in m for m in missing): log("[③] 八项逐项状态行齐且无 FAIL ✓")
-            qmarks = re.findall(r"[①②③④⑤][^①②③④⑤]{2,}", block)
+            qmarks = [q for q in re.findall(r"[①②③④⑤][^①②③④⑤]{4,}", block) if len(q.strip("①②③④⑤：:，。、 \n")) >= 4]
             if len(qmarks) < 4:
-                missing.append(f"第{num}章四问不足四项可识别回答（{len(qmarks)}/5）")
+                missing.append(f"第{num}章四问不足四项实质回答（{len(qmarks)}/5——空标记不构成回答）")
             else:
                 ev["record"]["four_questions"] = len(qmarks)
                 log("[④] 四问可识别回答 ✓")
