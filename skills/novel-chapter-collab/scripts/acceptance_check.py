@@ -230,8 +230,8 @@ print(len(ga & gb))
                      "争议条目及裁决状态", "连续四轮纯台词", "关系线落地", "声线同功能对换"]
             # P1-6（GPT 第三轮 6890545476）：N/A 受控理由＝记录头 NA-CATEGORIES 枚举（项目层声明、通用层执行）；
             # 未知类别/缺枚举行 fail-closed。八项名逐字对齐 novel-dialogue §5；每项恰好一行；状态仅 PASS/N/A/FAIL
-            na_cats_m = re.search(r"^NA-CATEGORIES[：:]\s*([^\n]+)", rt_text, re.M)
-            na_cats = [c.strip() for c in na_cats_m.group(1).split("|")] if na_cats_m else []
+            na_cats_m = re.search(r"^>?\s*NA-CATEGORIES[：:]\s*([^\n]+)", rt_text, re.M)
+            na_cats = [c.strip() for c in re.split(r"[|｜]", na_cats_m.group(1)) if c.strip()] if na_cats_m else []
             item_status = {}
             for it in items:
                 ims = re.findall(re.escape(it) + r"[：:]\s*(PASS|N/A|FAIL|已补)(?:\s*[—-]+\s*(.*?))?\s*$", block, re.M)
