@@ -3,7 +3,7 @@
   "_comment": "001 空心纪元 状态机管线项目专属配置（2026-11-16 全面审查 #35 F-01 外置：原内嵌于通用技能 acceptance_check.py / chapter_pipeline.sh 的 001 专属值全部在此；通用脚本读配置，缺配置 fail-closed 报「未配置」。换项目（002/新书）＝新建同 schema 配置，不改通用脚本。相对路径均相对项目根 projects/001_空心纪元/。",
   "project": "projects/001_空心纪元",
   "repo": "jacjackai/gpt-novel",
-  "ticket": 31,
+  "ticket": 38,
   "manuscript_dir": "manuscript/第一卷_重写版v4",
   "chapter_file": "第{num:02d}章.md",
   "card_dir": "outline/章节卡_重写版v4",

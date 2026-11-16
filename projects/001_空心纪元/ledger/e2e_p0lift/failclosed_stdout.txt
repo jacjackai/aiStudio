@@ -1,0 +1,7 @@
+[GATE] 运行验收闸……
+ "warnings": [],
+ "evidence_path": "/Users/jack/myProject/gpt-novel/projects/001_空心纪元/ledger/runs/77f8ce43607a/evidence.json",
+ "body_blob": "791cedcb66b7bf91da091ac958d5b99e73843f0c",
+ "checker_sha": "262eb19d6392d618d7fa1f93b0655eab1e0e3b26"
+}
+BLOCKED：缺证据。
