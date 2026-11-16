@@ -2,7 +2,7 @@
 
 > **【2026-11-16 #35 S-01 指针化】本文件的「卡面」模板体已被唯一规范模板 `skills/novel-chapter-collab/templates/dispatch-sheet.md` 取代（该模板已并入场景发动机/翻页钩/开卷钩/世界观锚点/钟期限卡面行，卡面闸唯一＝chapter-collab 的 check_dispatch.py）。本文件只保留下方「使用规则」「新旧对照速查」作规划参考；出卡一律用 dispatch-sheet.md。`check_card.py` 同转指针（见其文件头）。**
 
-> 本模板取代 `skills/novel-chapter-collab/templates/dispatch-sheet.md` 派工单制。
+> ~~本模板取代 `dispatch-sheet.md` 派工单制~~【2026-11-16 #35 S-01：本句为 2026-11-09 改制时历史注记，方向已被后续反转——现行唯一规范模板＝dispatch-sheet.md（见文件头指针注记），本文件卡面体作废。】
 > 改制动因：旧派工单管理文本（约 4300 字）长于其所管的正文（2400—2600 字预算），
 > 写手被条款捆死，产出「记账腔」。改制后写手只收一张卡：梗概＋出场＋红线。
 > 配套文件：《章节卡改制提案_2026-11-09.md》（退役清单与迁移步骤）、
@@ -61,8 +61,8 @@
 
 | 旧件 | 处置 |
 |---|---|
-| dispatch-sheet.md 七节派工单 | 废除，换本卡 |
-| check_dispatch.py 结构闸七项 | 退役（卡面三段，人工可查） |
+| dispatch-sheet.md 七节派工单 | 废除，换本卡【历史行：该「dispatch-sheet」指 2026-11-09 旧七节派工单；现行同名文件为改制后唯一规范卡模板，勿混】 |
+| check_dispatch.py 结构闸七项 | 退役（卡面三段，人工可查）【历史行：现行卡面闸＝check_dispatch.py 五查现行版（chapter-collab 重写，见其 §Resources）】 |
 | 必落事实清单＋事实 ID | 并入梗概叙述句 |
 | 按簇字数预算 | 废除 |
 | 因果先后固定条款 | 只保留梗概天然含有的顺序 |

@@ -1,4 +1,4 @@
-# COLLAB.md — zcode × qoder 双席协作契约（v1 · 2026-11-05）
+# COLLAB.md — zcode × qoder × ChatGPT 网页写手 三席协作契约（双席协议 v1 · 2026-11-05 落笔；三席拓扑 2026-11-14 起，席位拓扑与通道现状唯一口径＝[席位运维手册.md](席位运维手册.md) §1—§3）
 
 > 本工作区是 cli-seat-bus 技能的实例（真源 `~/myProject/collab/cli-seat-bus/`，全局安装件
 > `~/.agents/skills/cli-seat-bus/scripts/collab_bus.sh`）。协议升级只改技能真源，本文件只记本工作区口径。
