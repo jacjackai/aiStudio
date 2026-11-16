@@ -61,7 +61,7 @@ def main():
         CFG = json.load(open(cfg_path, encoding="utf-8"))
     except Exception as ex:
         log("[×] 未配置：pipeline_config.json 不可读（%s）" % ex); sys.exit(3)
-    for k in ("project", "repo", "manuscript_dir", "record_file", "forbid_names", "banned_words", "pov_names"):
+    for k in ("project", "repo", "manuscript_dir", "record_file", "forbid_names", "banned_words", "pov_names", "object_ledger", "regression_list"):
         if not CFG.get(k):
             log("[×] 未配置：config 缺必备字段 %s" % k); sys.exit(3)
 
@@ -116,8 +116,8 @@ def main():
 
     # ① 目标文件 + blob（正文/卡/keywords/回归清单/物件台账/验收记录 全部入包；路径全出 config）
     rec_path = record_path
-    obj_ledger_path = os.path.join(ledger_dir, CFG.get("object_ledger", "objects_v4.json"))
-    regression_list_path = os.path.join(ms_dir, CFG.get("regression_list", "定点回归清单.json"))
+    obj_ledger_path = os.path.join(ledger_dir, CFG["object_ledger"])
+    regression_list_path = os.path.join(ms_dir, CFG["regression_list"])
     targets = {"正文": ch_path, "卡": card_path, "keywords": kw_path,
                "回归清单": regression_list_path,
                "物件台账": obj_ledger_path,
