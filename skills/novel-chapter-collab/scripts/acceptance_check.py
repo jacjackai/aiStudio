@@ -31,6 +31,53 @@ def blob_sha(root, path):
     rc, out, _ = run(["git", "-C", root, "hash-object", path])
     return out.strip() if rc == 0 else None
 
+def checker_trust_p11(root, my_sha, num, ledger_dir, ev, warnings):
+    """P1-1/P1-1b 闸可信基线（P0LIFT ③，GPT #37 判词 2026-11-16：两处 fail-open 分支改 fail-closed）。
+
+    返回 (verdict, extra)：verdict ∈ {"BLOCKED","REVIEW_REQUIRED",None}；None＝基线干净可继续。
+    抽出为模块级函数以便回归件（regression_p0lift.py）直接 import 调用真实逻辑，不复制判据。
+      a. 运行版 SHA 为空（blob_sha 计算失败）→ BLOCKED
+      b. HEAD 基线不可读（git show 失败／闸未跟踪／无 HEAD）→ REVIEW_REQUIRED（原 fail-open：静默跳过）
+      c. HEAD blob 为空 → REVIEW_REQUIRED（原 fail-open：静默跳过）
+      d. HEAD blob ≠ 运行版（未提交修改）→ REVIEW_REQUIRED
+      e. 本章最近一条 gate_pass/gate_signed 缺/空 checker_sha → REVIEW_REQUIRED（原 fail-open：回退用更早事件 SHA）
+      f. 最近一条 checker_sha ≠ 运行版 且未以当前版重签 → REVIEW_REQUIRED
+    """
+    checker_rel = os.path.relpath(os.path.abspath(__file__), root)
+    if not my_sha:
+        return "BLOCKED", {"missing": ["运行版闸 sha 为空（blob_sha 计算失败）——无法核验闸可信性"], "warnings": warnings}
+    hrc, head_checker, _ = run(["git", "-C", root, "show", "HEAD:" + checker_rel], timeout=30)
+    if hrc != 0:
+        return "REVIEW_REQUIRED", {"warnings": warnings + [f"HEAD 闸基线不可读（git show HEAD:{checker_rel} rc={hrc}）——闸未跟踪或无 HEAD，无法核验闸可信性；须在干净的已跟踪提交态下运行"]}
+    head_blob = subprocess.run(["git", "-C", root, "hash-object", "--stdin"], input=head_checker,
+                               capture_output=True, text=True).stdout.strip()
+    if not head_blob:
+        return "REVIEW_REQUIRED", {"warnings": warnings + ["HEAD 闸 blob 为空——无法核验闸可信性"]}
+    if head_blob != my_sha:
+        return "REVIEW_REQUIRED", {"warnings": warnings + [f"checker 有未提交修改（HEAD blob {head_blob[:12]} ≠ 运行版 {my_sha[:12]}）——先提交闸再验收"]}
+    # 事件扫描：锁定「本章最近一条 gate_pass/gate_signed」——不是「最近一条带 SHA 的」
+    latest_gate = None      # None＝本章尚无 gate 事件
+    latest_sha = None       # 最近一条的 checker_sha；""＝事件在但无 SHA
+    evp_ = os.path.join(ledger_dir, "events.jsonl")
+    if os.path.isfile(evp_):
+        for line in open(evp_, encoding="utf-8"):
+            try:
+                e = json.loads(line)
+            except Exception:
+                continue
+            if str(e.get("chapter")).zfill(2) == num.zfill(2) and e.get("event") in ("gate_pass", "gate_signed"):
+                latest_gate = e
+                latest_sha = (e.get("detail") or {}).get("checker_sha") or ""
+    if latest_gate is not None and not latest_sha:
+        return "REVIEW_REQUIRED", {"warnings": warnings + ["本章最近一条 gate 事件缺 checker_sha——无法判定签字所用 checker 版本，不得回退更早事件；以当前闸版重签后重跑"]}
+    if latest_sha and latest_sha != my_sha:
+        sig_ck = ev.get("record", {}).get("semantic_signed", {}).get("checker", "")
+        if sig_ck and my_sha.startswith(sig_ck[:12]):
+            log("[⑦] checker 更新后判词已按当前版重签（" + sig_ck[:12] + "）✓")
+            return None, None
+        return "REVIEW_REQUIRED", {"warnings": warnings + [f"checker 在签字后已更新（签字版 {latest_sha[:12]} ≠ 运行版 {my_sha[:12]}）——旧签字失效，判词行须带 checker 字段以当前版重签后重跑"]}
+    return None, None
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--num", required=True)
@@ -352,33 +399,11 @@ print(len(ga & gb))
     semantic_done = bool(ev.get("record", {}).get("semantic_signed"))
     # P1-1 checker 可信基线：工作区闸 blob vs Git HEAD 中闸 blob——有未提交修改→REVIEW_REQUIRED（签字需复核）
     my_sha = ev["checker"]["sha"]
-    checker_rel = os.path.relpath(os.path.abspath(__file__), root)
-    hrc, head_checker, _ = run(["git", "-C", root, "show", "HEAD:" + checker_rel], timeout=30)
-    if hrc == 0:
-        head_blob = subprocess.run(["git", "-C", root, "hash-object", "--stdin"], input=head_checker,
-                                   capture_output=True, text=True).stdout.strip()
-        if head_blob and head_blob != my_sha:
-            finish("REVIEW_REQUIRED", {"warnings": warnings + [f"checker 有未提交修改（HEAD blob {head_blob[:12]} ≠ 运行版 {my_sha[:12]}）——先提交闸再验收"]})
-    # P1-1b 已提交更新复核：最近一次带 checker_sha 的闸事件若与运行版不符——签字是用旧 checker 做的，须重验
-    last_signed = None
-    evp_ = os.path.join(ledger_dir, "events.jsonl")
-    if os.path.isfile(evp_):
-        for line in open(evp_, encoding="utf-8"):
-            try:
-                e = json.loads(line)
-            except Exception:
-                continue
-            if str(e.get("chapter")).zfill(2) == num.zfill(2) and e.get("event") in ("gate_pass", "gate_signed"):
-                sha = (e.get("detail") or {}).get("checker_sha")
-                if sha:
-                    last_signed = sha
-    if last_signed and last_signed != my_sha:
-        # 重签闭环：判词行已以当前 checker 版本重签（checker 字段匹配）→ 放行；否则旧签字失效
-        sig_ck = ev.get("record", {}).get("semantic_signed", {}).get("checker", "")
-        if sig_ck and my_sha.startswith(sig_ck[:12]):
-            log("[⑦] checker 更新后判词已按当前版重签（" + sig_ck[:12] + "）✓")
-        else:
-            finish("REVIEW_REQUIRED", {"warnings": warnings + [f"checker 在签字后已更新（签字版 {last_signed[:12]} ≠ 运行版 {my_sha[:12]}）——旧签字失效，判词行须带 checker 字段以当前版重签后重跑"]})
+    # P1-1/P1-1b 闸可信基线（P0LIFT ③，GPT #37：两处 fail-open 分支改 fail-closed）。逻辑抽到模块级
+    # checker_trust_p11()——回归件 regression_p0lift.py 直接 import 调用真实判据；verdict 非 None 即 finish。
+    v11, extra11 = checker_trust_p11(root, my_sha, num, ledger_dir, ev, warnings)
+    if v11 is not None:
+        finish(v11, extra11)
     if warnings and not semantic_done:
         finish("REVIEW_REQUIRED", {"warnings": warnings,
                                    "note": "硬证据齐但结构化判词未签——验收席判后写判词行重跑"})
