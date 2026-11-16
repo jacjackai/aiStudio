@@ -10,13 +10,14 @@
   "commit": "59c00ca90d526dc80e4debe302b58216523fab87"
  },
  "01": {
-  "stage": "WAIT_VERDICT",
+  "stage": "COMMITTED",
   "body_blob": "791cedcb66b7bf91da091ac958d5b99e73843f0c",
   "dispatch_comment": 6908334298,
   "last_run_id": "5ea0ede07110",
   "last_verdict": "PASS",
   "gate": "PASS",
-  "gate_run_id": "5ea0ede07110"
+  "gate_run_id": "5ea0ede07110",
+  "commit": "50e3f000a55000455e26228a0dbadc0e63ed1afa"
  },
  "02": {
   "stage": "COMMITTED",
