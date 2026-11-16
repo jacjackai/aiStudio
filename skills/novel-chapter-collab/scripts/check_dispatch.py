@@ -148,6 +148,16 @@ def check_card(path: str, retired: list) -> dict:
     else:
         warn("翻页钩", "卡内未见——每卡必须声明「读者读完迫切想要的下一件事」，缺失＝阅读欲未设计")
 
+    # 8. 占位符未填闸（2026-11-17 复审发现：空模板占位文字被当内容计字，rc0 PASS——fail-closed 修复）：
+    # 模板约定「尖括号占位填写后删除」，剥注释块后正文任何 `〈` ＝占位符未填＝FAIL
+    body_no_comments = re.sub(r"<!--[\s\S]*?-->", "", text)
+    ph = [m.start() for m in re.finditer("〈", body_no_comments)]
+    if ph:
+        first_line = body_no_comments[: ph[0]].count("\n") + 1
+        fail("占位符未填", f"正文残留 {len(ph)} 处 `〈…〉` 占位符（首处 L{first_line}）——尖括号占位须填写后删除，模板注释块内不计")
+    else:
+        ok("占位符未填", "无")
+
     return result
 
 

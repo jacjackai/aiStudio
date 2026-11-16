@@ -11,7 +11,9 @@ set -uo pipefail
 export LC_ALL=C
 export PYTHONIOENCODING=utf-8  # 2026-11-16：C locale 下 python 内嵌输出中文路径（章文件名）须显式 utf-8
 export PATH="$HOME/.local/bin:$PATH"
-ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
+# 2026-11-17 复审 A6：ROOT 优先取 GPT_NOVEL_ROOT 环境变量——从安装位（~/.agents/skills/…）调用时
+# 脚本位置推导会指到错误根目录（fail-closed 报未配置但不可用）；显式 export GPT_NOVEL_ROOT=<项目根> 即修复。
+ROOT="${GPT_NOVEL_ROOT:-$(cd "$(dirname "$0")/../../.." && pwd)}"
 # 2026-11-16 全面审查 #35 F-01：项目专属值（PROJ/正文目录/章文件名/repo/票号）全部外置到
 # 项目管线配置 pipeline_config.json（各项目 ledger/ 下一份；通用层不带任何作品默认值）。
 # 显式：PIPELINE_CONFIG=/path 可指定；缺省自动搜 <root>/projects/*/ledger/pipeline_config.json，
@@ -42,7 +44,7 @@ resolve_config
 LEDGER="$ROOT/$PROJ/ledger"
 EVENTS="$LEDGER/events.jsonl"
 LEDGER_JSON="$LEDGER/ledger.json"
-SCRIPTS="$ROOT/skills/novel-chapter-collab/scripts"
+SCRIPTS="$(cd "$(dirname "$0")" && pwd)"  # 2026-11-17 复审 A6：scripts 相对脚本自身位置（真源/安装位均自洽），不随 GPT_NOVEL_ROOT/ROOT 变
 LOCK="$LEDGER/.lock"
 
 chapter_path() { python3 -c "import json;print(json.load(open('$CFG_PATH',encoding='utf-8'))['chapter_file'].format(num=int('$1')))"; }
@@ -90,7 +92,10 @@ for ln, line in enumerate(lines, 1):
             d[ch]["stage"] = "WAIT_DISPATCH"
         if det.get("body_blob"): d[ch]["body_blob"] = det["body_blob"]
     elif t == "dispatch_confirmed":
-        d[ch]["stage"] = "EXTRACT"; d[ch]["dispatch_comment"] = det.get("comment")
+        d[ch]["stage"] = "EXTRACT"
+        dc = det.get("delivery_comment") or det.get("comment")
+        d[ch]["delivery_comment"] = dc
+        d[ch]["dispatch_comment"] = dc  # 旧字段兼容（2026-11-17 A2 改名前的读法）
     elif t == "extracted":
         d[ch]["stage"] = "WAIT_REVIEW"
         if det.get("body_blob"): d[ch]["body_blob"] = det["body_blob"]  # 提取后新 blob 写回（P0-3）
@@ -158,17 +163,29 @@ _start)
   ensure_dirs
   CUR=$(stage_of "$NN")
   if [ "$CUR" != "none" ]; then echo "章 $NN 已在台账（stage=$CUR）"; exit 1; fi
-  B=$(body_blob "$NN"); [ -z "$B" ] && { echo "正文文件不存在"; exit 1; }
-  append_event "$NN" start "{\"body_blob\":\"$B\"}"; project_ledger
-  echo "[WAIT_DISPATCH·暂停] 章 $NN 启动（正文 blob ${B:0:12}）。出派工票＋网页投递后："
-  echo "  $0 resume $NN --dispatch-comment <id>"
+  # 2026-11-17 复审 A1：新章 start 不再要求正文已存在——写手交付前正文本来就没有。
+  # blob 允许空（提取由 resume 完成）；正文已在（旧稿/覆盖场景）则照旧登记 blob。
+  B=$(body_blob "$NN")
+  if [ -n "$B" ]; then
+    append_event "$NN" start "{\"body_blob\":\"$B\"}"; project_ledger
+    echo "[WAIT_DISPATCH·暂停] 章 $NN 启动（现有正文 blob ${B:0:12}）。写手交付评论就绪后："
+  else
+    append_event "$NN" start "{}"; project_ledger
+    echo "[WAIT_DISPATCH·暂停] 章 $NN 启动（正文未提取，待写手交付）。写手交付评论就绪后："
+  fi
+  echo "  $0 resume $NN --delivery-comment <id>"
   ;;
 
 resume)
   with_lock "$0" _resume "${2:?}" "${3:-}" "${4:-}" ;;
 _resume)
   NN="$2"; NN=$(printf '%02d' $((10#$NN)))
-  [ "${3:-}" = "--dispatch-comment" ] && DC="${4:-}" || { echo "用法: resume <NN> --dispatch-comment <id>"; exit 1; }
+  # 2026-11-17 复审 A2：参数改名义 --delivery-comment（写手交付评论，携带正文）；
+  # --dispatch-comment 保留为兼容别名。派工票评论（dispatch）与交付评论（delivery）自此分离。
+  case "${3:-}" in
+    --delivery-comment|--dispatch-comment) DC="${4:-}" ;;
+    *) echo "用法: resume <NN> --delivery-comment <id>（旧名 --dispatch-comment 兼容）"; exit 1 ;;
+  esac
   [ -z "$DC" ] && { echo "缺评论 id"; exit 1; }
   ensure_dirs
   CUR=$(stage_of "$NN")
@@ -182,18 +199,27 @@ _resume)
     append_event "$NN" body_changed "{\"old\":\"$B_OLD\",\"new\":\"$B_NOW\"}"; project_ledger
     echo "[resume] 正文 blob 已变化——下游旧验收/签字全部失效：${B_OLD:0:12} -> ${B_NOW:0:12}"
   fi
-  CUR=$(stage_of "$NN")  # body_changed 可能已回退阶段
-  case "$CUR" in
-    WAIT_REVIEW|WAIT_VERDICT|GATE_PASS)
-      append_event "$NN" dispatch_review_note "{\"comment\":$DC}"; project_ledger
-      append_event "$NN" resume_review "{\"comment\":$DC,\"from\":\"$CUR\"}"; project_ledger
-      exit 0 ;;
+  case "$(stage_of "$NN")" in
     COMMITTED)
       append_event "$NN" reverify "{\"from\":\"COMMITTED\",\"reason\":\"闸/记录升级或正文复核——回退 WAIT_REVIEW，须重过闸＋重 commit\"}"; project_ledger
       echo "[reverify] ch $NN COMMITTED back to WAIT_REVIEW"
       exit 0 ;;
-    WAIT_DISPATCH|EXTRACT) ;;  # 这两个阶段才走提取
   esac
+  CUR=$(stage_of "$NN")  # body_changed/reverify 可能已回退阶段
+  # 2026-11-17 复审 A5：WAIT_REVIEW/WAIT_VERDICT/GATE_PASS 下带**新**交付评论 id＝F 级改稿后的
+  # 重新提取路径（旧版只记 note 退出，重提取须手工拷贝正文——ch02 v2 实测踩坑）；
+  # 同一评论 id 复跑＝复核现场，保持 review note 行为。
+  if [ "$CUR" = "WAIT_REVIEW" ] || [ "$CUR" = "WAIT_VERDICT" ] || [ "$CUR" = "GATE_PASS" ]; then
+    DC_CUR=$(st "$NN" delivery_comment | tr -d '"')
+    [ -n "$DC_CUR" ] || DC_CUR=$(st "$NN" dispatch_comment | tr -d '"')
+    if [ -n "$DC_CUR" ] && [ "$DC" = "$DC_CUR" ]; then
+      append_event "$NN" dispatch_review_note "{\"comment\":$DC}"; project_ledger
+      append_event "$NN" resume_review "{\"comment\":$DC,\"from\":\"$CUR\"}"; project_ledger
+      exit 0
+    fi
+    echo "[resume] 章 $NN stage=$CUR 收到新交付评论 $DC（≠ 当前 ${DC_CUR:-无}）——重新提取（旧验收/签字随之失效）"
+  fi
+  # WAIT_DISPATCH|EXTRACT（含上述新交付评论落下来的重新提取）走提取
   # P0-1：提取前校验评论属于本票且章号=NN（GitHub API + 标题双重绑定）
   V=$(python3 - "$DC" "$NN" "$ROOT" "$REPO" << 'PY'
 import json, subprocess, re, sys
@@ -213,21 +239,15 @@ PY
     BLOCKED*) echo "$V"; exit 1 ;;
     *) echo "$V"; exit 1 ;;
   esac
-  append_event "$NN" dispatch_confirmed "{\"comment\":$DC}"; project_ledger
-  # 提取：先写临时文件→章号校验→原子替换（P0-1）
+  append_event "$NN" dispatch_confirmed "{\"delivery_comment\":$DC,\"comment\":$DC}"; project_ledger
+  # 2026-11-17 复审 A3：提取统一走唯一合法提取器 check_chapter_source.py --card（作者归属硬闸：
+  # 自带章标题绑定/交付标记截断/最短长度校验）；pipeline 保留 P0-1 前置校验＋临时文件＋原子替换＋blob 登记，
+  # 来源评论 id 落 dispatch_confirmed 事件（events-first 审计链）。
   ETMP=$(mktemp /tmp/chapter_extract.XXXXXX)
-  python3 - "$DC" "$ETMP" "$NN" "$REPO" << 'PY' || { echo "[FATAL] 提取失败"; rm -f "$ETMP"; exit 9; }
-import json, subprocess, re, sys
-cid, tmp, nn, repo = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
-body = subprocess.run(["gh","api",f"repos/{repo}/issues/comments/{cid}","--jq",".body"],capture_output=True,text=True).stdout
-lines = body.split("\n")
-start = next((i for i,l in enumerate(lines) if re.match(r'#\s*第\s*\d+\s*章', l)), None)
-if start is None: print("评论缺章标题", file=sys.stderr); sys.exit(2)
-m = re.search(r'第\s*(\d+)\s*章', lines[start])
-if m.group(1).zfill(2) != nn: print(f"章号不符 {m.group(1)}≠{nn}", file=sys.stderr); sys.exit(2)
-text = "\n".join(lines[start:]).strip() + "\n"
-open(tmp, "w", encoding="utf-8").write(text)
-PY
+  if ! python3 "$SCRIPTS/check_chapter_source.py" --issue "$TICKET" --repo "$REPO" --comment-id "$DC" --card --chapter $((10#$NN)) --stdout > "$ETMP"; then
+    echo "[FATAL] 提取失败（check_chapter_source rc≠0，fail-closed）"; rm -f "$ETMP"; exit 9
+  fi
+  [ -s "$ETMP" ] || { echo "[FATAL] 提取产物为空（fail-closed）"; rm -f "$ETMP"; exit 9; }
   NB=$(git -C "$ROOT" hash-object "$ETMP")
   DEST="$ROOT/$PROJ/$CFG_MS/$(chapter_path "$NN")"
   B_OLD=$(st "$NN" body_blob | tr -d '"')
@@ -244,8 +264,9 @@ check)
   with_lock "$0" _check "${2:?}" ;;
 _check)
   NN="$2"; NN=$(printf '%02d' $((10#$NN)))
-  DC=$(st "$NN" dispatch_comment | tr -d '"')
-  [ -z "$DC" ] || [ "$DC" = "0" ] && { echo "章 $NN 无派工评论 id"; exit 1; }
+  DC=$(st "$NN" delivery_comment | tr -d '"')
+  [ -n "$DC" ] || DC=$(st "$NN" dispatch_comment | tr -d '"')
+  [ -z "$DC" ] || [ "$DC" = "0" ] && { echo "章 $NN 无交付评论 id"; exit 1; }
   CUR=$(stage_of "$NN")
   case "$CUR" in WAIT_REVIEW|WAIT_VERDICT|GATE_PASS) ;; *) echo "章 $NN stage=$CUR——check 须在语义验收阶段后"; exit 1;; esac
   echo "[GATE] 运行验收闸……"

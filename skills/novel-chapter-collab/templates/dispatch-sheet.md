@@ -3,7 +3,7 @@
 <!--
 章节卡 v2 模板（2026-11-09 章节卡改制，issue #20 评论 6730450117；本文件取代旧派工单六节制）。
 **2026-11-16 #35 S-01：本文件＝唯一规范卡模板**（`novel-spine-architect/templates/card-v2.md` 转指针、保留其使用规则；`check_card.py` 转指针，卡面闸唯一＝`check_dispatch.py`）。
-产出方：规划人（滚动规划制下＝ZCode 席）。每章动笔前出一张卡，跑 scripts/check_dispatch.py
+产出方：规划席（滚动规划制）。每章动笔前出一张卡，跑 scripts/check_dispatch.py
 通过后直接派工——作者不过目卡（#20 补充 6732872914），卡与派工评论照常落 issue 供随时查看。
 卡面 schema／字段真源＝本文件自身定义；卡面闸＝`novel-chapter-collab/scripts/check_dispatch.py`（生产契约拥有，spine-architect 引用不复制）。
 规划前置件（三层底盘表／卷骨架埋点表／逐章分配表／卷节奏带／承诺映射／卡头「规划依据」句）＝`novel-spine-architect` 第 4.5 步「卷级预置与规划管道」，出卡前由规划席完成、**写手不读**；验收侧登记与卷末核销＝`novel-chapter-collab` §2.01（验收席）。本卡四段结构不变，写手交付物仍只有正文全文。
