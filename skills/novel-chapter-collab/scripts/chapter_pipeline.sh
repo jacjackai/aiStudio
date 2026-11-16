@@ -45,7 +45,7 @@ LEDGER_JSON="$LEDGER/ledger.json"
 SCRIPTS="$ROOT/skills/novel-chapter-collab/scripts"
 LOCK="$LEDGER/.lock"
 
-chapter_path() { python3 -c "import json;print(json.load(open('$CFG_PATH',encoding='utf-8'))['chapter_file'].format(num=$1))"; }
+chapter_path() { python3 -c "import json;print(json.load(open('$CFG_PATH',encoding='utf-8'))['chapter_file'].format(num=int('$1')))"; }
 
 ensure_dirs() { mkdir -p "$LEDGER" "$LEDGER/runs"; [ -f "$EVENTS" ] || : > "$EVENTS"; }
 
@@ -215,7 +215,7 @@ PY
   esac
   append_event "$NN" dispatch_confirmed "{\"comment\":$DC}"; project_ledger
   # 提取：先写临时文件→章号校验→原子替换（P0-1）
-  ETMP=$(mktemp /tmp/extract-XXXX.md)
+  ETMP=$(mktemp /tmp/chapter_extract.XXXXXX)
   python3 - "$DC" "$ETMP" "$NN" "$REPO" << 'PY' || { echo "[FATAL] 提取失败"; rm -f "$ETMP"; exit 9; }
 import json, subprocess, re, sys
 cid, tmp, nn, repo = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
