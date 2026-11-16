@@ -1,14 +1,15 @@
 ---
 name: novel-chapter-collab
-description: 小说章节生产闭环——唯一作者是 ChatGPT（网页版 + GitHub connector）：①ChatGPT 读大纲并写完整正文；②Qoder 本机验收；③有问题回 ChatGPT 改；④Qoder 复验。硬闸：Qoder 不得自行起草、补写或改动正文，只能用 scripts/check_chapter_source.py 从 ChatGPT 的完整草稿逐字提取（2026-11-16 更新：写手交付物＝正文全文，六列对照表/人物核对附件已随旧派工单制退役，现行＝--card 裸正文模式）；验收前跑姓名预检、来源哈希、字数去空白口径、硬边界词扫描、人物核对段结构机检，再按 general-acceptance-ten-questions 逐项验收。项目变量落 `<书>/验收变量.md` 五槽。触发：写下一章、章节协作、和 GPT 协作写小说章节、章节生产闭环、/novel-chapter-collab。传输层与 dev-collab（协议/注册表）和 chatgpt-web-composer-inject（浏览器收发）同源，本技能只做业务编排。
+description: 小说章节生产闭环——唯一作者是 ChatGPT（网页版 + GitHub connector）：①规划席出章节卡并派工；②写手裸写（交付物＝正文全文，无附件）；③验收席机检＋对话八项＋四问＋判词；④P0 状态机验收闸（acceptance_check.py，P0LIFT 防篡改基线 fail-closed）；⑤committed 锁真实 commit。质量反馈只进下一张卡、不打回本稿（F 级例外：红线违／设定硬冲突／证据漏埋）。硬闸：本地席不得自行起草、补写或改动正文，只能用 scripts/check_chapter_source.py 从写手完整草稿逐字提取（现行＝--card 裸正文模式；六列对照表／人物核对附件已随旧派工单制退役）；验收前跑姓名预检、来源哈希、字数去空白口径、硬边界词扫描、人物核对段结构机检，再按 general-acceptance-ten-questions 逐项验收。席位口径（2026-11-16）：规划/验收＝zcode 席，派工/传输＝qoder CLI 席，写作＝ChatGPT 网页版；本技能文内角色名「Qoder」＝当时本地验收席，对照见 §0。项目变量落 `<书>/验收变量.md` 五槽。触发：写下一章、章节协作、和 GPT 协作写小说章节、章节生产闭环、/novel-chapter-collab。传输层与 dev-collab（协议/注册表）和 chatgpt-web-composer-inject（浏览器收发）同源，本技能只做业务编排。
 ---
 
 # Novel Chapter Collab（章节生产：ChatGPT 写，Qoder 验）
 
 ## 0. 职责边界
 
-- **唯一作者：ChatGPT。** Qoder 只做验收、判词和逐字转载，不写、不补、不改正文。
-- **固定四步：** ①ChatGPT 读大纲写完整正文 → ②Qoder 验收 → ③有问题 ChatGPT 改 → ④Qoder 复验。不得跳步，不得由 Qoder 代写。
+- **唯一作者：ChatGPT。** 本地席只做验收、判词和逐字转载，不写、不补、不改正文。
+- **固定四步：** ①ChatGPT 读大纲写完整正文 → ②本地验收 → ③有问题（F 级）ChatGPT 改 → ④本地复验。不得跳步，不得由本地席代写。
+- **席位口径（2026-11-16，现行三席拓扑）**：本技能文内角色名「Qoder」＝本地验收/判词/逐字转载席，现由 zcode 席执行；qoder 是 CLI 派工/传输席（issue 投递/敲门/监听）；写手席＝ChatGPT 网页版（唯一作者）。席位拓扑与通道现状唯一口径＝仓库根目录 `席位运维手册.md` §1—§3；传输层机读标记（`QODER_PLAN`、`[qoder]` 评论前缀等）与执行席位绑定无关，不改。
 - 本技能 = **业务编排层**：一章从定位到入库的闸口顺序、判定口径、落盘契约。
 - 传输层（bsk 借窗、chip、思考开关、会话续命）归 `dev-collab` 与 `chatgpt-web-composer-inject`；本技能自带一个实测可用的敲门脚本（见 Resources）。
 - 通用大纲比对规则在仓库 `system/大纲比对规则.md`（每本书的仓库里），不在本技能内重复。
@@ -65,9 +66,10 @@ description: 小说章节生产闭环——唯一作者是 ChatGPT（网页版 +
   → 卡面机检（check_dispatch.py：四段齐全＋旧制零残留；卡就三段，故事判断不进机检）
   → 派工（issue 评论全文＋CLAIM 机读指令；bsk 敲门；作者不过目卡，透明不设闸）
   → 写手裸写（无自查、无附件；文字表达只对故事负责）
-  → 交付监听（RECEIPT: DONE）
+  → 交付监听（两段式：承接段 --claim 自动补敲 ＋ 交付段；见 §2 传输层）
   → 对话研讨（规划席×写手双向推演问题链，§2.05；机检并行）
   → 验收席机检＋事后簿记（章末状态/缝表/证据台账/跨章回指——登记不改稿）
+  → P0 状态机（chapter_pipeline.sh：check 调 acceptance_check.py 验收闸——八项＋四问＋钟/期限判词行＋P0LIFT 防篡改基线 fail-closed；闸 PASS → 判词签认 → committed 锁真实 commit；三暂停点、events-first）
   → 规划人读簿记＋读稿 → 下一张卡
 ```
 
@@ -78,6 +80,7 @@ description: 小说章节生产闭环——唯一作者是 ChatGPT（网页版 +
 - **作者退出逐章循环**：升级唯一情形＝结构级变动（卷末硬节点/承诺清单结构/跨卷事项）；阶段收口（约每 5—6 章）出摘要，**摘要必含整体评价与走向判断**（跨章风险：形状重复/质感固化/主角连续无功）。节奏带的预置与对照见 §2.01。
 - **规划人四步例行（2026-11-09 系统化）**：骨架承诺→全部成稿＋簿记→**深读近几章出整体评价与走向判断**→据判断定本章；评价与判断写进卡头「规划依据」（check_dispatch 对缺失打 WARN）。**派工件与卡面禁带「样张/待审/待过目」类字样**——守协议的写手会据此停笔等批准（2026-11-09 实测事故）。
 - **读者三问（验收主判据）**：①本章硬骨头落了没 ②章末局面变了没 ③有没有一个读者会记住的瞬间；**第四问（2026-11-16 统一口径，#35 S-03：固定判词行，非试点）**：④本章最重要的选择是什么，代价是否可见——动机一行＝验收席簿记（Q4），写手不交、不扩成新清单；主流程「读者三问」说法＝三问＋固定第四问行（检查单⑥同此口径）。
+- **P0 状态机（2026-11-15 #33 生效，2026-11-16 P0LIFT 解除、全面启用）**：`chapter_pipeline.sh` 管每章生命周期——三暂停点 WAIT_DISPATCH→EXTRACT→WAIT_REVIEW→WAIT_VERDICT→GATE_PASS→COMMITTED；所有状态变更先追加 `ledger/events.jsonl`（失败即停）再投影 `ledger.json`（rebuild 可重建）；正文 blob 变化→下游全失效（旧验收/签字/commit 清除）。`check`＝验收闸（`acceptance_check.py`：八项＋四问＋钟/期限判词行＋marker＋P0LIFT checker 信任基线 fail-closed——基线 SHA 空/HEAD 不可读/正文未提交/事件缺 checker_sha→BLOCKED 或 REVIEW_REQUIRED，不回退更早 SHA）；`committed` 须三重核验（HEAD 正文 blob＝验收绑定 blob、最近验收＝PASS、闸与最近验收同 run）才锁真实 commit。项目专属参数外置 `projects/<书>/ledger/pipeline_config.json`，通用脚本零作品默认值；回归自检＝`regression_p0lift.py`（scratch git 仓七场景）。
 
 ### 2.01 卷级预置与兑付管道（2026-11-12 新增，通用机制）
 
@@ -434,6 +437,9 @@ GitHub 是双方唯一的共享真源。**未同步的版本不存在**——Cha
 - `templates/dispatch-sheet.md`：**唯一规范卡模板（2026-11-09 改版取代旧派工单；2026-11-16 #35 S-01 起双模板收敛——spine-architect card-v2.md 与 check_card.py 均转指针，卡面闸唯一＝check_dispatch.py；2026-11-14/15 起卡面固定行＝场景发动机/翻页钩/开卷钩（开卷章）/世界观锚点/钟/期限）**。卡面＝标题＋四段（梗概 150—250 字叙述句／出场／红线≤4 行／其余自由）；卡头「规划依据」引用块是规划席自述，不属四段、不进机检，2026-11-12 起含「世界规则／异象可观察正向落点＋只推进到哪一步」、2026-11-13 起再含「本场由什么推进＋哪里允许展开／哪里压缩（节奏落点）」句（均 §2.01）。旧六节骨架退役，原文见 git 历史。规划人每章动笔前出一张卡，跑 `check_dispatch.py` 通过后直接派工（作者不过目卡，#20 补充 6732872914）。
 - `templates/pov-scene-table.md`：**〔2026-11-09 作废〕** 场景观察表试跑项随派工单制一并废除（原 v9-04—05 试跑，issue #25 P5），文件留档不再使用。
 - `scripts/check_dispatch.py`：**章节卡卡面完整性闸（2026-11-09 重写）**——查项五条：①标题行含「第…章」②四段齐全（梗概／出场／红线／其余自由）③梗概去空白 80—600 字（越软带 150—250 打 WARN 不判退）④旧派工单制标记残留即 rc 2（必落事实清单／按簇预算／不可改动项／明确交给写手的部分／落名声明／事实 ID）⑤`--retired` 废名词在红线段之外命中即 rc 2（红线段内豁免）。不判梗概好坏——故事判断归规划人与作者。用法：`check_dispatch.py <卡.md...> [--retired 词1,词2] [--json]`；rc 0=通过，2=不通过，3=文件错，4=用法错。取值样本 `scripts/test_dispatch_checks.py`（A—G 七组：合格卡／旧制拦截／缺段／废名出卡／梗概过短／越软带 WARN／JSON），全通过才 rc 0。
+- `scripts/chapter_pipeline.sh`：**P0 状态机（章节生命周期编排器，2026-11-15 #33；2026-11-16 全面启用）**——命令 `start <NN> | resume <NN> --dispatch-comment <id> | check <NN> | committed <NN> | rebuild | status [NN]`；events-first（状态变更先追加 `ledger/events.jsonl`、失败即停，再投影 `ledger.json`；正文 blob 变化即下游全失效）；退出码 PASS 0／BLOCKED 1／REVIEW_REQUIRED 2／用法 3。项目参数外置 `projects/<书>/ledger/pipeline_config.json`（`PIPELINE_CONFIG` 可覆盖；命中多份或缺失→fail-closed 报「未配置」退出码 3）。
+- `scripts/acceptance_check.py`：**验收闸（状态机 check 步）**——八项结构（八项名逐字对齐 novel-dialogue §5，N/A 理由严格枚举等值）＋四问①—④＋翻页欲行⑤＋钟/期限判词行＋marker（结论/判定人/body-blob/checker/run/locator 六值，run 交叉核验历史证据包）＋P0LIFT checker 信任基线（模块级 `checker_trust_p11`，fail-closed：基线 SHA 空/HEAD 不可读/正文未提交/事件缺 checker_sha→BLOCKED 或 REVIEW_REQUIRED，不回退更早 SHA）。用法：`acceptance_check.py --num N --root <仓根> --config <pipeline_config.json> --ticket <票号> --dispatch-comment <评论 id>`。
+- `scripts/regression_p0lift.py`：**P0LIFT 回归自检**——import scratch git 快照里的真 `checker_trust_p11`，七场景（clean/clean-match/empty-mysha→BLOCKED/uncommitted/untracked/event-nosha/event-oldsha→REVIEW_REQUIRED）全过 rc0；闸基线或验收记录结构变更后必须重跑。
 - `scripts/check_chapter_source.py`：**作者归属硬闸**。从 issue 里选 ChatGPT 最新完整草稿（QODER_PLAN 块＋章标题＋`## 六列对照表`），逐字提取到 manuscript 并写 `.source.json`；`--check` 核对本地与来源 SHA，`--mark-verified` 复验后标 verified。草稿缺正文或缺六列对照表直接 rc 4；本地被手改过 rc 2。用法：`check_chapter_source.py --issue N --chapter N --extract <章节.md>`；核对用 `--check`；复验通过用 `--mark-verified`。【2026-11-16 #35 S-04 legacy 标注】`--validate-delivery`／`--require-selfcheck`（六列对照表＋交稿自查＋人物核对段）＝旧派工单制历史兼容模式（旧章复验用），**不得再被引用为新稿必经闸**；现行提取路径＝`--card --comment-id`（裸正文，写手交付物＝正文全文；动机一行/对话任务单/人物核对段均已转验收席记录，见 #35 F-02）。【旧制历史说明，非现行命令】v9-04 时代提取须加 `--require-selfcheck`（缺 `## 交稿自查` 栏 rc 4；旧章复验只出 WARN）——该指令随交稿自查写手侧退役（2026-11-09），2026-11-16 #35 S-04 明确收进本历史注记：新稿提取一律 `--card --comment-id` 裸正文路径。`--validate-delivery`：六列对照表每行须 6 格且首尾竖线齐全（转义竖线 `\|` 不切分）、表头后须紧跟同格数分隔行、交稿自查 C1—C7 任一锚点「L行号「原文」」须逐字命中且行号一致、**人物核对段**须存在且每行 5 格（落点锚点命中正文、差异栏非占位；随 `--require-selfcheck` 对 v9-04 起生效），三项硬失败 rc 2；纯台词区间只报告；字数自报只作旧稿兼容诊断（新稿不填、不拦稿、不构成新检查项）。标定样本：v9-03 评论 `6710403714` 命中 D4 三处（7 格／缺尾竖线／C1 跨行拼接）＋D2 区间起点＋D3 字数 2563≠2566；边界样本 `scripts/test_delivery_checks.py`（正常表／转义竖线／未转义多格／分隔行少格／缺分隔行／缺首竖线不被过滤／C2·C5 锚点／概述文字不误判／冒号式锚点／行号不符／跨行拼接／多处歧义／字数只报告／人物核对缺段·行数·格数·锚点·占位·合格·旧章不启用，20/20）。
 - `scripts/check_names.py`：姓名预检。**2026-11-12 通用化**：不再内置任何作品旧名表（与 §3.5「脚本不内置作品专名」对齐）；废名清单由各书自报，经 `--config <文件>`（每行一词，`#` 注释）或 `--forbid 词1,词2` 传入。未配置时显式打 `WARN 未配置废名清单` 且 rc 0，**不得把空扫当作检查通过**。用法：`check_names.py <manuscript 目录或文件...> --config <书>/废名清单.txt [--forbid ...] [--json]`；rc 0=干净、2=命中、3=路径／配置错；`--self-test` 本地自测。
 - `scripts/check_structure_names.py`：§3.5 改名同步闸（结构层）。扫大纲／验收变量／登记表／台账，报出「旧名被使用但所在段落未注记」的命中；历史段落靠注记豁免，不靠回改。rc 0=通过，1=有未注记命中。用法：`check_structure_names.py <文件...> --retired 退役名,逗号分隔`（清单取自《验收变量》§5）。
@@ -472,3 +478,4 @@ GitHub 是双方唯一的共享真源。**未同步的版本不存在**——Cha
 - [ ] ⑦ 上版立案病逐条点验关闭（本版立案则登记）
 - [ ] ⑧ 判词（PASS/REWORK）＋簿记登记（台账/快照/承诺回填/三类变化分账）＋提交留痕（Task/Seat trailers）
 - [ ] ⑨ 钟/期限判词行：有（Lxx）／无（结构理由）——对照卡面「钟/期限」行核正文里该钟是否读者可见（刻度／期限可指认）；无而卡面有＝S 级定点回插；卡面亦无＝核拍清单钟布置，规划层缺口报规划席，**不得以「卡面没要」豁免**（2026-11-15 钟漏入三章案；判词行真源＝ten-questions「钟/期限判词行」，本单只挂执行位）
+- [ ] ⑩ P0 状态机闸（2026-11-16 补，#33/#36）：上列各项完成后跑 `chapter_pipeline.sh check <NN>`——验收闸 PASS（八项＋四问＋钟/期限判词＋P0LIFT checker 基线）后方可 `committed` 锁真实 commit（HEAD 正文 blob＝验收绑定 blob、最近验收＝PASS 且与闸同 run）；REVIEW_REQUIRED＝人工处理（判词签认／候选复核）后重跑，BLOCKED＝缺证据先补齐；留痕口径＝events-first（events.jsonl 追加、失败即停）
