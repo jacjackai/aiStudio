@@ -15,7 +15,7 @@
 | 章节卡 | `outline/章节卡_重写版v4/v4-01..03.md`（九要素＝四段＋世界观锚点＋钟/期限等自由段行；11-16 起重出） |
 | 验收记录 | `reviews/对话验收记录_v4_ch1-3.md`（schema 4） |
 | 裁定速记 | `作者裁定录.md`（2026-11-15 建；裁定原文速记＋记录处指针） |
-| 机制 | 强约束状态机（acceptance_check.py＋chapter_pipeline.sh＋ledger/events＋pre-commit）＝**前三章试运行完成（GATE_PASS 在库），全面启用待 GPT 收敛**；11-16 全面审查（#34/#35 HOLD）修复清单＝`reviews/2026-11-16_全面审查/修复清单.md`，修毕开 #36 复审核到 PASS |
+| 机制 | 强约束状态机（acceptance_check.py＋chapter_pipeline.sh＋ledger/events＋pre-commit）＝**已全面启用**（P0LIFT 2026-11-16 解除暂缓：GPT #37 第八轮判词 ③ PASS，基线 7e61af4；#34/#35/#36 全项修复经八轮复审收敛 PASS 已关；**首次派工前须补跑管线级 e2e**＝`chapter_pipeline.sh check` 收 rc=2＋存原始 stdout/stderr，随 #38 首次验收执行）；11-16 全面审查修复清单＝`reviews/2026-11-16_全面审查/修复清单.md` |
 
 **v4 与 v2 的关系**：v2 正文（§1）与旧骨架全部转**留档**；v4 拍清单自成一线，正文在 `第一卷_重写版v4/` 续写，不回改 v2。
 **执行序（11-16 作者令）**：①机制修正完整（修复清单全清＋#36 GPT 复审 PASS）→ ②按新机制重出 v4-01—03 卡（九要素）→ 派工 GPT 裸写 → ③验收→过闸→入库 → ④作者过目。
@@ -69,7 +69,7 @@
 
 - 五槽（`验收变量.md`）：11-16 按 v4 口径更新（历史段保留注记）；出卡前置＝三层底盘表；卡模板＝`skills/novel-chapter-collab/templates/dispatch-sheet.md`（2026-11-16 #35 S-01 起唯一规范模板，含世界观锚点/钟/期限两栏；spine-architect card-v2.md 与 check_card.py 已转指针，卡面闸唯一＝check_dispatch.py）。
 - 状态快照表／形态家族注册表／二卷逐章分配表／卷节奏带：`outline/` 内已建（v2 修复轮标定，二卷开卷前随 v4 口径复核）。
-- **强约束状态机（单义化，11-16）**：前三章＝**试运行完成**（01—03 全链 GATE_PASS 已入库，ledger/events 在库可重建）；**全面启用＝暂缓中**——GPT 代码复审渐进收敛未毕（余项见 `重构簿记_重写版v2.md`「强约束状态机复审循环」节）＋11-16 #35 审查修复项。收敛项清零或作者裁定放行后转「启用」。
+- **强约束状态机（单义化，11-16）**：**已全面启用**（P0LIFT 解除暂缓：GPT #37 第八轮判词 ③ PASS，基线 7e61af4）。前三章＝试运行完成（01—03 全链 GATE_PASS 已入库，ledger/events 在库可重建）；#34/#35/#36 八轮复审收敛 PASS 已关。**派工前置**：首次真实派工（#38 v4 重写）前须补跑管线级 e2e（`chapter_pipeline.sh check` 收 rc=2＋存原始 stdout/stderr），随首次验收执行。
 
 ## 5. 路径例外（为何没移走）
 
