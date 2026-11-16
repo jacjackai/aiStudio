@@ -1,35 +1,18 @@
 #!/usr/bin/env python3
-"""来源闸：只允许把 ChatGPT 的完整草稿逐字转载进 manuscript。
+"""check_chapter_source.py — 正文来源提取与版本一致性工具。
 
-完整草稿判据（缺一即拒）：
-1. issue 评论内有 QODER_PLAN 块；
-2. 块内有章标题行「# 第NN章　标题」；
-3. 块内有「## 六列对照表」。
-另要求正文去空白字符数 >= --min-chars（默认 1500），防止只贴标题或片段。
+现行章节卡制：
+  - 写手交付物＝正文全文；使用 --card 从 GitHub issue 评论提取裸正文。
+  - --stdout 仅输出提取正文；--extract 写入正文与 .source.json sidecar；
+    --check 比对本地正文与来源评论；--mark-verified 在一致后登记 verified。
+  - --card 与旧制 --validate-delivery / --require-selfcheck 互斥。
 
-用法：
-  check_chapter_source.py --issue 19 --chapter 1 --extract manuscript/第一卷/第01章.md
-  check_chapter_source.py --issue 19 --chapter 1 --check   manuscript/第一卷/第01章.md
-  check_chapter_source.py --issue 19 --chapter 1 --mark-verified manuscript/第一卷/第01章.md
-  check_chapter_source.py --issue 19 --chapter 1 --stdout
-  check_chapter_source.py --issue 25 --chapter 3 --validate-delivery
+旧制兼容：
+  - 非 --card 模式仍可读取历史标题、六列对照表与自查附件格式；
+  - --validate-delivery 和 --require-selfcheck 只服务历史稿复验，不是现行写手交付契约。
+  - 不得因旧参数仍存在，就要求新稿恢复旧附件。
 
-交付格式校验（--validate-delivery，issue #25 裁决 P3，2026-11-08）：
-  硬闸（rc 2）：
-    1. 六列对照表每行恰为 6 个逻辑单元格，首尾竖线齐全（转义竖线不切分）；
-    2. 交稿自查里的原文引文锚点「L行号「片段」」须在正文逐字存在且行号一致；
-       缺失或行号不符硬失败；同一片段多处命中无法唯一定位时只报歧义，交人工裁定。
-    3. 人物核对段（随 --require-selfcheck 对 v9-04 起生效）：须存在、≥2 行、
-       每行 5 格、落点「L行号「原文」」命中正文、差异栏非占位。
-  报告项（不拦稿）：
-    4. 对话任务单声明的纯台词区间与正文行号对账（近似台词行统计，不作硬闸）；
-    5. 旧稿兼容诊断：写手自报字数与本机去空白读数对账。新稿不填自报字数
-       （交稿自查只写「以机检结果为准」），该项不进入新稿交付、不构成检查项。
-  表格解析：转义竖线 `\\|` 不切分；表头后须紧跟同格数的分隔行（`|---|`）。
-  锚点约定：行号必须紧邻引文（`L12「…」`／`L12：「…」`／`第12行「…」`）；行号与引文
-  之间夹了说明文字的不视为锚点，不参与校验。C1—C7 任一条内的锚点都参与校验。
-
-rc: 0=通过  2=本地与来源不一致／交付格式硬闸未过  3=找不到合规草稿  4=不是完整草稿  5=gh/网络错误
+来源提取只负责逐字转载、长度下限与版本绑定；不判断文学质量、不替代章节审查或 P0 验收闸。
 """
 import argparse
 import datetime as dt
