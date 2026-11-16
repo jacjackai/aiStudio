@@ -282,13 +282,16 @@ def main():
         else:
             missing.append(f"机检 {name} rc={rc}（非零）——{(err or out)[-140:]}（人工判后如属豁免登记标记）")
 
-    # ②b n-gram 跨章
+    # ②b n-gram 跨章（2026-11-16 首跑发现：交付标记行 REWRITE-chNN DONE 系投递证明惯例、
+    # 跨章天然相同，非正文重复——比较前剔除，只盯正文本身；ch01 提交后首次跨章闸发现）
     others = [f for f in sorted(os.listdir(ms_dir)) if re.match(r"第\d+章\.md$", f) and f != os.path.basename(ch_path)]
     for other in others:
         rc, out, err = run([sys.executable, "-c", f"""
 import re
-a = re.sub(r'\\s', '', open(r'{ch_path}', encoding='utf-8').read())
-b = re.sub(r'\\s', '', open(r'{os.path.join(ms_dir, other)}', encoding='utf-8').read())
+def strip_marker(t):
+    return re.sub(r'(?m)^.*REWRITE-ch\\d+\\s*DONE.*$', '', t)
+a = re.sub(r'\\s', '', strip_marker(open(r'{ch_path}', encoding='utf-8').read()))
+b = re.sub(r'\\s', '', strip_marker(open(r'{os.path.join(ms_dir, other)}', encoding='utf-8').read()))
 ga = {{a[i:i+12] for i in range(len(a)-11)}}
 gb = {{b[i:i+12] for i in range(len(b)-11)}}
 print(len(ga & gb))
