@@ -5,3 +5,6 @@ backups/
 .scrub/
 __pycache__/
 .qoder-tmp/
+
+# 双席总线的本地运行态（已处理评论 id 台账），不跨机器共享
+.collab/gpt-bus-state.json
