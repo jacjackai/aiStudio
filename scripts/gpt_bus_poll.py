@@ -28,7 +28,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = "jacjackai/gpt-novel"
-ISSUE = 44
+# 总线监听的 issue 面。新增协作账本时在此登记，或用 --issue 覆盖。
+ISSUES = (44, 45)
 STATE_PATH = Path(".collab/gpt-bus-state.json")
 
 # 角色标记：首行 "# [LEAD→EXEC]" 或 "# [EXEC→LEAD]"，允许前后空白与额外方括号
@@ -44,14 +45,31 @@ def sh(cmd):
     return r.stdout
 
 
-def fetch_comments(repo=REPO, issue=ISSUE):
-    """分页拉全部评论，输出按时间升序的 dict 列表。"""
-    out = sh([
-        "gh", "api", "--paginate",
-        f"repos/{repo}/issues/{issue}/comments",
-        "--jq", '.[] | {id, author: .user.login, created: .created_at, body}',
-    ])
-    items = [json.loads(l) for l in out.splitlines() if l.strip()]
+def fetch_comments(repo=None, issues=None):
+    """拉取所有被监听 issue 的评论，按时间升序合并。
+
+    2026-11-17 修正：旧版只盯一个 issue，导致 LEAD 在 #45 上的裁定
+    （6949024615）完全没被发现。总线必须跨 issue 聚合。
+    """
+    repo = repo or REPO
+    issues = issues or ISSUES
+    items = []
+    for issue in issues:
+        out = sh([
+            "gh", "api", "--paginate",
+            f"repos/{repo}/issues/{issue}/comments",
+            "--jq", '.[] | {id, issue: .issue_url, author: .user.login, created: .created_at, body}',
+        ])
+        for line in out.splitlines():
+            if not line.strip():
+                continue
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            url = rec.get("issue") or ""
+            rec["issue_number"] = int(url.rstrip("/").rsplit("/", 1)[-1]) if url else None
+            items.append(rec)
     items.sort(key=lambda x: (x.get("created") or "", x.get("id") or 0))
     return items
 
@@ -84,6 +102,7 @@ def parse(comment):
     head = body[:400]  # CLOSEOUT / PRIORITY 标记只认开头，避免正文提及误判
     item = {
         "id": comment.get("id"),
+        "issue_number": comment.get("issue_number"),
         "created": comment.get("created"),
         "role": role,
         "role_source": role_source,
@@ -118,7 +137,7 @@ def load_state():
             return json.loads(STATE_PATH.read_text(encoding="utf-8"))
         except Exception:
             pass
-    return {"repo": REPO, "issue": ISSUE, "processed": {}, "updated": None}
+    return {"repo": REPO, "issues": list(ISSUES), "processed": {}, "updated": None}
 
 
 def save_state(st):
@@ -146,7 +165,8 @@ def cmd_poll(args):
             tag.append("CLOSEOUT")
         if p["priority_high"]:
             tag.append("PRIORITY-HIGH")
-        print(f"=== comment {p['id']} @ {p['created']} {'[' + '/'.join(tag) + ']' if tag else ''}")
+        iss = f"#{p['issue_number']} " if p.get("issue_number") else ""
+        print(f"=== {iss}comment {p['id']} @ {p['created']} {'[' + '/'.join(tag) + ']' if tag else ''}")
         if p["task"]:
             t = p["task"]
             print(f"  task_id : {t.get('task_id')}")
@@ -189,7 +209,8 @@ def cmd_list(args):
             extra += f" task={tid}"
         if p["task_error"] and p["role"] == "LEAD→EXEC":
             extra += f" [{p['task_error'][:28]}]"
-        print(f"{mark} {p['id']}  {p['created']}  {role:<12}{extra}")
+        iss = f"#{p['issue_number']} " if p.get("issue_number") else ""
+        print(f"{mark} {iss}{p['id']}  {p['created']}  {role:<12}{extra}")
     print(f"\n共 {len(parsed)} 条；已标记处理 {len(done & set(str(p['id']) for p in parsed))} 条")
     return 0
 
@@ -218,7 +239,7 @@ def cmd_mark(args):
 def cmd_status(args):
     st = load_state()
     print(json.dumps({
-        "repo": st.get("repo"), "issue": st.get("issue"),
+        "repo": st.get("repo"), "issues": st.get("issues") or list(ISSUES),
         "updated": st.get("updated"),
         "processed_count": len(st.get("processed", {})),
         "processed_ids": sorted(st.get("processed", {}).keys(), key=lambda x: int(x) if x.isdigit() else 0),
@@ -230,7 +251,8 @@ def cmd_status(args):
 def main():
     ap = argparse.ArgumentParser(description="ChatGPT LEAD ↔ 本地 EXEC 的 GitHub Issue 总线监听")
     ap.add_argument("--repo", default="jacjackai/gpt-novel")
-    ap.add_argument("--issue", type=int, default=44)
+    ap.add_argument("--issue", type=int, nargs="+", default=None,
+                    help="要监听的 issue 编号，可多个（省略则用默认 44 45）")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("poll")
     sub.add_parser("list")
@@ -239,8 +261,10 @@ def main():
     sub.add_parser("status")
     args = ap.parse_args()
 
-    global REPO, ISSUE
-    REPO, ISSUE = args.repo, args.issue
+    global REPO, ISSUES
+    REPO = args.repo
+    if args.issue:
+        ISSUES = tuple(args.issue)
     handler = {"poll": cmd_poll, "list": cmd_list, "show": cmd_show,
                "mark": cmd_mark, "status": cmd_status}[args.cmd]
     try:

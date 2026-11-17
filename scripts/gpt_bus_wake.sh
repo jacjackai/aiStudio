@@ -1,54 +1,68 @@
 #!/usr/bin/env bash
-# gpt_bus_wake.sh — LEAD(ChatGPT 网页席) 唤醒器
+# gpt_bus_wake.sh — LEAD(ChatGPT 网页席) 唤醒器（会话续用优先）
 #
-# 用途：把一条【单行】消息投递到已登录的 ChatGPT 网页会话，唤醒 LEAD 读 GitHub。
-# 通道：bsk（BrowserSkill）守护 + 已登录 Chrome；不走内置无登录浏览器。
+# 2026-11-17 作者两次指正后的定式：
+#   1. **连续工作必须在同一个会话内持续**，不能每条消息都新开会话。
+#      —— 每次都新开，ChatGPT 就丢掉上下文，反复从零理解，等于把协作降级成
+#         「陌生人每次接手」。
+#   2. 只有当该会话**上下文真的用完**（出现「聊天上下文已用完」／发送按钮禁用）
+#      时，才按定式换一个新会话：点「新聊天」→ 填内容 → 开思考 → 发送；
+#      新会话之后**一直用它**，直到它也用完。
 #
-# 为什么不直接用 nudge.sh：
-#   实测本会话 nudge.sh 在「思考」按钮 disabled 时 ABORT（保守判据）。
-#   但该会话的 composer + 发送按钮实际可用（草稿能落、发送能生效），
-#   故本脚本改用 bsk step 的 click 直接点「发送」，并做发送前后校验。
+# 会话选择顺序（seat 文件 = /tmp/knock_seat 或 $KNOCK_SEAT_FILE）：
+#   a) --session 指定
+#   b) seat 文件里存的会话，且该会话仍活跃、且 composer 可用
+#   c) 现有活跃会话中挑一个可用的
+#   d) 都没有／都用完 → 新建一个，并把新会话写回 seat 文件
 #
 # 用法：
-#   gpt_bus_wake.sh --dry-run <消息文件>
-#   gpt_bus_wake.sh <消息文件>
+#   gpt_bus_wake.sh [--dry-run] [--session ID] [--new] [--max N] [--interval S] <消息文件>
 #
-# 退出码：0 已投递（草稿变空且出现新消息）；2 未投递（草稿仍在/无发送按钮）；1 环境错误
+# 退出码：0 已投递；5 用尽；1 环境错误；6 用法错
 set -uo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 # bash 3.2 + UTF-8：中文字符紧邻 $VAR 会被误读为变量名的一部分（如 $i）→ i））。
-# 与 chapter_pipeline.sh 同款修法：锁 C locale。
 export LC_ALL=C
-# bash 3.2: 空数组在 set -u 下展开会报 unbound，先声明再按需填充
 
-SESSION="${BSK_SESSION:-}"
+MAX=3
+INTERVAL=15
 DRY=0
+FORCE_NEW=0
+SEAT_ARG=""
 MSG=""
-for a in "$@"; do
-  case "$a" in
-    --dry-run) DRY=1 ;;
-    -*) echo "未知参数: $a" >&2; exit 6 ;;
-    *) MSG="$a" ;;
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dry-run) DRY=1; shift ;;
+    --session) SEAT_ARG="$2"; shift 2 ;;
+    --new) FORCE_NEW=1; shift ;;
+    --max) MAX="$2"; shift 2 ;;
+    --interval) INTERVAL="$2"; shift 2 ;;
+    -*) echo "未知参数: $1" >&2; exit 6 ;;
+    *) MSG="$1"; shift ;;
   esac
 done
+[ -n "$MSG" ] && [ -f "$MSG" ] || { echo "用法: $0 [--dry-run] [--session ID] [--new] [--max N] [--interval S] <消息文件>" >&2; exit 6; }
 
-[ -n "$MSG" ] && [ -f "$MSG" ] || { echo "用法: $0 [--dry-run] <消息文件>" >&2; exit 6; }
-
-# ---- 1. 消息必须单行（composer 对多行不稳，手册明确要求单行） ----
 if [ "$(grep -c '' "$MSG")" -gt 1 ]; then
   echo "[ERR] 消息文件必须单行（当前 $(grep -c '' "$MSG") 行）" >&2
   exit 6
 fi
+timeout 25 bsk status >/dev/null 2>&1 || { echo "[ERR] bsk 守护不可用" >&2; exit 1; }
 
-# ---- 2. 环境就绪 ----
-timeout 25 bsk status >/dev/null 2>&1 || { echo "[ERR] bsk 守护不可用（bsk status 失败）" >&2; exit 1; }
+SEAT_FILE="${KNOCK_SEAT_FILE:-/tmp/knock_seat}"
+TEXT="$(cat "$MSG")"
+echo "[msg] 长度=${#TEXT}"
 
-ARGS_STR=""
-[ -n "$SESSION" ] && ARGS_STR="--session $SESSION"
+if [ "$DRY" = "1" ]; then
+  echo "[DRY] 环境检查通过，不写不发送。"
+  exit 0
+fi
 
-# ---- 3. 读取当前 composer 状态 ----
-read_composer() {
-  timeout 45 bsk read $ARGS_STR --selector "div.ProseMirror" \
+# ---------- 基础读页能力 ----------
+snap() { timeout 40 bsk snapshot --session "$1" 2>/dev/null; }
+
+read_composer() { # read_composer <session>
+  timeout 40 bsk read --session "$1" --selector "div.ProseMirror" \
     --fields-json '[{"key":"text","read":"text"}]' --max-nodes 3 --max-bytes 4000 --json 2>/dev/null \
   | python3 -c "
 import json,sys
@@ -63,63 +77,187 @@ else:
 "
 }
 
-BEFORE="$(read_composer)"
-echo "[1] composer 现值长度=${#BEFORE}"
-if [ -n "$BEFORE" ]; then
-  echo "[ABORT] composer 已有草稿，不清场以免误删。请先人工确认或清空后重试。" >&2
-  exit 2
-fi
+find_ref() { # find_ref <session> <grep-pattern>
+  snap "$1" | grep -E "$2" | grep -oE '@e[0-9]+' | head -1
+}
 
-TEXT="$(cat "$MSG")"
-echo "[2] 待投递长度=${#TEXT}"
+sync_ctx() { # sync_ctx <session> -> 打印 context_id
+  timeout 60 bsk cooperate sync --session "$1" 2>/dev/null \
+  | python3 -c "import json,sys
+try: print(json.load(sys.stdin).get('context_id',''))
+except Exception: print('')"
+}
 
-if [ "$DRY" = "1" ]; then
-  echo "[DRY] 不写入不发送。环境与草稿检查通过。"
-  exit 0
-fi
+click() { # click <session> <context> <ref>
+  [ -n "$3" ] || return 1
+  timeout 50 bsk step --session "$1" --context "$2" --action click --params "{\"ref\":\"$3\"}" 2>&1 \
+    | grep -q '"ok": true'
+}
 
-# ---- 4. 填入（走 fill，落到快照 ref，不直连 .ProseMirror） ----
-PARAMS_FILE="$(mktemp "${TMPDIR:-/tmp}/wake_params.XXXXXX")"
-python3 - "$MSG" "$PARAMS_FILE" <<'PYEOF'
+think_state() { # think_state <session>
+  local ref; ref=$(find_ref "$1" 'button "思考"')
+  [ -n "$ref" ] || { echo "GONE"; return; }
+  timeout 40 bsk read --session "$1" --ref "$ref" \
+    --fields-json '[{"key":"pressed","read":"attribute","attribute":"aria-pressed"},{"key":"disabled","read":"attribute","attribute":"disabled"}]' \
+    --json 2>/dev/null \
+  | python3 -c "
+import json,sys
+try: d=json.load(sys.stdin)
+except Exception: print('GONE'); raise SystemExit
+it=d.get('items') or []
+v=(it[0].get('values') or {}) if it else {}
+p=v.get('pressed'); dis=v.get('disabled')
+if dis not in (None,'',False,'false'): print('DISABLED')
+else: print('ON' if str(p).lower()=='true' else 'OFF')
+"
+}
+
+# 会话上下文是否已耗尽（页面出现「聊天上下文已用完」）
+ctx_exhausted() { # ctx_exhausted <session>
+  snap "$1" | grep -q "聊天上下文已用完" && return 0
+  return 1
+}
+
+active_sessions() {
+  timeout 30 bsk session list --json 2>/dev/null \
+  | python3 -c "
+import json,sys
+try: d=json.load(sys.stdin)
+except Exception: print(''); raise SystemExit
+print(' '.join(x.get('session_id','') for x in d if x.get('session_id')))
+"
+}
+
+new_session() {
+  timeout 40 bsk session start --json 2>/dev/null \
+  | python3 -c "import json,sys; print(json.load(sys.stdin).get('session_id',''))"
+}
+
+# ---------- 在指定会话里投递 ----------
+deliver() { # deliver <session> <is_new>
+  local sid="$1" is_new="$2" ctx head sref ts tref k
+
+  if [ "$is_new" = "1" ]; then
+    timeout 50 bsk navigate "https://chatgpt.com/" --session "$sid" >/dev/null 2>&1
+    sleep 8
+  fi
+
+  ctx=$(sync_ctx "$sid")
+  [ -n "$ctx" ] || { echo "  ! cooperate sync 失败"; return 1; }
+
+  # 会话已耗尽 → 交回外层换会话
+  if ctx_exhausted "$sid"; then
+    echo "  ! 该会话上下文已用完"
+    return 2
+  fi
+
+  local box; box=$(find_ref "$sid" 'textbox "询问 ChatGPT"')
+  [ -n "$box" ] || { echo "  ! 未找到输入框"; return 1; }
+
+  local pf; pf="$(mktemp "${TMPDIR:-/tmp}/wake.XXXXXX")"
+  python3 - "$MSG" "$pf" "$box" <<'PYEOF'
 import json, sys
-msg_path, out = sys.argv[1], sys.argv[2]
-value = open(msg_path, encoding="utf-8").read().strip()
-with open(out, "w", encoding="utf-8") as f:
-    json.dump({"ref": "@e16", "value": value}, f, ensure_ascii=False)
+msg_path, out, ref = sys.argv[1], sys.argv[2], sys.argv[3]
+v = open(msg_path, encoding="utf-8").read().strip()
+json.dump({"ref": ref, "value": v}, open(out, "w", encoding="utf-8"), ensure_ascii=False)
 PYEOF
-FILL=$(timeout 60 bsk step $ARGS_STR --action fill --params "$(cat "$PARAMS_FILE")" 2>&1)
-rm -f "$PARAMS_FILE"
-echo "$FILL" | grep -q '"ok": true' || { echo "[ABORT] fill 失败: $(echo "$FILL" | head -3)" >&2; exit 2; }
-echo "[3] fill ok"
+  if ! timeout 50 bsk step --session "$sid" --context "$ctx" --action fill --params "$(cat "$pf")" 2>&1 | grep -q '"ok": true'; then
+    rm -f "$pf"; echo "  ! fill 失败"; return 1
+  fi
+  rm -f "$pf"
+  sleep 1
+  head="$(read_composer "$sid")"
+  [ "${#head}" -ge 10 ] || { echo "  ! 填充未落地"; return 1; }
+  echo "  fill ok 长度=${#head}"
 
-sleep 1
-AFTER_FILL="$(read_composer)"
-if [ "${#AFTER_FILL}" -lt 10 ]; then
-  echo "[ABORT] fill 后 composer 仍未落地（长度 ${#AFTER_FILL}）" >&2
-  exit 2
+  # 开思考（未开则不发）
+  ts=$(think_state "$sid")
+  if [ "$ts" = "OFF" ]; then
+    tref=$(find_ref "$sid" 'button "思考"')
+    click "$sid" "$ctx" "$tref" && sleep 1
+    ts=$(think_state "$sid")
+  fi
+  if [ "$ts" != "ON" ]; then
+    echo "  ! 思考不可用（$ts）"; return 1
+  fi
+  echo "  思考=ON"
+
+  # 开思考会改 DOM，context 失效 → 重新 sync 再发（带一次重试）
+  ctx=$(sync_ctx "$sid")
+  [ -n "$ctx" ] || { echo "  ! 发送前 re-sync 失败"; return 1; }
+  for k in 1 2; do
+    head="$(read_composer "$sid")"
+    [ "${#head}" -ge 10 ] || { echo "  ! 发送前草稿为空"; return 1; }
+    sref=$(find_ref "$sid" 'button "发送"')
+    if [ -n "$sref" ] && click "$sid" "$ctx" "$sref"; then
+      echo "  已点发送（第 ${k} 次）"
+      break
+    fi
+    echo "  发送点击失败，重取 context"
+    ctx=$(sync_ctx "$sid"); sleep 1
+  done
+
+  for k in 1 2 3 4 5 6 7 8; do
+    sleep 2
+    if [ -z "$(read_composer "$sid")" ]; then
+      echo "  投递确认（composer 已清空，轮次 ${k}）"
+      return 0
+    fi
+  done
+  echo "  ! 投递未确认"
+  return 1
+}
+
+# ---------- 选会话：续用优先 ----------
+CANDIDATES=""
+[ -n "$SEAT_ARG" ] && CANDIDATES="$SEAT_ARG"
+if [ -z "$CANDIDATES" ] && [ -f "$SEAT_FILE" ]; then
+  CANDIDATES="$(cat "$SEAT_FILE" 2>/dev/null)"
 fi
-echo "[4] 落地确认长度=${#AFTER_FILL}"
+ACTIVE="$(active_sessions)"
 
-# ---- 5. 找「发送」按钮（有草稿时才出现） ----
-SEND_REF=$(timeout 45 bsk snapshot $ARGS_STR 2>/dev/null \
-  | grep -E 'button "发送"' | grep -oE '@e[0-9]+' | head -1)
-[ -n "$SEND_REF" ] || { echo "[ABORT] 未找到「发送」按钮（草稿可能未真正落地）" >&2; exit 2; }
-echo "[5] 发送按钮=$SEND_REF"
+try_order=""
+for c in $CANDIDATES; do
+  case " $ACTIVE " in *" $c "*) try_order="$try_order $c" ;; esac
+done
 
-# ---- 6. 点击发送 ----
-SEND=$(timeout 60 bsk step $ARGS_STR --action click --params "{\"ref\":\"$SEND_REF\"}" 2>&1)
-echo "$SEND" | grep -q '"ok": true' || { echo "[ABORT] 点击发送失败" >&2; exit 2; }
-echo "[6] 已点击发送"
+echo "[sessions] active=$ACTIVE  seat=${CANDIDATES:-none}"
 
-# ---- 7. 投递确认：composer 清空 ----
-for i in 1 2 3 4 5 6 7 8; do
-  sleep 2
-  NOW="$(read_composer)"
-  if [ -z "$NOW" ]; then
-    echo "[7] 投递确认：composer 已清空（轮次 ${i}）"
-    echo "[OK] 已投递"
+# 先按续用顺序试
+for sid in $try_order; do
+  echo "── 续用会话 $sid ──"
+  deliver "$sid" 0
+  rc=$?
+  if [ $rc -eq 0 ]; then
+    echo "$sid" > "$SEAT_FILE"
+    echo "[SEAT=$sid] [OK] 已投递（续用同一会话）"
     exit 0
   fi
+  if [ $rc -eq 2 ]; then
+    echo "  → 会话已耗尽，需要新会话"
+    break
+  fi
+  echo "  → 该会话投递失败，尝试下一个"
 done
-echo "[ABORT] 投递未确认：composer 仍有内容（可能发送失败）" >&2
-exit 2
+
+# 续用失败或没有可用会话 → 新建（这是唯一允许新开会话的场景）
+tries=0
+while [ $tries -lt "$MAX" ]; do
+  tries=$((tries+1))
+  echo "── 新建会话 attempt ${tries}/${MAX}（仅在续用不可行时）──"
+  sid=$(new_session)
+  if [ -z "$sid" ]; then echo "  session start 失败"; sleep "$INTERVAL"; continue; fi
+  echo "  session=$sid"
+  deliver "$sid" 1
+  rc=$?
+  if [ $rc -eq 0 ]; then
+    echo "$sid" > "$SEAT_FILE"
+    echo "[SEAT=$sid] [OK] 已投递（新会话，后续持续复用）"
+    exit 0
+  fi
+  timeout 20 bsk session stop "$sid" >/dev/null 2>&1
+  [ $tries -lt "$MAX" ] && sleep "$INTERVAL"
+done
+
+echo "[FAIL] 未投递（续用与新建均失败）" >&2
+exit 5
