@@ -118,6 +118,24 @@ ctx_exhausted() { # ctx_exhausted <session>
   return 1
 }
 
+# 会话是否正在生成回答（有「停止」按钮＝忙）。
+# 忙与耗尽必须区分：忙要等它答完，不是换会话。
+session_busy() { # session_busy <session>
+  local s; s="$(snap "$1")"
+  echo "$s" | grep -q 'button "停止"' && return 0
+  return 1
+}
+
+# 等会话空闲，最多 <秒>
+wait_idle() { # wait_idle <session> <max_sec>
+  local sid="$1" max="$2" i=0
+  while [ "$i" -lt "$max" ]; do
+    session_busy "$sid" || return 0
+    sleep 5; i=$((i+5))
+  done
+  return 1
+}
+
 active_sessions() {
   timeout 30 bsk session list --json 2>/dev/null \
   | python3 -c "
@@ -140,6 +158,16 @@ deliver() { # deliver <session> <is_new>
   if [ "$is_new" = "1" ]; then
     timeout 50 bsk navigate "https://chatgpt.com/" --session "$sid" >/dev/null 2>&1
     sleep 8
+  fi
+
+  # 会话正在生成回答时不能投递（会 fill 失败）——先等，不换会话
+  if session_busy "$sid"; then
+    echo "  会话正在生成，等待空闲（最多 600s）…"
+    if ! wait_idle "$sid" 600; then
+      echo "  ! 等待超时，会话仍忙"
+      return 3
+    fi
+    echo "  会话已空闲"
   fi
 
   ctx=$(sync_ctx "$sid")
@@ -223,16 +251,20 @@ done
 
 echo "[sessions] active=$ACTIVE  seat=${CANDIDATES:-none}"
 
-# 先按续用顺序试
+# 先按续用顺序试；忙则等它答完再重试同一会话（不新建）
 for sid in $try_order; do
   echo "── 续用会话 $sid ──"
-  deliver "$sid" 0
-  rc=$?
-  if [ $rc -eq 0 ]; then
-    echo "$sid" > "$SEAT_FILE"
-    echo "[SEAT=$sid] [OK] 已投递（续用同一会话）"
-    exit 0
-  fi
+  for round in 1 2 3; do
+    deliver "$sid" 0
+    rc=$?
+    [ $rc -eq 0 ] && { echo "$sid" > "$SEAT_FILE"; echo "[SEAT=$sid] [OK] 已投递（续用同一会话）"; exit 0; }
+    if [ $rc -eq 3 ]; then
+      echo "  → 会话仍忙，再等一轮（${round}/3）"
+      wait_idle "$sid" 300 || true
+      continue
+    fi
+    break
+  done
   if [ $rc -eq 2 ]; then
     echo "  → 会话已耗尽，需要新会话"
     break
