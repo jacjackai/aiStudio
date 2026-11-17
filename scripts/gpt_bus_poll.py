@@ -33,7 +33,10 @@ ISSUES = (44, 45)
 STATE_PATH = Path(".collab/gpt-bus-state.json")
 
 # 角色标记：首行 "# [LEAD→EXEC]" 或 "# [EXEC→LEAD]"，允许前后空白与额外方括号
-ROLE_RE = re.compile(r"\[(LEAD→EXEC|EXEC→LEAD)\]")
+# 角色标记。GPT 席有时用 [GPT→EXEC]，与 [LEAD→EXEC] 等价，必须一并识别，
+# 否则会漏掉真实判词（2026-11-17 实测漏掉 6952096434）。
+ROLE_RE = re.compile(r"\[(LEAD→EXEC|EXEC→LEAD|GPT→EXEC|GPT→LEAD)\]")
+ROLE_ALIAS = {"GPT→EXEC": "LEAD→EXEC", "GPT→LEAD": "LEAD→EXEC"}
 TASK_RE = re.compile(r"```exec-task\s*\n(.*?)```", re.S)
 REPORT_RE = re.compile(r"```exec-report\s*\n(.*?)```", re.S)
 
@@ -96,6 +99,8 @@ def parse(comment):
     body = comment.get("body") or ""
     m = ROLE_RE.search(body)
     role = m.group(1) if m else None
+    if role in ROLE_ALIAS:
+        role = ROLE_ALIAS[role]
     role_source = "marker" if role else None
     if role is None:
         role, role_source = infer_role(body)
