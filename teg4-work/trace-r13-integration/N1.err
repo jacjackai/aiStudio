@@ -1,0 +1,2 @@
+[BLOCKED] review_record 不可读/无效: [Errno 2] No such file or directory: '/private/tmp/intg_reg/projects/REG/ledger/review_records/card-reg.json'
+[BLOCKED] dispatch_preflight 审查记录缺失或未通过；不写 start event。

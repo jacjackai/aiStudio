@@ -1,0 +1,39 @@
+test_01_accepted_required_fact_passes (__main__.PlanningStateTests.test_01_accepted_required_fact_passes) ... ok
+test_02_draft_candidate_required_fact_blocks (__main__.PlanningStateTests.test_02_draft_candidate_required_fact_blocks) ... ok
+test_03_hold_interpretation_blocks_only_required_dependency (__main__.PlanningStateTests.test_03_hold_interpretation_blocks_only_required_dependency) ... ok
+test_04_independent_task_passes (__main__.PlanningStateTests.test_04_independent_task_passes) ... ok
+test_05_missing_fact_id_blocks (__main__.PlanningStateTests.test_05_missing_fact_id_blocks) ... ok
+test_06_stale_card_blocks (__main__.PlanningStateTests.test_06_stale_card_blocks) ... ok
+test_07_rejected_required_fact_blocks (__main__.PlanningStateTests.test_07_rejected_required_fact_blocks) ... ok
+test_08_uncertain_context_warns_but_does_not_block (__main__.PlanningStateTests.test_08_uncertain_context_warns_but_does_not_block) ... ok
+test_09_incomplete_dependencies_block (__main__.PlanningStateTests.test_09_incomplete_dependencies_block) ... ok
+test_09a_incomplete_dependency_audit_blocks (__main__.PlanningStateTests.test_09a_incomplete_dependency_audit_blocks) ... ok
+test_09b_interpretation_cannot_be_mislabelled_as_accepted_fact (__main__.PlanningStateTests.test_09b_interpretation_cannot_be_mislabelled_as_accepted_fact) ... ok
+test_10_card_registry_mismatch_blocks (__main__.PlanningStateTests.test_10_card_registry_mismatch_blocks) ... ok
+test_11_stale_plan_without_compatibility_review_blocks (__main__.PlanningStateTests.test_11_stale_plan_without_compatibility_review_blocks) ... ok
+test_12_compatible_unaffected_card_survives_plan_bump (__main__.PlanningStateTests.test_12_compatible_unaffected_card_survives_plan_bump) ... ok
+test_12a_card_plan_version_must_match_registry (__main__.PlanningStateTests.test_12a_card_plan_version_must_match_registry) ... ok
+test_13_accept_only_stales_dependent_cards (__main__.PlanningStateTests.test_13_accept_only_stales_dependent_cards) ... ok
+test_13a_accept_promotes_every_changed_fact (__main__.PlanningStateTests.test_13a_accept_promotes_every_changed_fact) ... ok
+test_13b_accept_primary_fact_must_be_in_changed_set (__main__.PlanningStateTests.test_13b_accept_primary_fact_must_be_in_changed_set) ... ok
+test_14_hold_does_not_bump_or_stale_independent_work (__main__.PlanningStateTests.test_14_hold_does_not_bump_or_stale_independent_work) ... ok
+test_15_reject_does_not_global_stale (__main__.PlanningStateTests.test_15_reject_does_not_global_stale) ... ok
+test_16_accept_requires_impact_scope_and_evidence (__main__.PlanningStateTests.test_16_accept_requires_impact_scope_and_evidence) ... ok
+test_17_accepted_fact_cannot_be_routinely_downgraded (__main__.PlanningStateTests.test_17_accepted_fact_cannot_be_routinely_downgraded) ... ok
+test_18_duplicate_decision_id_blocks (__main__.PlanningStateTests.test_18_duplicate_decision_id_blocks) ... ok
+test_19_author_hard_constraint_change_requires_audited_approval (__main__.PlanningStateTests.test_19_author_hard_constraint_change_requires_audited_approval) ... ok
+test_20_author_approval_scope_is_enforced (__main__.PlanningStateTests.test_20_author_approval_scope_is_enforced) ... ok
+test_21_unapproved_or_non_author_approval_blocks (__main__.PlanningStateTests.test_21_unapproved_or_non_author_approval_blocks) ... ok
+test_22_stale_card_revalidation_restores_only_after_gate_pass (__main__.PlanningStateTests.test_22_stale_card_revalidation_restores_only_after_gate_pass) ... ok
+test_23_stale_revalidation_rejects_unconfirmed_required_fact (__main__.PlanningStateTests.test_23_stale_revalidation_rejects_unconfirmed_required_fact) ... ok
+test_24_non_stale_card_cannot_use_revalidation_path (__main__.PlanningStateTests.test_24_non_stale_card_cannot_use_revalidation_path) ... ok
+test_25_wrong_skill_cannot_revalidate_chapter_card (__main__.PlanningStateTests.test_25_wrong_skill_cannot_revalidate_chapter_card) ... ok
+test_26_stale_refresh_rejects_missing_review_record (__main__.PlanningStateTests.test_26_stale_refresh_rejects_missing_review_record) ... ok
+test_27_stale_refresh_rejects_hash_or_version_mismatch (__main__.PlanningStateTests.test_27_stale_refresh_rejects_hash_or_version_mismatch) ... ok
+test_28_accept_rejects_placeholder_and_unregistered_evidence (__main__.PlanningStateTests.test_28_accept_rejects_placeholder_and_unregistered_evidence) ... ok
+test_29_accept_resolves_verified_evidence (__main__.PlanningStateTests.test_29_accept_resolves_verified_evidence) ... ok
+
+----------------------------------------------------------------------
+Ran 34 tests in 0.009s
+
+OK

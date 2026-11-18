@@ -1,0 +1,21 @@
+test_R1_BLOCKED_record_rejected_before_event (__main__.ReviewerGateTests.test_R1_BLOCKED_record_rejected_before_event) ... ok
+test_R2_missing_record_rejected_for_existing_body (__main__.ReviewerGateTests.test_R2_missing_record_rejected_for_existing_body) ... ok
+test_R3_card_hash_mismatch_rejected_before_event (__main__.ReviewerGateTests.test_R3_card_hash_mismatch_rejected_before_event) ... ok
+test_R4_plan_version_mismatch_rejected_before_event (__main__.ReviewerGateTests.test_R4_plan_version_mismatch_rejected_before_event) ... ok
+test_R5_unauthorized_reviewer_rejected_before_event (__main__.ReviewerGateTests.test_R5_unauthorized_reviewer_rejected_before_event) ... ok
+test_R6_current_PASS_allows_existing_body_start (__main__.ReviewerGateTests.test_R6_current_PASS_allows_existing_body_start) ... ok
+test_R7_original_reproduction_BLOCKED_fails_before_event (__main__.ReviewerGateTests.test_R7_original_reproduction_BLOCKED_fails_before_event) ... ok
+test_R8_new_card_new_PASS_allows_start (__main__.ReviewerGateTests.test_R8_new_card_new_PASS_allows_start) ... ok
+test_R9_old_PASS_does_not_authorize_changed_card (__main__.ReviewerGateTests.test_R9_old_PASS_does_not_authorize_changed_card) ... ok
+test_artifact_state_change_invalidates_old_record (__main__.ReviewerGateTests.test_artifact_state_change_invalidates_old_record) ... ok
+test_check_requires_manuscript_review_before_acceptance_event (__main__.ReviewerGateTests.test_check_requires_manuscript_review_before_acceptance_event) ... ok
+test_first_start_without_body_card_only_preflight_passes (__main__.ReviewerGateTests.test_first_start_without_body_card_only_preflight_passes) ... ok
+test_first_start_without_body_missing_preflight_is_blocked (__main__.ReviewerGateTests.test_first_start_without_body_missing_preflight_is_blocked) ... ok
+test_github_source_actor_must_match_allowlist (__main__.ReviewerGateTests.test_github_source_actor_must_match_allowlist) ... ok
+test_manuscript_review_scope_and_body_hash_required (__main__.ReviewerGateTests.test_manuscript_review_scope_and_body_hash_required) ... ok
+test_recorder_persists_reviewer_block_with_verified_source (__main__.ReviewerGateTests.test_recorder_persists_reviewer_block_with_verified_source) ... ok
+
+----------------------------------------------------------------------
+Ran 16 tests in 136.367s
+
+OK

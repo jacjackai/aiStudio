@@ -1,0 +1,15 @@
+[PASS] A 合格卡 rc0
+[PASS] A2 合法事实 ID 不误判旧制
+[PASS] B 旧制拦截 rc2
+[PASS] C 缺出场 rc2
+[PASS] D 废名出卡 rc2
+[PASS] E 梗概过短 rc2
+[PASS] F 越软带 WARN rc0
+[PASS] G JSON 可解析
+[PASS] H 缺规划依据 WARN rc0
+[PASS] I 缺翻页钩 WARN rc0
+[PASS] J 正文占位符未填 rc2
+[PASS] K 注释占位符豁免 rc0
+[PASS] L 文件不存在 rc3
+[PASS] M JSON 多文件 rc4
+14/14 通过
