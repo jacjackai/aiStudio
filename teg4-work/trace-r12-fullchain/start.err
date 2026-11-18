@@ -1,0 +1,2 @@
+[BLOCKED] review_scope 与当前生命周期检查点不匹配
+[BLOCKED] dispatch_preflight 审查记录缺失或未通过；不写 start event。

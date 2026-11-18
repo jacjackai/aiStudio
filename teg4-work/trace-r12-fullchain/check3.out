@@ -1,0 +1,8 @@
+PASS — manuscript_review reviewer record valid: rv-lc3-final-pass
+[GATE] 运行验收闸……
+ ],
+ "evidence_path": "/private/tmp/lc3/projects/FIXTURE-LC3/ledger/runs/efc5a0b6c83b/evidence.json",
+ "body_blob": "cc8b47856ad29327c0a2bcb578ca6b190784099b",
+ "checker_sha": "edc751e62f23570dac8b28eb4eb6751fef2d3684"
+}
+[WAIT_VERDICT·暂停] 闸 PASS。验收席判词确认并真实 commit 后：skills/novel-chapter-collab/scripts/chapter_pipeline.sh committed 01
