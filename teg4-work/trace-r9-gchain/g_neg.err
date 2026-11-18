@@ -1,0 +1,2 @@
+[BLOCKED] reviewer verdict=UNCERTAIN，fail-closed
+[BLOCKED] dispatch_preflight 审查记录缺失或未通过；不写 start event。
