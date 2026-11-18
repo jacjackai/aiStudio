@@ -1,0 +1,4 @@
+PASS — 事实依赖与规划版本可派工
+PASS — dispatch_preflight reviewer record valid: rv-reg2-pass
+[WAIT_DISPATCH·暂停] 章 03 启动（正文未提取，待写手交付）。写手交付评论就绪后：
+  /private/tmp/intg_reg2/skills/novel-chapter-collab/scripts/chapter_pipeline.sh resume 03 --delivery-comment <id>

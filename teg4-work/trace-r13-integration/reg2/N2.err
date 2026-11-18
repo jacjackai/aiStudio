@@ -1,0 +1,2 @@
+[BLOCKED] card_sha256 不匹配，旧 PASS 不得复用
+[BLOCKED] dispatch_preflight 审查记录缺失或未通过；不写 start event。
