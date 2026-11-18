@@ -103,6 +103,62 @@ Q4 动机一行是审查席簿记，不是写手交付物。按章节卡及项�
 
 审查记录是给编排器和项目台账消费的证据制品，不是写手交付附件。
 
+
+## 5.1 机器可读审查记录（P1 #45，生命周期双时点）
+
+审查席完成审查后，必须在报告末尾输出一个独立的 JSON fenced block，标记为 review-record。编排器只能调用 record_review.py 从该审查席 GitHub 评论提取并原子落盘；不得自行创建、补写或升级 verdict。BLOCKED / REVIEW_REQUIRED / UNCERTAIN 也必须落盘，覆盖旧 PASS。
+
+记录文件路径：项目 ledger/review_records/<artifact_id>.json。reviewer 输出字段固定如下：
+
+```json
+{
+  "schema_version": 1,
+  "review_id": "immutable-review-id",
+  "artifact_id": "card-01",
+  "chapter": "01",
+  "reviewer": "novel-chapter-review",
+  "verdict": "PASS",
+  "review_scope": "manuscript_review",
+  "plan_version": 1,
+  "artifact_state_sha256": "<64-char-lowercase-sha256>",
+  "card_sha256": "<64-char-lowercase-sha256-of-exact-card-bytes>",
+  "body_state": "present",
+  "body_sha256": "<64-char-lowercase-sha256-of-exact-body-bytes>",
+  "reviewed_at": "UTC ISO-8601",
+  "evidence_refs": []
+}
+```
+
+来源身份字段 source_comment_id、source_ref、source_actor 由 record_review.py 从 GitHub 实际评论元数据注入，reviewer 不得自报或填写。落盘 gate 会再次向 GitHub 验证评论所属 Issue、作者 allowlist、评论 URL 与 JSON 内容；gh/API 不可用时 fail-closed。
+
+### Scope A：dispatch_preflight
+
+每次首次 start 都必须有此记录。审查当前章节卡、artifact 依赖与规划版本：
+- 正文尚不存在：执行卡片／规划预审，记录 `body_state=absent`、`body_sha256=null`；PASS 只授权进入写作派工，不代表正文审查通过。
+- 正文已经存在（旧稿／重派工）：除卡片与规划依赖外，必须同时绑定当前正文 SHA；不得沿用正文或卡片旧版本的 PASS。
+
+缺失 dispatch_preflight 一律阻断 start。此记录不能代替成稿审查。
+
+### Scope B：manuscript_review
+
+正文交付后必须执行完整审查，包含 §2.5 正文与章节卡双向语义覆盖核对。必须绑定：
+- 当前 artifact_id、chapter、plan_version；
+- artifact 状态指纹 artifact_state_sha256；
+- 当前章节卡完整字节 SHA-256；
+- 当前正文完整字节 SHA-256，body_state 必须为 present；
+- reviewer 身份、来源评论和本轮证据引用。
+
+只有 verdict=PASS 可进入后续机械验收。BLOCKED、REVIEW_REQUIRED、UNCERTAIN、F-REWORK 均不得放行。
+
+### 失效与校验
+
+- 卡片任意字节变化、artifact 状态/依赖变化、plan_version 变化、正文任意字节变化，均使旧记录失效；必须重新审查并生成新 review_id。
+- start：无论正文是否存在，都必须通过 dispatch_preflight；正文不存在时仅允许 card/plan-only 预审记录，正文存在时必须同时绑定正文 SHA。
+- check：必须在 acceptance_check.py 之前通过 manuscript_review；缺失记录不得先写 acceptance_check / gate_pass 事件。
+- 所有拒绝必须发生在状态事件写入前，events 与 ledger 零变化。
+- review-record JSON 是机器接口，不取代 §5 人工审查报告，也不取代 acceptance_check.py 的机械验收。
+- reviewer 不能审查自己写作/修订的正文；无法满足独立性时不得签 PASS。
+
 ## 6. 与机械状态机的边界
 
 - 本技能给出**内容审查结论**，不宣称 P0 gate 已通过。

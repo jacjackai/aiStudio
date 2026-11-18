@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "project_id": "<project-directory>",
+  "plan_version": 1,
+  "author_constraints": [],
+  "author_approvals": [],
+  "facts": [
+    {
+      "fact_id": "F001",
+      "claim_type": "event",
+      "status": "accepted_fact",
+      "claim": "A guard tore the handover record.",
+      "source_ref": "chapter-03@<accepted-blob>",
+      "evidence_refs": [
+        "chapter-03:L57-L60"
+      ],
+      "decision_ref": "review:<decision-id>"
+    },
+    {
+      "fact_id": "F002",
+      "claim_type": "interpretation",
+      "status": "uncertain_interpretation",
+      "claim": "The torn surname fragment identifies the protagonist's father.",
+      "source_ref": "chapter-03@<candidate-blob>",
+      "evidence_refs": [
+        "chapter-03:L61"
+      ],
+      "decision_ref": "emergence:<hold-id>"
+    }
+  ],
+  "artifacts": [
+    {
+      "artifact_id": "chapter-card-04",
+      "artifact_type": "chapter_card",
+      "chapter": "04",
+      "path": "outline/cards/ch04.md",
+      "status": "active",
+      "plan_version": 1,
+      "dependencies_complete": true,
+      "fact_dependencies": [
+        {
+          "fact_id": "F001",
+          "relation": "context"
+        }
+      ],
+      "dependency_audit": {
+        "start_state": true,
+        "core_events": true,
+        "redlines": true,
+        "end_state": true,
+        "reviewed_by": "novel-chapter-planner",
+        "source_ref": "chapter-card-04@<blob>"
+      },
+      "compatibility_review": {
+        "status": "compatible",
+        "reviewed_against_version": 1
+      }
+    }
+  ],
+  "decisions": [],
+  "evidence_registry": [
+    {
+      "evidence_id": "EV-CH03-001",
+      "status": "verified",
+      "source_ref": "chapter-03@<accepted-blob>",
+      "locator": "chapter-03.md#L57-L61",
+      "description": "可直接核验的正文证据摘要"
+    },
+    {
+      "evidence_id": "EV-REVIEW-001",
+      "status": "verified",
+      "source_ref": "review:<issue-comment-or-blob>",
+      "locator": "reviews/chapter-03.md#decision",
+      "description": "规划决策所依据的审稿记录"
+    },
+    {
+      "evidence_id": "REPLAN-CH04-001",
+      "status": "verified",
+      "evidence_type": "planner_revalidation",
+      "artifact_id": "chapter-card-04",
+      "reviewer": "novel-chapter-planner",
+      "source_ref": "review:<replan-comment-or-blob>",
+      "plan_version": 1,
+      "card_sha256": "<sha256-of-replanned-card-before-metadata-refresh>",
+      "verdict": "REPLAN_PASS",
+      "locator": "reviews/chapter-04-replan.json",
+      "description": "章节卡重新规划复核记录；字段须与 review-record JSON 一致"
+    }
+  ]
+}

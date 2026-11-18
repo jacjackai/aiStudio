@@ -97,6 +97,42 @@ description: 小说单章生产编排器。负责在规划、写作、独立审�
 - 质量反馈只进入后续规划；只有明确认定的 F 级问题才进入当前稿修订。修订令必须包含正文位置、问题性质、修复目标和范围边界。
 - 规划、写作、审查不得由同一席位对同一版本自我替代独立判词；独立性不足时如实标注，不伪造独立验收。
 
+### 4.1 审查记录持久化与派工闸（P1 #45）
+
+**审查记录是派工的必要机器条件，不是事后留痕。**
+
+- 审稿席必须在其 GitHub 审查评论中输出 `` ```review-record `` JSON 块；collab 随后调用
+  `scripts/record_review.py --comment-id <review-comment-id> --repo <repo> --ticket <chapter-issue>
+  --config <pipeline_config.json> --output <project-ledger>/review_records/<artifact_id>.json`。
+- `record_review.py` **只提取** reviewer 原始 JSON，并从 GitHub 评论元数据**注入来源身份**
+  （`source_comment_id` / `source_ref` / `source_actor`）；不得改写 reviewer / verdict / hash。
+  记录写入失败即停止，不得继续调用 `chapter_pipeline.sh check`。
+- 记录 schema、verdict 取值、hash 与版本绑定以 `novel-chapter-review` §5.1 为准。
+  collab / planner / writer 不得伪造或沿用旧 PASS。
+
+**双时点**：
+- `dispatch_preflight`：首次 `start` 必须有，正文不存在时记录 `body_state=absent`、
+  `body_sha256=null`，**只授权进入写作派工**，不代表正文审查通过；正文已存在时还须绑定正文 SHA。
+- `manuscript_review`：正文交付后必须执行完整审查（含 §2.5 双向语义覆盖核对），
+  必须绑定当前 artifact / chapter / plan_version。
+
+**闸门位置与失败语义**：
+- `chapter_pipeline.sh start <NN>` 在**任何事件写入之前**执行
+  `check_review_record.py --scope dispatch_preflight`。
+- `check <NN>` 在 `acceptance_check.py` **之前**执行 `--scope manuscript_review`。
+- 缺记录、`REVIEW_BLOCKED`、非法 reviewer、plan_version / artifact / card / body hash 不匹配
+  **一律 fail-closed**；拒绝路径不得新增 events 或 ledger 条目。
+- 拒绝发生在更早阶段（如「章已在台账」）时，不代表闸门本身通过——报告里须写明实际落点。
+
+**规划台账配套闸**：
+- `scripts/check_planning_dependencies.py`：事实依赖、HOLD 隔离与 STALE 派工闸。
+- `scripts/refresh_planning_artifact.py`：规划席重规划后必须提供 `--review-record`，
+  含 artifact_id、reviewer、source_ref、当前 plan_version、`verdict=REPLAN_PASS`、
+  review_record_ref，以及待复核卡片当前内容的 `card_sha256`；
+  缺失、旧版本、hash 不符或无新复核记录一律拒绝恢复。
+- 决策 JSON 格式以 `system/templates/planning-decision.example.json` 为准；
+  新增证据须先登记到 `planning_state.evidence_registry` 再引用 `evidence_id`。
+
 ## 5. 传输与 GitHub
 
 本技能只编排业务阶段。投递、CLAIM、DONE、探针、监听等传输协议继续由仓库现有传输工具与 `dev-collab` / `chatgpt-web-composer-inject` 负责；不得把页面口头确认当作 GitHub 回执。
