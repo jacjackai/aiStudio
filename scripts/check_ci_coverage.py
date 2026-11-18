@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""CI 反空转检查：确保仓库里的测试/回归件都被 CI 真正调用。
+
+## 为什么需要这个
+
+「测试写了但没人跑」是极难在日常中发现的失效模式。2026-11-18 实测：
+`test_review_record_gate.py` 在仓库里存在多时，但从未出现在任何 workflow 里，
+等于一道闸门长期没有回归保护。
+
+## 判定规则
+
+扫描仓库内所有 `test_*.py` / `regression_*.py`，逐个检查是否被
+`.github/workflows/*.yml` 中的某条 run 命令显式引用。
+
+未被引用的一律失败，除非在 `EXEMPT` 里显式登记原因。
+
+**豁免必须写明理由与去向**，不能只写"跳过"——否则这个检查本身会退化成走过场。
+
+## 用法
+
+    python3 scripts/check_ci_coverage.py            # 校验
+    python3 scripts/check_ci_coverage.py --list     # 只列出统计
+
+退出码：0 全部覆盖或已登记豁免；1 有未覆盖且未登记的测试件；3 环境不成立。
+"""
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+# 已退役 / 不适用 CI 的测试件：必须写明原因与替代物
+EXEMPT = {
+    "skills/novel-spine-architect/scripts/test_card.py":
+        "被测主体 check_card.py 已于 2026-11-09 退役（唯一卡面闸改为 "
+        "skills/novel-chapter-collab/scripts/check_dispatch.py，原实现移入 "
+        "novel-spine-architect/scripts/legacy/）。该测试件随主体一同失效，"
+        "不应纳入 CI；如需恢复卡面回归，应为 check_dispatch.py 另写测试。",
+}
+
+PATTERNS = ("test_*.py", "regression_*.py")
+SKIP_DIRS = {".git", "legacy", "__pycache__", "node_modules", ".venv", "venv"}
+
+
+def find_tests():
+    found = []
+    for pat in PATTERNS:
+        for p in ROOT.rglob(pat):
+            if any(part in SKIP_DIRS for part in p.parts):
+                continue
+            found.append(p.relative_to(ROOT).as_posix())
+    return sorted(set(found))
+
+
+def workflow_text():
+    wf_dir = ROOT / ".github" / "workflows"
+    if not wf_dir.is_dir():
+        return None, []
+    files = sorted(wf_dir.glob("*.yml")) + sorted(wf_dir.glob("*.yaml"))
+    if not files:
+        return "", []
+    return "\n".join(f.read_text(encoding="utf-8") for f in files), [f.name for f in files]
+
+
+def run_blocks(text):
+    """只取 workflow 里 `run:` 步骤的可执行内容。
+
+    必须排除 `assert "xxx.py" in ...` 这类字符串断言——文件名出现在断言里
+    不等于被调用。严格抓取 run: | 或 run: 之后的命令体。
+    """
+    blocks = []
+    for m in re.finditer(r"^\s*run:\s*(\||>)?\s*$", text, re.M):
+        start = m.end()
+        nxt = re.search(r"^\s*-\s+name:", text[start:], re.M)
+        blocks.append(text[start: start + (nxt.start() if nxt else len(text))])
+    for m in re.finditer(r"^\s*run:\s*([^|>\n].*)$", text, re.M):
+        blocks.append(m.group(1))
+    return "\n".join(blocks)
+
+
+def is_referenced(rel_path, text):
+    """只认 run 步骤里真正执行的引用。
+
+    要排除两类假阳性：
+      1) `assert "xxx.py" in ...` —— 字符串断言，不是调用
+      2) 内联 heredoc 脚本（python3 - <<'PY' ... PY）内部的断言
+    因此逐行扫描，跳过断言行与 heredoc 内部。
+    """
+    body = run_blocks(text)
+    if not body.strip():
+        return False
+    name = Path(rel_path).name
+    pat = re.compile(r"(?<![\w./-])(" + re.escape(name) + r"|" + re.escape(rel_path) + r")(?![\w.-])")
+
+    in_heredoc = False
+    for line in body.splitlines():
+        s = line.strip()
+        # heredoc 起止
+        if re.search(r"<<-?\s*['\"]?\w+['\"]?\s*$", s):
+            in_heredoc = True
+            continue
+        if in_heredoc:
+            if s in ("PY", "EOF", "PYEOF", "EOT") or s.endswith(("\nPY",)):
+                in_heredoc = False
+            continue
+        # 跳过断言行与注释
+        if s.startswith(("assert ", "#")) or " assert " in s:
+            continue
+        if pat.search(line):
+            return True
+    return False
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--list", action="store_true", help="只列出统计")
+    args = ap.parse_args()
+
+    tests = find_tests()
+    if not tests:
+        print("[FATAL] 未在仓库中找到任何 test_*.py / regression_*.py", file=sys.stderr)
+        return 3
+
+    text, wf_names = workflow_text()
+    if text is None:
+        print("[FATAL] 缺少 .github/workflows/ 目录——无法确认测试是否被调用", file=sys.stderr)
+        return 3
+
+    covered, exempted, missing = [], [], []
+    for rel in tests:
+        if is_referenced(rel, text):
+            covered.append(rel)
+        elif rel in EXEMPT:
+            exempted.append((rel, EXEMPT[rel]))
+        else:
+            missing.append(rel)
+
+    if args.list:
+        print(f"测试件总数: {len(tests)}")
+        print(f"CI 已调用: {len(covered)}")
+        print(f"已登记豁免: {len(exempted)}")
+        print(f"未覆盖: {len(missing)}")
+        return 0 if not missing else 1
+
+    print(f"workflow: {', '.join(wf_names) or '(空)'}")
+    print(f"测试件 {len(tests)} 个：CI 调用 {len(covered)}，豁免 {len(exempted)}，未覆盖 {len(missing)}\n")
+
+    for rel in covered:
+        print(f"  [OK]      {rel}")
+    for rel, why in exempted:
+        print(f"  [EXEMPT]  {rel}")
+        print(f"            {why}")
+    for rel in missing:
+        print(f"  [MISSING] {rel}")
+
+    # 过期豁免提醒：豁免项若已不存在，应清理
+    stale = [r for r in EXEMPT if r not in tests]
+    if stale:
+        print("\n[WARN] 以下豁免登记的测试件已不存在，请清理 EXEMPT：")
+        for r in stale:
+            print(f"  - {r}")
+
+    if missing:
+        print("\n[FAIL] 有测试件存在但从未被 CI 调用。二选一：")
+        print("  1) 加入 .github/workflows/ 的某个 run 步骤；")
+        print("  2) 在 EXEMPT 里登记原因与替代物（不得只写「跳过」）。")
+        for rel in missing:
+            print(f"     - {rel}")
+        return 1
+
+    print("\n[PASS] 所有测试件均已接入 CI 或已登记豁免")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
