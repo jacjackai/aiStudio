@@ -1,0 +1,50 @@
+{
+ "schema_version": 1,
+ "project_id": "FIXTURE-G",
+ "plan_version": 1,
+ "facts": [
+  {
+   "fact_id": "FX-LIB",
+   "claim_type": "event",
+   "status": "accepted_fact",
+   "claim": "（合成）图书馆闭馆后存在还书箱处理流程",
+   "source_ref": "FIXTURE/card"
+  }
+ ],
+ "artifacts": [
+  {
+   "artifact_id": "card-g01",
+   "artifact_type": "chapter_card",
+   "chapter": "01",
+   "path": "outline/01.md",
+   "status": "active",
+   "plan_version": 1,
+   "dependencies_complete": true,
+   "fact_dependencies": [
+    {
+     "fact_id": "FX-LIB",
+     "relation": "requires"
+    }
+   ],
+   "dependency_audit": {
+    "start_state": true,
+    "core_events": true,
+    "redlines": true,
+    "end_state": true,
+    "reviewed_by": "fixture-planner",
+    "source_ref": "FIXTURE@teg4"
+   },
+   "compatibility_review": {
+    "status": "compatible",
+    "reviewed_against_version": 1,
+    "method": "dependency_exclusion",
+    "decision_ref": "FIXTURE"
+   }
+  }
+ ],
+ "decisions": [],
+ "evidence_registry": [],
+ "reviewer_github_logins": [
+  "jacjackai"
+ ]
+}
