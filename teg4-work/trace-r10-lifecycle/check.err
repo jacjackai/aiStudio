@@ -1,0 +1,2 @@
+[BLOCKED] review_scope 与当前生命周期检查点不匹配
+[BLOCKED] reviewer manuscript_review 记录未通过；不写 acceptance_check/gate_pass event。

@@ -1,0 +1,4 @@
+PASS — 事实依赖与规划版本可派工
+PASS — dispatch_preflight reviewer record valid: rv-lc-preflight
+[WAIT_DISPATCH·暂停] 章 01 启动（正文未提取，待写手交付）。写手交付评论就绪后：
+  /private/tmp/tege-frozen/skills/novel-chapter-collab/scripts/chapter_pipeline.sh resume 01 --delivery-comment <id>

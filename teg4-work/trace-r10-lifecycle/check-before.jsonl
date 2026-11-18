@@ -1,0 +1,4 @@
+{"ts": "2026-11-18T01:42:36.328685+00:00", "chapter": "01", "event": "start", "detail": {"body_blob": "a6407959985d6f2e6548418387bbffbaa0a34c41"}}
+{"ts": "2026-11-18T01:44:00.567636+00:00", "chapter": "01", "event": "body_changed", "detail": {"old": "a6407959985d6f2e6548418387bbffbaa0a34c41", "new": "6f3263327d263d7cee290a5d34fdc4aa108a0953"}}
+{"ts": "2026-11-18T01:44:02.383884+00:00", "chapter": "01", "event": "dispatch_confirmed", "detail": {"delivery_comment": 6966457915, "comment": 6966457915}}
+{"ts": "2026-11-18T01:44:04.646359+00:00", "chapter": "01", "event": "extracted", "detail": {"body_blob": "6f3263327d263d7cee290a5d34fdc4aa108a0953"}}

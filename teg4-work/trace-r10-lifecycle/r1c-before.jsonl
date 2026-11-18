@@ -1,0 +1,4 @@
+{"ts": "2026-11-18T01:32:09.493071+00:00", "chapter": "01", "event": "start", "detail": {}}
+{"ts": "2026-11-18T01:32:34.430218+00:00", "chapter": "01", "event": "dispatch_confirmed", "detail": {"delivery_comment": 6908334298, "comment": 6908334298}}
+{"ts": "2026-11-18T01:32:36.857119+00:00", "chapter": "01", "event": "body_changed", "detail": {"old": "", "new": "791cedcb66b7bf91da091ac958d5b99e73843f0c"}}
+{"ts": "2026-11-18T01:32:37.124367+00:00", "chapter": "01", "event": "extracted", "detail": {"body_blob": "791cedcb66b7bf91da091ac958d5b99e73843f0c"}}
