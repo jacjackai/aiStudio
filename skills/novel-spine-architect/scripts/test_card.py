@@ -1,5 +1,18 @@
 #!/usr/bin/env python3
-"""check_dispatch.py 取值样本（章节卡 v2 制，2026-11-09）。
+"""【已退役 2026-11-18】本测试件【不得】作为现行验收依据，也不应纳入 CI。
+
+它测的 `check_card.py` 已于 2026-11-16（#35 S-01）退化为 LEGACY 指针
+（唯一卡面闸＝`skills/novel-chapter-collab/scripts/check_dispatch.py`，
+原实现移入同目录 `legacy/check_card_impl_20261109.py`）。
+因此本文件 9 个用例必然全部失败——失败原因是【主体已退役】，不是代码缺陷。
+
+保留原因：历史复现，以及与 legacy 实现对照。
+替代物：现行卡面回归见 `skills/novel-chapter-collab/scripts/test_dispatch_checks.py`
+（已经 CI 调用）。若需针对 check_dispatch.py 的卡面回归，应另写测试，不要复活本文件。
+
+--- 以下为原文（历史保留）---
+
+check_dispatch.py 取值样本（章节卡 v2 制，2026-11-09）。
 
 样组：
   A 合格章节卡（四段齐全、梗概在软带、旧制零残留）→ rc 0
