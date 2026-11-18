@@ -1,0 +1,10 @@
+=== 环1 交付记录 ===
+LOAD_MECHANISM=Skill 工具 get_skill(novel-chapter-writer)
+revision=ea46d6d51487e24d4186928c8d4d19cd9ce3c59f6a35dc2dc4e8818aba58ed04
+total_lines=68
+path=teg4-work/projects/FIXTURE-G/manuscript/第01章.md
+bytes=3498
+sha256=4d8fafe885c764d4eb03aefabdf982f0a99238e9aedb0f4ed371f6782400ea9a
+中文字符=1050
+card_sha256=19ea352b1438bd92e43237786db184d5312d8c3cff85528630b3848a79af120b
+state_sha256=c382071c1d117d0173c729016b3db256a4730004520ea0612fc73cb71d40b2a4

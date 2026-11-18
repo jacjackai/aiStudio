@@ -1,0 +1,18 @@
+{
+ "schema_version": 1,
+ "review_id": "rv-g4-ring4",
+ "artifact_id": "card-g01",
+ "chapter": "01",
+ "reviewer": "novel-chapter-review",
+ "verdict": "PASS",
+ "review_scope": "dispatch_preflight",
+ "plan_version": 1,
+ "artifact_state_sha256": "a3df49309c55769f7ef138ec9b6cf4426e7a52fc6d82744e42d96548d8f161eb",
+ "card_sha256": "19ea352b1438bd92e43237786db184d5312d8c3cff85528630b3848a79af120b",
+ "body_state": "present",
+ "body_sha256": "4d8fafe885c764d4eb03aefabdf982f0a99238e9aedb0f4ed371f6782400ea9a",
+ "reviewed_at": "2026-11-17T14:00:00Z",
+ "evidence_refs": [
+  "fixture-evidence"
+ ]
+}
