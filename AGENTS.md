@@ -10,6 +10,8 @@
 - 协作总线：`.collab/`（registry / inbox / tasks / state / replies）
 - 技能真源：`~/myProject/collab/cli-seat-bus/`（改协议只改真源后重跑 install.sh）
 - 通用写作规则：`system/`；项目资料：`projects/`
+- **交付运行证据**（跑测试 / 验闸门 / 出验收报告 / 对方据你的证据判通过与否）：`skills/evidence-acceptance/`
+  —— 三条判据（测的是不是目标、等价不算合规、拒绝路径零副作用）、反例矩阵、证据包结构、五类假通过陷阱
 - 席位运维（通道配方/CLI 环境事实/故障处置，用工具前查）：[席位运维手册.md](席位运维手册.md)
 
 红线速记：凭据不回显不入库；**不读 `~/.zcode/cli/config.json`**；qoder 调用一律 `--config-dir ~/.qoder`；不动对方席位未提交改动；回执末行 `RECEIPT: DONE` / `RECEIPT: FAILED`。
