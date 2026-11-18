@@ -16,5 +16,8 @@
   "char_max": 5200,
   "forbid_names": "伊莲,伊莲·维尔,Elen,Elen Veyr,阿棠,梁秋禾,秋禾,梅姐,亚纶,阿箬",
   "banned_words": "账,名单",
-  "pov_names": "梅姨,阿蔓,阿萍,秋穗,小林,何欢,陈好静,宋也"
+  "pov_names": "梅姨,阿蔓,阿萍,秋穗,小林,何欢,陈好静,宋也",
+  "reviewer_github_logins": [
+    "jacjackai"
+  ]
 }

@@ -1,0 +1,245 @@
+{
+  "schema_version": 1,
+  "project_id": "projects/001_空心纪元",
+  "plan_version": 1,
+  "author_constraints": [
+    {
+      "constraint_id": "C001",
+      "text": "概念消除令：『账』『名单』全书零出现（无名单/不记账/无管账管名单岗位/对话不用这些词）",
+      "source_ref": "作者裁定录.md L10（设定级·全卷）",
+      "status": "active"
+    },
+    {
+      "constraint_id": "C002",
+      "text": "母女零透：何欢=梅姨亲生女，一卷内何欢完全不知，揭穿点=反抗者基地幸存者之口",
+      "source_ref": "深层设定_何欢母女_作者揭示_2026-11-11.md",
+      "status": "active"
+    },
+    {
+      "constraint_id": "C003",
+      "text": "黑帮头目 1—3 章正文不点真名『梅希尔（Mercer）』，真名自出场章起用；只给人名不给动机",
+      "source_ref": "作者裁定录.md L50",
+      "status": "active"
+    },
+    {
+      "constraint_id": "C004",
+      "text": "梅姨全程不碰杂活（指挥姑娘派活，不亲手做杂活）",
+      "source_ref": "梅姨设定_作者裁定_2026-11-11.md＋v4 章卡红线",
+      "status": "active"
+    },
+    {
+      "constraint_id": "C005",
+      "text": "世界观锚点=AI 治理末世聚落（配给服三色/登记环/终端/配给点数＋实物货币），禁旧年代类型片符号（挑担/戏台/缎衫/算盘/文言腔）",
+      "source_ref": "三层底盘表_v4.md＋验收变量.md §3",
+      "status": "active"
+    }
+  ],
+  "author_approvals": [
+    {
+      "approval_id": "APR-001",
+      "actor_role": "author",
+      "status": "approved",
+      "constraint_ids": [
+        "C005"
+      ],
+      "note": "作者 2026-11-14 裁定『场子有实力』新事实入三层底盘表，更新 C005 物质层段位",
+      "recorded_at": "2026-11-14T00:00:00Z"
+    }
+  ],
+  "facts": [
+    {
+      "fact_id": "F001",
+      "claim_type": "event",
+      "status": "accepted_fact",
+      "claim": "第01章 街心暴力：两人围打一人，满街无人停步，可可攥紧包袱绕行没停",
+      "source_ref": "chapter-01@791cedcb66b7",
+      "evidence_refs": [
+        "chapter-01:L3-L17"
+      ],
+      "decision_ref": null
+    },
+    {
+      "fact_id": "F002",
+      "claim_type": "observation",
+      "status": "accepted_fact",
+      "claim": "第01章 可可登记环余额十七点六、天黑前须找落脚处（个人生存钟）",
+      "source_ref": "chapter-01@791cedcb66b7",
+      "evidence_refs": [
+        "chapter-01:L21-L23"
+      ],
+      "decision_ref": null
+    },
+    {
+      "fact_id": "F003",
+      "claim_type": "event",
+      "status": "accepted_fact",
+      "claim": "第02章 可可住进场子并被排进杂活，从『老板的熟人』变成搭得上手的人",
+      "source_ref": "chapter-02@fa97ec4078ea",
+      "evidence_refs": [
+        "chapter-02:L53/L155"
+      ],
+      "decision_ref": null
+    },
+    {
+      "fact_id": "F004",
+      "claim_type": "character_belief",
+      "status": "accepted_fact",
+      "claim": "可可相信街心那一眼构成一笔要还的债（这是她的信念，不等于世界事实成立）",
+      "source_ref": "chapter-01@791cedcb66b7",
+      "evidence_refs": [
+        "chapter-01:L195-L197"
+      ],
+      "decision_ref": null
+    },
+    {
+      "fact_id": "F005",
+      "claim_type": "interpretation",
+      "status": "uncertain_interpretation",
+      "claim": "被打者那一眼暗示可可与被打者有未明的旧识/因果（OPEN-STREET 眼睛债，跨卷兑付，未坐实）",
+      "source_ref": "第一卷拍清单_v4（OPEN-STREET 埋点）＋chapter-01",
+      "evidence_refs": [
+        "chapter-01:L13-L17"
+      ],
+      "decision_ref": null
+    },
+    {
+      "fact_id": "F006",
+      "claim_type": "interpretation",
+      "status": "accepted_interpretation",
+      "claim": "渡鸦（灰鸟）为跨卷通讯载体伏笔，本卷只埋不收",
+      "source_ref": "深层设定_黑帮AI梅姨_作者揭示_2026-11-11.md（LINE-RAVEN）",
+      "evidence_refs": [
+        "chapter-01:L175/L199"
+      ],
+      "decision_ref": null
+    },
+    {
+      "fact_id": "F007",
+      "claim_type": "observation",
+      "status": "rejected",
+      "claim": "（已否）第02章 黑帮已正式接管过秤权——误读，正式易手在拍8兑付，第02章只见先兆",
+      "source_ref": "第一卷拍清单_v4 拍8",
+      "evidence_refs": [
+        "chapter-02:L45-L51"
+      ],
+      "decision_ref": null
+    },
+    {
+      "fact_id": "F008",
+      "claim_type": "observation",
+      "status": "draft_candidate",
+      "claim": "（草稿）巷里狗见生人不叫＝直觉三件之一，具体含义待后续拍坐实",
+      "source_ref": "chapter-02@fa97ec4078ea（异象首笔）",
+      "evidence_refs": [
+        "chapter-02:L125"
+      ],
+      "decision_ref": null
+    }
+  ],
+  "artifacts": [
+    {
+      "artifact_id": "chapter-card-01",
+      "artifact_type": "chapter_card",
+      "chapter": "01",
+      "path": "outline/章节卡_重写版v4/v4-01.md",
+      "status": "active",
+      "plan_version": 1,
+      "dependencies_complete": true,
+      "fact_dependencies": [
+        {
+          "fact_id": "F001",
+          "relation": "context"
+        },
+        {
+          "fact_id": "F002",
+          "relation": "requires"
+        },
+        {
+          "fact_id": "F004",
+          "relation": "context"
+        }
+      ],
+      "dependency_audit": {
+        "start_state": true,
+        "core_events": true,
+        "redlines": true,
+        "end_state": true,
+        "reviewed_by": "novel-chapter-planner",
+        "source_ref": "chapter-card-01@ce72e123d938"
+      },
+      "compatibility_review": {
+        "status": "compatible",
+        "reviewed_against_version": 1
+      }
+    },
+    {
+      "artifact_id": "chapter-card-02",
+      "artifact_type": "chapter_card",
+      "chapter": "02",
+      "path": "outline/章节卡_重写版v4/v4-02.md",
+      "status": "active",
+      "plan_version": 1,
+      "dependencies_complete": true,
+      "fact_dependencies": [
+        {
+          "fact_id": "F003",
+          "relation": "requires"
+        },
+        {
+          "fact_id": "F001",
+          "relation": "context"
+        },
+        {
+          "fact_id": "F008",
+          "relation": "context"
+        }
+      ],
+      "dependency_audit": {
+        "start_state": true,
+        "core_events": true,
+        "redlines": true,
+        "end_state": true,
+        "reviewed_by": "novel-chapter-planner",
+        "source_ref": "chapter-card-02@b324b85fbeb3"
+      },
+      "compatibility_review": {
+        "status": "compatible",
+        "reviewed_against_version": 1
+      }
+    },
+    {
+      "artifact_id": "chapter-card-03",
+      "artifact_type": "chapter_card",
+      "chapter": "03",
+      "path": "outline/章节卡_重写版v4/v4-03.md",
+      "status": "active",
+      "plan_version": 1,
+      "plan_version_note": "拍3+4 合并章",
+      "dependencies_complete": true,
+      "fact_dependencies": [
+        {
+          "fact_id": "F003",
+          "relation": "requires"
+        },
+        {
+          "fact_id": "F006",
+          "relation": "context"
+        }
+      ],
+      "dependency_audit": {
+        "start_state": true,
+        "core_events": true,
+        "redlines": true,
+        "end_state": true,
+        "reviewed_by": "novel-chapter-planner",
+        "source_ref": "chapter-card-03@fa43813adb81"
+      },
+      "compatibility_review": {
+        "status": "compatible",
+        "reviewed_against_version": 1
+      }
+    }
+  ],
+  "decisions": [],
+  "evidence_registry": []
+}

@@ -27,10 +27,10 @@ resolve_config() {
   fi
   [ -f "$cfg" ] || { echo "[FATAL] 未配置：$cfg 不存在" >&2; exit 3; }
   CFG_PATH="$cfg"
-  PROJ=$(python3 - "$cfg" << 'PY' || { echo "[FATAL] 未配置：config 必备字段缺失（project/repo/manuscript_dir/chapter_file）" >&2; exit 3; }
+  PROJ=$(python3 - "$cfg" << 'PY' || { echo "[FATAL] 未配置：config 必备字段缺失（project/repo/manuscript_dir/chapter_file/card_dir/card_file）" >&2; exit 3; }
 import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
-missing = [k for k in ("project", "repo", "manuscript_dir", "chapter_file") if not d.get(k)]
+missing = [k for k in ("project", "repo", "manuscript_dir", "chapter_file", "card_dir", "card_file") if not d.get(k)]
 if missing:
     sys.stderr.write("缺字段: " + ",".join(missing) + "\n"); sys.exit(1)
 print(d["project"])
@@ -38,6 +38,7 @@ PY
 )
   REPO=$(python3 -c "import json;print(json.load(open('$cfg',encoding='utf-8'))['repo'])")
   CFG_MS=$(python3 -c "import json;print(json.load(open('$cfg',encoding='utf-8'))['manuscript_dir'])")
+  CFG_CARD_DIR=$(python3 -c "import json;print(json.load(open('$cfg',encoding='utf-8'))['card_dir'])")
   TICKET=$(python3 -c "import json;print(json.load(open('$cfg',encoding='utf-8')).get('ticket',0))")
 }
 resolve_config
@@ -48,6 +49,7 @@ SCRIPTS="$(cd "$(dirname "$0")" && pwd)"  # 2026-11-17 复审 A6：scripts 相�
 LOCK="$LEDGER/.lock"
 
 chapter_path() { python3 -c "import json;print(json.load(open('$CFG_PATH',encoding='utf-8'))['chapter_file'].format(num=int('$1')))"; }
+card_path() { python3 -c "import json;print(json.load(open('$CFG_PATH',encoding='utf-8'))['card_file'].format(num=int('$1')))"; }
 
 ensure_dirs() { mkdir -p "$LEDGER" "$LEDGER/runs"; [ -f "$EVENTS" ] || : > "$EVENTS"; }
 
@@ -163,9 +165,31 @@ _start)
   ensure_dirs
   CUR=$(stage_of "$NN")
   if [ "$CUR" != "none" ]; then echo "章 $NN 已在台账（stage=$CUR）"; exit 1; fi
-  # 2026-11-17 复审 A1：新章 start 不再要求正文已存在——写手交付前正文本来就没有。
-  # blob 允许空（提取由 resume 完成）；正文已在（旧稿/覆盖场景）则照旧登记 blob。
+  # 2026-11-17：派工前规划依赖闸。缺 registry / card metadata / 完整依赖声明均 fail-closed。
+  CARD_PATH="$ROOT/$PROJ/$CFG_CARD_DIR/$(card_path "$NN")"
+  PLANNING_STATE="$LEDGER/planning_state.json"
+  python3 "$SCRIPTS/check_planning_dependencies.py" --state "$PLANNING_STATE" --card "$CARD_PATH" --chapter "$NN" || {
+    echo "[BLOCKED] 规划事实依赖未通过；不创建 WAIT_DISPATCH，不派工。" >&2
+    exit 2
+  }
+  # 每次 start 都必须消费 dispatch_preflight；正文不存在时记录绑定 body_state=absent/body_sha256=null，
+  # 只授权进入写作派工，不代表正文语义审查通过。
+  BODY_PATH="$ROOT/$PROJ/$CFG_MS/$(chapter_path "$NN")"
   B=$(body_blob "$NN")
+  REVIEW_RECORD="$LEDGER/review_records/$(python3 - "$CARD_PATH" << 'PY'
+import json,re,sys
+s=open(sys.argv[1],encoding="utf-8").read()
+m=re.search(r"<!--\s*planning-dependencies:\s*(.*?)\s*-->",s,re.S)
+if not m: sys.exit(2)
+aid=json.loads(m.group(1))["artifact_id"]
+if not isinstance(aid,str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}",aid) or ".." in aid: sys.exit(2)
+print(aid)
+PY
+).json"
+  python3 "$SCRIPTS/check_review_record.py" --state "$PLANNING_STATE" --card "$CARD_PATH" --body "$BODY_PATH" --record "$REVIEW_RECORD" --config "$CFG_PATH" --repo "$REPO" --ticket "$TICKET" --chapter "$NN" --scope dispatch_preflight || {
+    echo "[BLOCKED] dispatch_preflight 审查记录缺失或未通过；不写 start event。" >&2
+    exit 2
+  }
   if [ -n "$B" ]; then
     append_event "$NN" start "{\"body_blob\":\"$B\"}"; project_ledger
     echo "[WAIT_DISPATCH·暂停] 章 $NN 启动（现有正文 blob ${B:0:12}）。写手交付评论就绪后："
@@ -269,6 +293,24 @@ _check)
   [ -z "$DC" ] || [ "$DC" = "0" ] && { echo "章 $NN 无交付评论 id"; exit 1; }
   CUR=$(stage_of "$NN")
   case "$CUR" in WAIT_REVIEW|WAIT_VERDICT|GATE_PASS) ;; *) echo "章 $NN stage=$CUR——check 须在语义验收阶段后"; exit 1;; esac
+  # P1 #45：正文审查记录必须在 acceptance_check 之前验证；
+  # acceptance_check 自身会写事件，因此该校验失败必须保持 events/ledger 零变化。
+  BODY_PATH="$ROOT/$PROJ/$CFG_MS/$(chapter_path "$NN")"
+  CARD_PATH="$ROOT/$PROJ/$CFG_CARD_DIR/$(card_path "$NN")"
+  REVIEW_RECORD="$LEDGER/review_records/$(python3 - "$CARD_PATH" << 'PY'
+import json,re,sys
+s=open(sys.argv[1],encoding="utf-8").read()
+m=re.search(r"<!--\s*planning-dependencies:\s*(.*?)\s*-->",s,re.S)
+if not m: sys.exit(2)
+aid=json.loads(m.group(1))["artifact_id"]
+if not isinstance(aid,str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}",aid) or ".." in aid: sys.exit(2)
+print(aid)
+PY
+).json"
+  python3 "$SCRIPTS/check_review_record.py" --state "$LEDGER/planning_state.json" --card "$CARD_PATH" --body "$BODY_PATH" --record "$REVIEW_RECORD" --config "$CFG_PATH" --repo "$REPO" --ticket "$TICKET" --chapter "$NN" --scope manuscript_review || {
+    echo "[BLOCKED] reviewer manuscript_review 记录未通过；不写 acceptance_check/gate_pass event。" >&2
+    exit 2
+  }
   echo "[GATE] 运行验收闸……"
   GERR="$LEDGER/last_gate_stderr_$NN.log"
   GOUT=$(python3 "$SCRIPTS/acceptance_check.py" --num "$NN" --root "$ROOT" --config "$CFG_PATH" --ticket "$TICKET" --dispatch-comment "$DC" 2>"$GERR"); RC=$?

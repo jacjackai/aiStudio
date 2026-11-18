@@ -1,0 +1,17 @@
+{
+  "decision_id": "DEC-<unique-id>",
+  "verdict": "ACCEPT",
+  "fact_id": "F001",
+  "changed_fact_ids": [
+    "F001",
+    "F002"
+  ],
+  "source_ref": "EV-REVIEW-001",
+  "evidence_refs": [
+    "EV-CH03-001"
+  ],
+  "rationale": "证据支持该主张及其对后续规划的影响",
+  "actor_role": "novel-volume-architect",
+  "author_constraint_changes": [],
+  "authorization_ref": null
+}
