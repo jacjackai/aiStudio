@@ -8,3 +8,7 @@ __pycache__/
 
 # 双席总线的本地运行态（已处理评论 id 台账），不跨机器共享
 .collab/gpt-bus-state.json
+
+# 验证夹具工作目录（合成正文、fixture ledger、临时 trace）；这些只应存在于 /private/tmp，
+# 不应进版本库。2026-11-18 曾因未屏蔽而误提交 181 个文件到 main（含 1 份合成正文）。
+/teg4-work/projects/
