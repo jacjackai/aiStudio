@@ -1,0 +1,11 @@
+{
+ "verdict": "BLOCKED",
+ "run_id": "2912cd087cd6",
+ "missing": [
+  "第01章缺结构化判词行（「验收席判词：PASS——判定人：…；body-blob: …」）"
+ ],
+ "warnings": [],
+ "evidence_path": "/private/tmp/ac_n4/projects/FIXTURE-AC/ledger/runs/2912cd087cd6/evidence.json",
+ "body_blob": "e0d9e226dfb7e955c3020299ba1db514850cbf2a",
+ "checker_sha": "edc751e62f23570dac8b28eb4eb6751fef2d3684"
+}

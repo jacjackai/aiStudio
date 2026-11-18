@@ -1,0 +1,220 @@
+{
+ "run_id": "503598e192f8",
+ "chapter": "01",
+ "checked_at": "2026-11-18T02:18:08.330938+00:00",
+ "checker": {
+  "path": "/private/tmp/ac1/skills/novel-chapter-collab/scripts/acceptance_check.py",
+  "sha": "edc751e62f23570dac8b28eb4eb6751fef2d3684"
+ },
+ "targets": {
+  "正文": {
+   "path": "/private/tmp/ac1/projects/FIXTURE-AC/manuscript/第01章.md",
+   "exists": true,
+   "blob": "e0d9e226dfb7e955c3020299ba1db514850cbf2a"
+  },
+  "卡": {
+   "path": "/private/tmp/ac1/projects/FIXTURE-AC/outline/01.md",
+   "exists": true,
+   "blob": "10d633cbbb68abf0d9ee435bbacfa69406247ba3"
+  },
+  "keywords": {
+   "path": "/private/tmp/ac1/projects/FIXTURE-AC/keywords/kw-01.txt",
+   "exists": true,
+   "blob": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+  },
+  "回归清单": {
+   "path": "/private/tmp/ac1/projects/FIXTURE-AC/manuscript/reg.json",
+   "exists": true,
+   "blob": "fe51488c7066f6687ef680d6bfaa4f7768ef205c"
+  },
+  "物件台账": {
+   "path": "/private/tmp/ac1/projects/FIXTURE-AC/ledger/obj.json",
+   "exists": true,
+   "blob": "0637a088a01e8ddab3bf3fa98dbe804cbde1a0dc"
+  },
+  "验收记录": {
+   "path": "/private/tmp/ac1/projects/FIXTURE-AC/reviews/对话验收记录.md",
+   "exists": true,
+   "blob": "3ade3f7cb0f65181b10cd9fd7803ea9542c19e3a"
+  }
+ },
+ "mechecks": {
+  "verify_chapter": {
+   "cmd": [
+    "/Users/jack/Library/Application Support/office-raccoon/agent/box-agent-runtime/runtime/python/bin/python3",
+    "/private/tmp/ac1/skills/novel-chapter-collab/scripts/verify_chapter.py",
+    "/private/tmp/ac1/projects/FIXTURE-AC/manuscript/第01章.md",
+    "--min",
+    "600",
+    "--max",
+    "9000",
+    "--keywords-file",
+    "/private/tmp/ac1/projects/FIXTURE-AC/keywords/kw-01.txt"
+   ],
+   "rc": 0,
+   "stdout_full": "文件: /private/tmp/ac1/projects/FIXTURE-AC/manuscript/第01章.md\n总字符(含空白): 839\n去空白字符: 797  (下限 600, 目标上限 9000, 硬上限 18000, 在范围内)\n汉字数: 656\n硬边界词命中: 无\n结尾钩子(300字): \"四个小时换一次查清，不亏。\"\"你说得轻。\"周叔把外套重新搭回臂弯，\"记录谁写，谁挨这一句。你要真想报，就你写。\"阿岚看了他一眼。登记簿摊在两人中间，纸页被窗缝的风掀着角。她伸手把纸按住，笔尖落在第七行的空白处。\"我写。\"周叔怔了一下，没再说话。他弯腰拎起包，走到门口又停下：\"明早我七点到。\"\"好。\"门带上了。值班室里只剩下电铃的余音和监控屏上幽幽的红。阿岚拉开抽屉，取出登记簿的备份页，把五十三这个数字圈起来，在旁边写下自己的名字和时间。然后她坐在周叔刚才坐过的椅子上，翻开交接单的第一页，从头核对。窗外的车间灯一盏一盏灭下去，只剩她头顶这一盏还亮。登记簿翻到最后时，纸上多出一行——是她刚写的。\n{\"rc\": 0, \"chars_no_ws\": 797, \"total_chars\": 839, \"hanzi\": 656, \"hits\": {}, \"in_range\": true, \"over_target\": false, \"target_max\": 9000, \"hard_max\": 18000, \"trim_required\": false}\n",
+   "stderr_full": "",
+   "body_blob": "e0d9e226dfb7e955c3020299ba1db514850cbf2a",
+   "checker_sha": "8ce201459431a4b6d2cfc31c861a3cd9b85137b2"
+  },
+  "check_names": {
+   "cmd": [
+    "/Users/jack/Library/Application Support/office-raccoon/agent/box-agent-runtime/runtime/python/bin/python3",
+    "/private/tmp/ac1/skills/novel-chapter-collab/scripts/check_names.py",
+    "/private/tmp/ac1/projects/FIXTURE-AC/manuscript/第01章.md",
+    "--forbid",
+    "伊莲,阿棠"
+   ],
+   "rc": 0,
+   "stdout_full": "扫描 1 个文件，废名词 2 个，命中 0 处\n",
+   "stderr_full": "",
+   "body_blob": "e0d9e226dfb7e955c3020299ba1db514850cbf2a",
+   "checker_sha": "e82b7cefe5d445837633bbe9243b21eafd38ea15"
+  },
+  "check_word_gravity": {
+   "cmd": [
+    "/Users/jack/Library/Application Support/office-raccoon/agent/box-agent-runtime/runtime/python/bin/python3",
+    "/private/tmp/ac1/skills/novel-chapter-collab/scripts/check_word_gravity.py",
+    "/private/tmp/ac1/projects/FIXTURE-AC/manuscript/第01章.md",
+    "--banned",
+    "账,名单"
+   ],
+   "rc": 0,
+   "stdout_full": "== /private/tmp/ac1/projects/FIXTURE-AC/manuscript/第01章.md\n   高频双字组合（≥3 次）:\n     周叔 × 8\n     \"\" × 8\n     阿岚 × 7\n     \"你 × 6\n     \"周 × 6\n     \"阿 × 5\n     登记 × 4\n     记簿 × 4\n     下\" × 4\n     交接 × 3\n     门口 × 3\n     外套 × 3\n     什么 × 3\n     闸机 × 3\n     读数 × 3\n   禁用词: 全部为 0 ✓（概念清除验证通过）\n",
+   "stderr_full": "",
+   "body_blob": "e0d9e226dfb7e955c3020299ba1db514850cbf2a",
+   "checker_sha": "13a25c7f04a462338805dbdf5ed42b90c8fe1522"
+  },
+  "check_dialogue_shape": {
+   "cmd": [
+    "/Users/jack/Library/Application Support/office-raccoon/agent/box-agent-runtime/runtime/python/bin/python3",
+    "/private/tmp/ac1/skills/novel-chapter-collab/scripts/check_dialogue_shape.py",
+    "/private/tmp/ac1/projects/FIXTURE-AC/manuscript/第01章.md"
+   ],
+   "rc": 0,
+   "stdout_full": "== /private/tmp/ac1/projects/FIXTURE-AC/manuscript/第01章.md：通过\n   对话 0 轮｜润滑 0｜礼貌 0\n   问句占比 0｜最长连续发问 0 轮\n",
+   "stderr_full": "",
+   "body_blob": "e0d9e226dfb7e955c3020299ba1db514850cbf2a",
+   "checker_sha": "a15135b8121220f42fd3cb1ede5a669d44bab0c1"
+  },
+  "check_pov_order": {
+   "cmd": [
+    "/Users/jack/Library/Application Support/office-raccoon/agent/box-agent-runtime/runtime/python/bin/python3",
+    "/private/tmp/ac1/skills/novel-chapter-collab/scripts/check_pov_order.py",
+    "/private/tmp/ac1/projects/FIXTURE-AC/manuscript/第01章.md",
+    "--names",
+    "阿岚,周叔"
+   ],
+   "rc": 0,
+   "stdout_full": "== /private/tmp/ac1/projects/FIXTURE-AC/manuscript/第01章.md\n  [ ok ] 阿岚 首现 L3 叙述\n  [ ok ] 周叔 首现 L5 叙述\n--- POV 首现早于介绍：0 处（0＝通过；命中须回原文判语义）---\n",
+   "stderr_full": "",
+   "body_blob": "e0d9e226dfb7e955c3020299ba1db514850cbf2a",
+   "checker_sha": "fc4edfbac33053b5cbf022158a3aefb790a98011"
+  },
+  "check_object_state": {
+   "cmd": [
+    "/Users/jack/Library/Application Support/office-raccoon/agent/box-agent-runtime/runtime/python/bin/python3",
+    "/private/tmp/ac1/skills/novel-chapter-collab/scripts/check_object_state.py",
+    "--ledger",
+    "/private/tmp/ac1/projects/FIXTURE-AC/ledger/obj.json",
+    "/private/tmp/ac1/projects/FIXTURE-AC/manuscript/第01章.md"
+   ],
+   "rc": 0,
+   "stdout_full": "== /private/tmp/ac1/projects/FIXTURE-AC/manuscript/第01章.md：0 处候选（回原文核，不判退）\n合计 0 处候选（定位非判官）\n",
+   "stderr_full": "",
+   "body_blob": "e0d9e226dfb7e955c3020299ba1db514850cbf2a",
+   "checker_sha": "5b0eb05888fe48920474fa3b8312a1fd72fc8b43"
+  },
+  "check_regression": {
+   "cmd": [
+    "/Users/jack/Library/Application Support/office-raccoon/agent/box-agent-runtime/runtime/python/bin/python3",
+    "/private/tmp/ac1/skills/novel-chapter-collab/scripts/check_regression.py",
+    "--list",
+    "/private/tmp/ac1/projects/FIXTURE-AC/manuscript/reg.json",
+    "--chapter",
+    "01",
+    "--file",
+    "/private/tmp/ac1/projects/FIXTURE-AC/manuscript/第01章.md"
+   ],
+   "rc": 0,
+   "stdout_full": "无待检定点。\n",
+   "stderr_full": "",
+   "body_blob": "e0d9e226dfb7e955c3020299ba1db514850cbf2a",
+   "checker_sha": "6ea0dc40a2e1492892f604f97502b9dd10787cce"
+  },
+  "check_ghost_reference": {
+   "cmd": [
+    "/Users/jack/Library/Application Support/office-raccoon/agent/box-agent-runtime/runtime/python/bin/python3",
+    "/private/tmp/ac1/skills/novel-chapter-collab/scripts/check_ghost_reference.py",
+    "/private/tmp/ac1/projects/FIXTURE-AC/manuscript/第01章.md"
+   ],
+   "rc": 0,
+   "stdout_full": "== /private/tmp/ac1/projects/FIXTURE-AC/manuscript/第01章.md：0 处回指词命中（人工回原文核查）\n",
+   "stderr_full": "",
+   "body_blob": "e0d9e226dfb7e955c3020299ba1db514850cbf2a",
+   "checker_sha": "d1e2b465e8cea9b1d8d4632cf247ac16b9a48c45"
+  },
+  "check_terms": {
+   "cmd": [
+    "/Users/jack/Library/Application Support/office-raccoon/agent/box-agent-runtime/runtime/python/bin/python3",
+    "/private/tmp/ac1/skills/novel-chapter-collab/scripts/check_terms.py",
+    "/private/tmp/ac1/projects/FIXTURE-AC/manuscript/第01章.md"
+   ],
+   "rc": 0,
+   "stdout_full": "文件: /private/tmp/ac1/projects/FIXTURE-AC/manuscript/第01章.md\n参考语料: 0 个文件 / 0 个词\n疑似漂移（同后缀、等长、差 1 字；0 条）:\n  无\n{\"rc\": 0, \"new\": ['交接单', '值班室', '值班室门', '出登记簿', '备份页', '开交接单', '登记簿'], \"drift\": []}\n",
+   "stderr_full": "",
+   "body_blob": "e0d9e226dfb7e955c3020299ba1db514850cbf2a",
+   "checker_sha": "bde5342ffe97f8713c39dbefde8ac0b917e53ade"
+  }
+ },
+ "record": {
+  "body_blob_bound": "e0d9e226dfb7e955c3020299ba1db514850cbf2a",
+  "items": {
+   "交换动作单元清单及各单元场型": {
+    "status": "PASS",
+    "evidence": "值班室交接单前段，阿岚刷卡与周叔进门构成两个独立动作单元"
+   },
+   "拒绝后果句": {
+    "status": "PASS",
+    "evidence": "周叔「记录谁写，谁挨这一句」明确后果归属"
+   },
+   "证据 id": {
+    "status": "PASS",
+    "evidence": "EV-AC-01 交接班门禁流程"
+   },
+   "可指认损失判词": {
+    "status": "PASS",
+    "evidence": "若不上报，次日被问「为何知情未报」，责任人可指认到当班签署人"
+   },
+   "争议条目及裁决状态": {
+    "status": "PASS",
+    "evidence": "争议为是否上报，裁决为阿岚写说明，状态已闭环"
+   },
+   "连续四轮纯台词": {
+    "status": "N/A",
+    "evidence": "无对话人物"
+   },
+   "关系线落地": {
+    "status": "PASS",
+    "evidence": "阿岚与周叔从客套到分歧再到默认，关系变化可指认"
+   },
+   "声线同功能对换": {
+    "status": "N/A",
+    "evidence": "无对话人物"
+   }
+  },
+  "four_questions": 5,
+  "semantic_signed": {
+   "by": "fixture-reviewer",
+   "body_blob": "e0d9e226dfb7e955c3020299ba1db514850cbf2a",
+   "checker": "edc751e62f23"
+  }
+ },
+ "external": {
+  "dispatch_comment": {
+   "id": 6966457915,
+   "verified": true
+  }
+ },
+ "verdict": "PASS"
+}

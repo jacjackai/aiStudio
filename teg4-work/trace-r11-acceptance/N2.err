@@ -1,0 +1,15 @@
+[config] projects/FIXTURE-AC/ledger/pipeline_config.json
+[①] 目标齐（正文 blob e0d9e226dfb7；全部 blob 入证据包）
+[②] 机检 check_names rc=0 ✓
+[②] 机检 check_word_gravity rc=0 ✓
+[②] 机检 check_dialogue_shape rc=0 ✓
+[②] 机检 check_pov_order rc=0 ✓
+[②] 机检 check_object_state rc=0 ✓
+[②] 机检 check_regression rc=0 ✓
+[②] 机检 check_ghost_reference rc=0 ✓
+[②] 机检 check_terms rc=0 ✓
+[②] n-gram 跨章 0 ✓
+[③] 八项逐项状态行齐且无 FAIL ✓
+[④] 四问可识别回答 ✓
+[⑤] 结构化判词签字 ✓（判定人 fixture-reviewer）
+[⑥] 派工评论 GitHub 核实 ✓

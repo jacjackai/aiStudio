@@ -1,0 +1,12 @@
+{
+ "verdict": "BLOCKED",
+ "run_id": "dabb58183f07",
+ "missing": [
+  "keywords缺失: /private/tmp/ac_n2/projects/FIXTURE-AC/keywords/kw-01.txt（fail-closed：缺配置/缺记录不默认通过）",
+  "机检 verify_chapter rc=1（非零）——^^^^^^^^^^^^^^^^^^^^^^^\nFileNotFoundError: [Errno 2] No such file or directory: '/private/tmp/ac_n2/projects/FIXTURE-AC/keywords/kw-01.txt'\n（人工判后如属豁免登记标记）"
+ ],
+ "warnings": [],
+ "evidence_path": "/private/tmp/ac_n2/projects/FIXTURE-AC/ledger/runs/dabb58183f07/evidence.json",
+ "body_blob": "e0d9e226dfb7e955c3020299ba1db514850cbf2a",
+ "checker_sha": "edc751e62f23570dac8b28eb4eb6751fef2d3684"
+}

@@ -1,0 +1,11 @@
+{
+ "verdict": "BLOCKED",
+ "run_id": "cf2f6636527d",
+ "missing": [
+  "第01章八项全 N/A——无任何有效验收内容，不构成验收"
+ ],
+ "warnings": [],
+ "evidence_path": "/private/tmp/ac_n3/projects/FIXTURE-AC/ledger/runs/cf2f6636527d/evidence.json",
+ "body_blob": "e0d9e226dfb7e955c3020299ba1db514850cbf2a",
+ "checker_sha": "edc751e62f23570dac8b28eb4eb6751fef2d3684"
+}

@@ -1,0 +1,11 @@
+{
+ "verdict": "BLOCKED",
+ "run_id": "07b5b9118051",
+ "missing": [
+  "派工评论 6965785054 未能在 issue #38 核实"
+ ],
+ "warnings": [],
+ "evidence_path": "/private/tmp/ac1/projects/FIXTURE-AC/ledger/runs/07b5b9118051/evidence.json",
+ "body_blob": "e0d9e226dfb7e955c3020299ba1db514850cbf2a",
+ "checker_sha": "edc751e62f23570dac8b28eb4eb6751fef2d3684"
+}

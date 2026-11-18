@@ -1,0 +1,11 @@
+{
+ "verdict": "BLOCKED",
+ "run_id": "18e84fd4234a",
+ "missing": [
+  "第01章判词绑定 blob 与当前正文不一致——旧判词失效"
+ ],
+ "warnings": [],
+ "evidence_path": "/private/tmp/ac_n5/projects/FIXTURE-AC/ledger/runs/18e84fd4234a/evidence.json",
+ "body_blob": "e0d9e226dfb7e955c3020299ba1db514850cbf2a",
+ "checker_sha": "edc751e62f23570dac8b28eb4eb6751fef2d3684"
+}
