@@ -1,0 +1,75 @@
+# 逐文件 SHA256 对照（真源 vs 临时HOME安装位）
+
+## novel-spine-architect
+SKILL.md                                         0bd5603e4d65fa032a03aaeb493d7d7eb150211597d7725329ba52aa87d301b9 OK
+references/acceptance.md                         faf6d68bb9db3e79c41830e286eb58561aa0cdc7879acbf1d04ddec6721e644c OK
+references/anti-patterns.md                      10ec6a9c22c1867585fc7f1cf5d72ee077d9358821195f755cf55bfb1c6cf1b0 OK
+references/blood-flesh-checklist.md              a73770380b46a8aa50885e905e017ac311b44c488d98e3cb0af288d7f0c7f979 OK
+references/error-doctrine.md                     e996431559190f711968ba0b37b072aa591a88a91631d71ff9415bf5c37b5f35 OK
+references/genre-packs.md                        7a34b0a308205327886f96f4fba8f4485a4807aa1e775a2903fb36af712d8dc2 OK
+scripts/check_card.py                            b2a67846c6c174b94d996de896a9036957dfff480a3e3f48fd695113d637d1f3 OK
+scripts/legacy/check_card_impl_20261109.py       eb1aa71fa673f5436bb36523f04d19a67cca2c9c47034af934600e77b8d2b47a OK
+scripts/test_card.py                             fdf07781c1c1b06f830bc173057e29ac2bea594a5f85a44e3a0bd39126a738ca OK
+templates/card-v2.md                             3fa032bdde9aea4463d04c977011cf29d886a9f46fc0032646943e74555bd5f0 OK
+templates/conflict-layers.md                     bb93677c420df9684f738f146b8b3a0e1f490749225c2dcf9e228fa4a658904d OK
+templates/ensemble-map.md                        b249b172166b65ab90bb53dfdd226243eebfe933db44adf606c251199562720b OK
+templates/spine-v2.md                            2b9f75d6c51f064b3d36213db6b8ed53e950e27f8c5cc1858d6b00b1b5864dec OK
+
+## novel-dialogue
+SKILL.md                                         de87f854ceaeb84af383840e317b20732698743a431cb979c0dd2b39e631369b OK
+scripts/extract_candidates.py                    9decb19a7244d00c5b5999bda2e91a10fc9bc78a66a9470ed36b169600a667fc OK
+templates/dialogue-authorization-registry.md     d295c05fcf6720ea1301295aaa3e019657121759da3adb4c8a486c2b4f8f04a9 OK
+templates/dialogue-record.md                     a8047da0e72aceb847963e8a34a19e774f8b25e848d651d2cbc5d2acf5fc21c5 OK
+templates/dialogue-task-sheet.md                 1d9560f07ae85f4730a3c7cd638eace2a277d6ccb9d01398c3d4a81b01f41b88 OK
+templates/evidence-registry.md                   dbd7f865f5af9e3dc07a28231f56dd3bedb6c40fdc1b6b65e7af37510b0de7b0 OK
+
+## general-acceptance-ten-questions
+SKILL.md                                         3d14e91a29458717a78fd58c78909a2cc050cf6d281e286cef0ba98776914e0d OK
+
+## novel-chapter-collab
+SKILL.md                                         2025a86823a93b395bf23964f805a8e6fe2545130413c4de095a5a3edcc5ffe3 OK
+scripts/acceptance_check.py                      99d6be8cc4babae638f3a0ed9baf33e2c3204694799e49919f2322dae9d184de OK
+scripts/apply_planning_decision.py               b3b710a6099a3517821e41ad26914cc38c671aa30d2225ee3c0bf378912eb9fe OK
+scripts/chapter_pipeline.sh                      96e0d8dad4d35998e5f6a3b30c1e561dbe532e0a30353b1d85a6e4538b1283fc OK
+scripts/check_chapter_source.py                  cf603b9755e039fe26c040a0b56f5ef22079c0f531395eff3f485b6009619e9d OK
+scripts/check_dialogue_shape.py                  bfc30515c529bf5314481199b9390652d0f88c4ea4554ddd7842501c64cdd0bc OK
+scripts/check_dispatch.py                        791c92803a724a27a425844a7d0257fff8ba7d80b3a79faebfbbbf1e1491a5a4 OK
+scripts/check_fulfillment.py                     4a45cf68dba63f3ba1224efed04a6e9240611c38241566f072eae7840d63b37d OK
+scripts/check_ghost_reference.py                 42dfe48e772bc083d3d761190cf0b308bd8f70548ff16d11b931cbb464477448 OK
+scripts/check_keywords_vs_card.py                669489f2e6d865e2163c62b70497ae134b5deb5c9c5fe49139dc702d047f13e4 OK
+scripts/check_names.py                           c6941b65550b1731e316abac9fdb902e158da3656c3de6f183e24f457ba5f5ff OK
+scripts/check_object_state.py                    a5dfc9dbd6fb1ed037292ce448510356a3cde4ab37b70417a48caa8c75246725 OK
+scripts/check_pacing.py                          28e43f7e460438a5f79fa8f3a1fbff879032fc591e25631aa3212dacb3197b9a OK
+scripts/check_planning_dependencies.py           7fc72bd78923e2cee4201d8cde8f45db5cbe6e91d07fea600c0198bb451919b5 OK
+scripts/check_positive_evidence.py               673d83f12a341eb99a4568524abc7d1aef9f47ca18160c6f978f6a585180077e OK
+scripts/check_pov_order.py                       46cdcf95a911edeaf1af836513fbf43b088c23b310b3030a0f9c033ee066b4b8 OK
+scripts/check_regression.py                      f6252ae4279d1c8f3191a8020916e2fca9f5581b8197bb141e18fa87508194ea OK
+scripts/check_release.py                         e910126d01fc25d251456d44ae5f00c04a9f6fcc9dc30ed900cb53b8c804d7b8 OK
+scripts/check_review_record.py                   b545bb79320c286da3981933f1a1941ac894d959a1531bd4d1f0fed19be678a8 OK
+scripts/check_selfcheck.py                       ae2a9081aad5fdd14d631503c1c143ce0f8fd972659070c50550a70163298f6d OK
+scripts/check_shape_families.py                  0a56e200cba267fc6b2effe4e7d8bc1938e4136b2df529b224aee228bce0552f OK
+scripts/check_shared_source.sh                   7981e2e8e3434be8ab7f12687357efb0fad0b3beff5e061111fdd4bf41150d04 OK
+scripts/check_state_transition.py                ff7e0bb3c52b7747f6869629a3f9397f46e62c7b71b0c68e8ba09d5bce8bf82d OK
+scripts/check_structure_names.py                 70a84350ee05150fb92e7d6067c7c83774874fbc7052f4377cf67e2e9007a747 OK
+scripts/check_terms.py                           6e61f2c9e4be7ba0e9df23fba1e48c319dfd8704b70ec6b51659aa1921ed4fd6 OK
+scripts/check_word_gravity.py                    3dd1262df783d4c94c8536bc30fe5d0d8f98f08eda3d2d19801978c82d9ba019 OK
+scripts/knock_retry.sh                           508836bc058e453048fdd2a4dc9ce3b62555c5321e95f84e923c0cc9a1a94c73 OK
+scripts/measure_prose.py                         0f39f2b3b1a535293456a30604fe70b2d12caae3e0be8980dfa0a05e08fdfc1f OK
+scripts/nudge.sh                                 f1706e898efd770075a4077909bb01463c760c5c559073dec35f521fd50894da OK
+scripts/probe_seat.sh                            761b77b67c15a1765a1819eb8aab9d117a2c42f727a4683c871ffc57b542bbfa OK
+scripts/record_review.py                         9829654be0808c53ee06f917e53cd48fccf34fc27bace88fb70b4bb8ccfbad59 OK
+scripts/refresh_planning_artifact.py             5ce1bdc81c3ee34aec439e1532411c3037dd8daf4c21800f96cb0bb170acaf66 OK
+scripts/regression_p0lift.py                     699f5472b452e632d3a4a60f4de1ca3244d6d836d42f020e12dea1ca33c17511 OK
+scripts/regression_residual_coverage.py          efbb07c406870bc7cd61c34ae54d0d298913aba5308993066516edeab0b6b110 OK
+scripts/shape_families.py                        a8e86613fc0f2216fc2920f78a67c5dd1cb798b0581682dbc4521a2691a0d546 OK
+scripts/test_delivery_checks.py                  a46f0554b57cccabb6701c5772a6f4d7d8661a1702c36dd50ab511c782c98f39 OK
+scripts/test_dispatch_checks.py                  0b242a724dd5ef122c5c7da2802ee4e32e94a23b4cbe612731b08bc1678d67b9 OK
+scripts/test_review_record_gate.py               c2c69bcf235ae548a8be54ab37d2f2428ab3a0a898e6cbd916db22cee418e98b OK
+scripts/verify_chapter.py                        617fc07ec7b626d9a630294889fd391d2ff6d916e6945f1642e0028952e27ced OK
+scripts/wait_reply.sh                            59f48d8645f0808122366932a7cfbc76f24583ba70a74d16ed7d10992e888791 OK
+templates/dispatch-sheet.md                      7224d8d2f81006876fe55c9a7532d2b9a54550823a1021d59ce3e66db84d83b3 OK
+templates/pov-scene-table.md                     0800a5f013accbd6194f86d6b49df0665268047827d08ab90fe237773ad0f366 OK
+
+## novel-chapter-review
+SKILL.md                                         ad0d49a24bda9ebe4d892f604fb28f04a7d19fb6addf2202501faff771d3d737 OK
+
