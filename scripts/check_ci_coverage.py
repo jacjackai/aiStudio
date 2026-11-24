@@ -32,13 +32,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 # 已退役 / 不适用 CI 的测试件：必须写明原因与替代物
-EXEMPT = {
-    "skills/novel-spine-architect/scripts/test_card.py":
-        "被测主体 check_card.py 已于 2026-11-09 退役（唯一卡面闸改为 "
-        "skills/novel-chapter-collab/scripts/check_dispatch.py，原实现移入 "
-        "novel-spine-architect/scripts/legacy/）。该测试件随主体一同失效，"
-        "不应纳入 CI；如需恢复卡面回归，应为 check_dispatch.py 另写测试。",
-}
+#
+# 2026-11-20 SYS-1.0 阶段 4：原有一条针对 test_card.py 的豁免，说明写的是
+# 「该测试件随主体一同失效，不应纳入 CI」，与事实不符，已删除。现状：
+#   - test_card.py 现为「兼容入口」，不是卡面检查器：正文只有
+#     runpy.run_path(test_spine_contract.py)，转调新版契约测试；
+#     docstring 明写 "This is not a card checker."
+#   - 它已被 .github/workflows/novel-skill-contracts.yml 的
+#     「Run spine compatibility entry tests」步骤实际执行；
+#   - 因此 is_referenced() 判为已覆盖，根本走不到 EXEMPT 分支——
+#     那条豁免早已是死条目（既不生效、又会误导人以为它「不该进 CI」）。
+#    删除后本检查器的判定结果不变：仍 7/7 被 CI 调用。
+# 真正的卡面闸是 skills/novel-chapter-collab/scripts/check_dispatch.py，
+# 其回归在 test_dispatch_checks.py。日后确需豁免，在此登记原因与替代物。
+EXEMPT = {}
 
 PATTERNS = ("test_*.py", "regression_*.py")
 SKIP_DIRS = {".git", "legacy", "__pycache__", "node_modules", ".venv", "venv"}

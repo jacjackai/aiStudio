@@ -118,7 +118,7 @@ if __name__ == '__main__':
     if '--self-test' in sys.argv:
         import tempfile
         card = tempfile.NamedTemporaryFile('w', suffix='.md', delete=False, encoding='utf-8')
-        card.write('# 第06章　酒吧立威\n\n## 出场\n\n- 孙可可——主角\n- 阿箬（首现）\n- 许砚、阿岚不出场\n\n## 红线\n\n1. 废名不出现。\n\n## 其余自由\n\n自由。\n')
+        card.write('# 第06章　酒吧立威\n\n## 出场\n\n- 孙可可——主角\n- 阿箬（首现）\n- 许砚、阿岚不出场\n\n## 红线\n\n1. 废名不出现。\n\n## 执行边界与创作自由\n\n本卡约束分三类：必须满足、只规定结果、背景参考。自由。\n')
         card.close()
         kws = tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False, encoding='utf-8')
         kws.write('许砚\n阿岚\n阿箬\n')

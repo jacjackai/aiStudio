@@ -1,0 +1,63 @@
+name: Novel skill contracts
+
+on:
+  push:
+    paths:
+      - ".github/workflows/**"
+      - "scripts/**"
+      - "skills/**"
+      - "system/**"
+      - "AGENTS.md"
+      - "COLLAB.md"
+  pull_request:
+    paths:
+      - ".github/workflows/**"
+      - "scripts/**"
+      - "skills/**"
+      - "system/**"
+      - "AGENTS.md"
+      - "COLLAB.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  skill-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run spine planning contract tests
+        run: python skills/novel-spine-architect/scripts/test_spine_contract.py
+
+      - name: Run spine compatibility entry tests
+        run: python skills/novel-spine-architect/scripts/test_card.py
+
+      - name: Run chapter-card dispatch tests
+        run: python skills/novel-chapter-collab/scripts/test_dispatch_checks.py
+
+      - name: Run chapter delivery tests
+        run: python skills/novel-chapter-collab/scripts/test_delivery_checks.py
+
+      - name: Run review-record gate tests
+        run: python skills/novel-chapter-collab/scripts/test_review_record_gate.py
+
+      - name: Run P0-lift regression
+        run: python skills/novel-chapter-collab/scripts/regression_p0lift.py
+
+      - name: Run residual-coverage regression
+        run: python skills/novel-chapter-collab/scripts/regression_residual_coverage.py
+
+      - name: Check chapter pipeline shell syntax
+        run: bash -n skills/novel-chapter-collab/scripts/chapter_pipeline.sh
+
+      - name: Verify no test is left out of CI
+        run: python scripts/check_ci_coverage.py

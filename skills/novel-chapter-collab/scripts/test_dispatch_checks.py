@@ -1,19 +1,8 @@
 #!/usr/bin/env python3
-"""check_dispatch.py 取值样本（章节卡 v2 制，2026-11-09）。
-
-样组：
-  A 合格章节卡（四段齐全、梗概在软带、旧制零残留）→ rc 0
-  B 旧派工单六节样（含「必落事实清单」）→ rc 2，命中旧制残留
-  C 缺「出场」段 → rc 2
-  D 废名出卡（红线段外出现「伊莲」）→ rc 2；红线段内列出豁免
-  E 梗概过短（<80 字）→ rc 2
-  F 越软带不判退（260 字梗概）→ rc 0 + WARN
-  G --json 输出可解析
-
-用法：python3 test_dispatch_checks.py；全部通过 rc 0，任一失败 rc 1。
-"""
+"""章节卡 v2 checker 回归；全部使用合成卡，不读取项目正文。"""
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -22,139 +11,264 @@ HERE = pathlib.Path(__file__).resolve().parent
 CHECKER = HERE / "check_dispatch.py"
 RETIRED = "伊莲·维尔,伊莲,Elen,阿棠,梁秋禾,秋禾,梅姐,亚纶"
 
-GOOD_CARD = """# 第04章　中继室、黑帮货栈
+SUMMARY = (
+    "黑帮把扣来的中继箱交给宋也恢复。他先核对箱体编号和扣车清单，确认布条结仍压在把手内侧，"
+    "才拆开外壳检查线路。门禁记录显示他的权限只够查看本地一层，维护日志却留着早已废弃的旧中继地址。"
+    "那条预告送达的时间比车队抵达还早。宋也把记录抄下，决定交班前再查一次，预告是谁发的仍没有答案。宋也决定次日继续追查下去。"
+)
 
-> 规划依据：承接 v9-03 章末（中继箱单抬＋布条结把手内侧），兑现 P4 揭晓 04 端＋P5 念编号埋点；评价＝04 破「撞墙」形状换动手章；收编＝03 的布条结描述细节。
-> 翻页钩：读者读完迫切想知道宋也能否在暴怒的黑帮眼皮底下把泵修起来。
+GOOD_CARD = f"""# 第04章　中继室、黑帮货栈
+
+> 规划依据【必须填写】：承接上一章的中继箱单抬，兑现权限异常线索；本章只确认本地权限缺口，不揭示预告来源。读者可见的异常是维护日志时间早于车队抵达。本场由扣车清单与设备核验推进，线路排查可展开，幕后解释压缩。
+> 场景发动机【必须填写】：宋也想恢复中继箱；黑帮只给有限权限；他必须选择先修设备还是先查日志；章末权限缺口与预告时间矛盾不可逆地进入调查记录。
+> 翻页钩【必须填写】：宋也能否查出那条废弃地址是谁重新启用的？
 
 ## 梗概
 
-黑帮把扣来的那台中继箱交给宋也恢复。他把箱子和扣车清单对了一遍：清单上记着布条结压在把手内侧，箱子是原箱，没被换过，他念了一遍设备编号才动手拆修。恢复过程中他翻门禁和调度记录，发现自己的权限只够看本地这一层；维护日志里留着一只早就废弃的旧中继地址，而那条预告送到的时间比车队抵达还早。预告是谁发的，记录里没有答案。
+{SUMMARY}
 
 ## 出场
 
 - 宋也——黑帮货栈修理工
-- 黑帮技术人员——不命名
+- 黑帮技术人员——协助拆修
 
 ## 红线
 
 1. 废名不出现：伊莲、Elen、阿棠、梁秋禾、秋禾、梅姐、亚纶；无色情描写。
-2. 不提前揭示：预告是谁发的；宋也另有别的身份。
+2. 不提前揭示预告发送者。
 
-## 其余自由
+## 执行边界与创作自由
 
-除梗概事实与红线外全部写手自定，鼓励生活质感。
+本卡约束分三类：必须满足＝红线和固定事实；只规定结果＝规划推进结果，不规定台词动作；背景参考＝样例仅解释语境，不照抄场景。除此之外由写手自定。
+
+**世界观锚点【必须满足；样例仅背景参考】**
+- 配给点数过环扣转与实物交易并存；旧帆布袋为常见器物。
+
+**钟/期限【必须满足】**
+- 本章钟/期限＝轻钟：货车早晚两趟，下一趟在傍晚。
+- 到点后果＝傍晚车队离开后，本次设备核验窗口关闭。
+
+**B 档情绪事件【必须满足】**：
+- 宋也当场发火并摔下扳手；技术员被吓退，拒绝继续提供权限记录，造成调查延误。
+
+**资料指针【必须满足】**
+- 人物档案集＝projects/001_空心纪元/characters/；写手只读出场名单中的人物卡。
+- 写破/不写破＝由本卡红线与规划依据裁定；写手照卡执行。
+- 世界观读单＝projects/001_空心纪元/worldbuilding/底盘表.md。
+- 勿引旧版＝v9 人物总表、旧版章节卡。
 """
 
-LEGACY_SHEET = """# v9-03 派工单｜《交易棚、扣车道路》
-
-## 1. 章号／推进器／总字数预算
-
-- 章号：v9-03
-
-## 2. 必落事实清单
-
-| 事实 ID | 读者必须看见什么 |
-|---|---|
-
-## 3. 按簇预算
-
-| 事实簇 | 字数区间 |
-|---|---|
-
-## 4. 不可改动项
-
-- 因果先后：略
-"""
-
-MISSING_SECTION = """# 第05章　临时仓库、识别门
-
-## 梗概
-
-""" + "孙可可和亚伦去仓库取测距器，手续核不出毛病仓库却不放行，机器人明明绕开了他们，维修员报出来的却是无故障，最后看守收走登记页，测距器没取出来，两人空手回酒吧。" + """
-
-## 红线
-
-1. 无色情描写。
-
-## 其余自由
-
-全部写手自定。
-"""
-
-BANNED_LEAK = GOOD_CARD.replace("- 宋也——黑帮货栈修理工", "- 伊莲——黑帮货栈修理工")
-
-SHORT_GAIYAO = GOOD_CARD.split("## 出场")[0].replace(
-    "黑帮把扣来的那台中继箱交给宋也恢复。他把箱子和扣车清单对了一遍：清单上记着布条结压在把手内侧，箱子是原箱，没被换过，他念了一遍设备编号才动手拆修。恢复过程中他翻门禁和调度记录，发现自己的权限只够看本地这一层；维护日志里留着一只早就废弃的旧中继地址，而那条预告送到的时间比车队抵达还早。预告是谁发的，记录里没有答案。",
-    "宋也修箱子，发现记录有缺口。") + "## 出场" + GOOD_CARD.split("## 出场")[1]
-
-NO_NOTE_CARD = GOOD_CARD.replace(
-    "> 规划依据：承接 v9-03 章末（中继箱单抬＋布条结把手内侧），兑现 P4 揭晓 04 端＋P5 念编号埋点；评价＝04 破「撞墙」形状换动手章；收编＝03 的布条结描述细节。\n> 翻页钩：读者读完迫切想知道宋也能否在暴怒的黑帮眼皮底下把泵修起来。\n\n", "")
-
-LONG_GAIYAO = GOOD_CARD.replace(
-    "预告是谁发的，记录里没有答案。",
-    "预告是谁发的、权限缺口是谁留的，记录里都没有答案。宋也把能核对的都核对了一遍，把不能核对的记在心里，等天黑交班的时候再想一遍，看看有没有漏掉的地方可以明天接着查。他还把清单上的每一栏都对回了箱子本身，确认登记的人没有看走眼，也没有把别人的箱子错记到这一台上。")
-
-
-def run(args, text=None):
-    tmp = None
-    if text is not None:
-        tmp = tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8")
-        tmp.write(text)
-        tmp.close()
-        args = args + [tmp.name]
-    p = subprocess.run([sys.executable, str(CHECKER)] + args,
-                       capture_output=True, text=True)
-    return p
-
-
-def main() -> int:
-    results = []
-
-    p = run(["--retired", RETIRED], GOOD_CARD)
-    results.append(("A 合格卡 rc0", p.returncode == 0, p.stdout))
-
-    p = run([], LEGACY_SHEET)
-    results.append(("B 旧制拦截 rc2", p.returncode == 2 and "旧制残留" in p.stdout, p.stdout))
-
-    p = run([], MISSING_SECTION)
-    results.append(("C 缺出场 rc2", p.returncode == 2 and "出场" in p.stdout, p.stdout))
-
-    p = run(["--retired", RETIRED], BANNED_LEAK)
-    results.append(("D 废名出卡 rc2", p.returncode == 2 and "伊莲" in p.stdout, p.stdout))
-
-    p = run([], SHORT_GAIYAO)
-    results.append(("E 梗概过短 rc2", p.returncode == 2 and "梗概长度" in p.stdout, p.stdout))
-
-    p = run([], LONG_GAIYAO)
-    results.append(("F 越软带 WARN rc0", p.returncode == 0 and "WARN" in p.stdout, p.stdout))
-
-    p = run(["--json", "--retired", RETIRED], GOOD_CARD)
-    ok_json = False
+def run(text, *args):
+    with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as f:
+        f.write(text)
+        path = f.name
     try:
-        json.loads(p.stdout)
-        ok_json = p.returncode == 0
+        return subprocess.run([sys.executable, str(CHECKER), *args, path],
+                              capture_output=True, text=True)
+    finally:
+        pathlib.Path(path).unlink(missing_ok=True)
+
+def run_many(texts, *args, json_output=False):
+    paths = []
+    try:
+        for text in texts:
+            with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as f:
+                f.write(text)
+                paths.append(f.name)
+        cmd = [sys.executable, str(CHECKER), *args, *paths]
+        if json_output:
+            cmd.insert(2, "--json")
+        return subprocess.run(cmd, capture_output=True, text=True)
+    finally:
+        for path in paths:
+            pathlib.Path(path).unlink(missing_ok=True)
+
+
+def main():
+    checks = []
+    p = run(GOOD_CARD, "--retired", RETIRED)
+    checks.append(("A 完整合格卡", p.returncode == 0, p.stdout))
+
+    bad_comment = GOOD_CARD.replace("> 规划依据【必须填写】：", "> 规划依据【必须填写】：\n<!-- 翻页钩 规划依据 -->\n> 规划依据【必须填写】：")
+    p = run(bad_comment.replace("> 翻页钩【必须填写】：", ""), "--retired", RETIRED)
+    checks.append(("B 注释词面不得冒充正文字段且注释残留失败", p.returncode == 2 and "HTML 注释残留" in p.stdout and "翻页钩" in p.stdout, p.stdout))
+
+    p = run(GOOD_CARD.replace("> 场景发动机【必须填写】：", ""), "--retired", RETIRED)
+    checks.append(("C 缺场景发动机硬失败", p.returncode == 2 and "场景发动机" in p.stdout, p.stdout))
+
+    p = run(GOOD_CARD.replace("世界观读单＝projects/001_空心纪元/worldbuilding/底盘表.md。", "世界观读单＝。"), "--retired", RETIRED)
+    checks.append(("D 空字段硬失败", p.returncode == 2 and "世界观读单" in p.stdout, p.stdout))
+
+    p = run(GOOD_CARD.replace("第04章", "第01章").replace("> 翻页钩【必须填写】", "> 开卷钩【仅第01章必须填写】：第一屏出现即将关闭的检修窗口与设备异常。\n> 翻页钩【必须填写】"))
+    checks.append(("E 开卷章要求开卷钩", p.returncode == 0, p.stdout))
+
+    p = run(GOOD_CARD.replace("第04章", "第01章"))
+    checks.append(("F 开卷章缺钩硬失败", p.returncode == 2 and "开卷钩" in p.stdout, p.stdout))
+
+    p = run(GOOD_CARD.replace("第04章", "第05章").replace("> 翻页钩", "> 开卷钩：不应存在\n> 翻页钩"))
+    checks.append(("G 非开卷章禁止开卷钩", p.returncode == 2 and "非开卷章不得填写" in p.stdout, p.stdout))
+
+    p = run(GOOD_CARD.replace("钟/期限＝轻钟：货车早晚两趟，下一趟在傍晚。", "钟/期限＝无钟/空白拍；结构理由：本章为封闭空间余波章；报作者：已报作者。"))
+    checks.append(("H 已批准钟空白拍出口", p.returncode == 0, p.stdout))
+
+    p = run(GOOD_CARD.replace("钟/期限＝轻钟：货车早晚两趟，下一趟在傍晚。", "钟/期限＝无钟/空白拍。"))
+    checks.append(("I 无钟缺结构理由或报作者失败", p.returncode == 2 and "钟留空出口" in p.stdout, p.stdout))
+
+    legacy_card = GOOD_CARD.replace("## 执行边界与创作自由", "## 其余自由")
+    p = run(legacy_card)
+    checks.append(("J 旧 schema「其余自由」不再被接受",
+                   p.returncode == 2 and "执行边界与创作自由" in p.stdout, p.stdout))
+
+    mixed_schema = GOOD_CARD + "\n## 其余自由\n\n旧 schema 内容。\n"
+    p = run(mixed_schema)
+    checks.append(("J3 新旧混合 schema 硬失败",
+                   p.returncode == 2 and "未知章节标题" in p.stdout, p.stdout))
+
+    unknown_heading = GOOD_CARD + "\n## 任意未定义段落\n\n额外内容。\n"
+    p = run(unknown_heading)
+    checks.append(("J4 新 schema 含任意未知二级标题硬失败",
+                   p.returncode == 2 and "未知章节标题" in p.stdout, p.stdout))
+
+    new_with_metadata = GOOD_CARD + '\\n<!-- planning-dependencies: {"artifact_id":"test","chapter":"04"} -->\\n'
+    p = run(new_with_metadata)
+    checks.append(("J2 新 schema 允许规划依赖机器元数据注释",
+                   p.returncode == 0 and "[PASS] HTML 注释残留" in p.stdout, p.stdout))
+
+    long_card = GOOD_CARD.replace(SUMMARY, SUMMARY + " " + SUMMARY)
+    p = run(long_card)
+    checks.append(("K 梗概越目标带但在硬界内仅 WARN", p.returncode == 0 and "[WARN] 梗概长度" in p.stdout, p.stdout))
+
+    p = run(GOOD_CARD.replace(SUMMARY, "宋也修箱子。"))
+    checks.append(("L 梗概低于硬界失败", p.returncode == 2 and "梗概长度" in p.stdout, p.stdout))
+
+    p = run(GOOD_CARD, "--json", "--retired", RETIRED)
+    try:
+        valid_json = json.loads(p.stdout) and p.returncode == 0
     except json.JSONDecodeError:
-        pass
-    results.append(("G JSON 可解析", ok_json, p.stdout))
+        valid_json = False
+    checks.append(("M JSON 输出", valid_json, p.stdout))
 
-    p = run([], NO_NOTE_CARD)
-    results.append(("H 缺规划依据 WARN rc0", p.returncode == 0 and "规划依据" in p.stdout and "WARN" in p.stdout, p.stdout))
+    p = run(GOOD_CARD.replace("> 规划依据【必须填写】：", "> 规划依据【必须填写】：伊莲仅用于负向测试。\n> 规划依据【必须填写】："), "--retired", RETIRED)
+    checks.append(("N 废名仅红线段豁免", p.returncode == 2 and "废名出卡" in p.stdout, p.stdout))
 
-    NO_HOOK_CARD = GOOD_CARD.replace(
-        "> 翻页钩：读者读完迫切想知道宋也能否在暴怒的黑帮眼皮底下把泵修起来。\n", "")
-    p = run([], NO_HOOK_CARD)
-    results.append(("I 缺翻页钩 WARN rc0", p.returncode == 0 and "翻页钩" in p.stdout and "WARN" in p.stdout, p.stdout))
+    template_text = (HERE.parent / "templates" / "dispatch-sheet.md").read_text(encoding="utf-8")
+    required = ["## 执行边界与创作自由", "场景发动机", "翻页钩", "开卷钩",
+                "世界观锚点", "本章钟/期限", "B 档情绪事件", "人物档案集",
+                "写破/不写破", "世界观读单", "勿引旧版", "非开卷章", "验收同级核"]
+    template_ok = all(token in template_text for token in required)
+    checks.append(("O 模板实例化契约字段齐全", template_ok, "模板字段与术语定义齐全" if template_ok else "模板缺字段"))
+
+    p = run(GOOD_CARD.replace("> 规划依据【必须填写】：", ""))
+    checks.append(("P 缺规划依据硬失败", p.returncode == 2 and "规划依据" in p.stdout, p.stdout))
+
+    p = run(GOOD_CARD.replace("> 翻页钩【必须填写】：", ""))
+    checks.append(("Q 缺翻页钩硬失败", p.returncode == 2 and "翻页钩" in p.stdout, p.stdout))
+
+    p = run(GOOD_CARD + "\n必落事实清单\n")
+    checks.append(("R 旧派工单标记硬失败", p.returncode == 2 and "旧制残留" in p.stdout, p.stdout))
+
+    missing_section = GOOD_CARD.replace("## 出场\n\n- 宋也——黑帮货栈修理工\n- 黑帮技术人员——协助拆修\n\n", "")
+    p = run(missing_section)
+    checks.append(("S 缺少必需章节硬失败", p.returncode == 2 and "章节齐全" in p.stdout, p.stdout))
+
+    empty_redline = re.sub(r"## 红线[^\n]*[\s\S]*?## 执行边界与创作自由",
+                           "## 红线（≤4 行）\n\n\n## 执行边界与创作自由",
+                           GOOD_CARD, count=1)
+    p = run(empty_redline)
+    checks.append(("T 空红线段硬失败", p.returncode == 2 and "红线" in p.stdout and "为空" in p.stdout, p.stdout))
+
+    empty_cast = re.sub(r"## 出场\n[\s\S]*?## 红线",
+                        "## 出场\n\n\n## 红线", GOOD_CARD, count=1)
+    p = run(empty_cast)
+    checks.append(("U 空出场段硬失败", p.returncode == 2 and "出场" in p.stdout and "为空" in p.stdout, p.stdout))
+
+    unknown_empty = GOOD_CARD + "\n## 备注\n\n"
+    p = run(unknown_empty)
+    checks.append(("V 未定义的空二级标题也硬失败",
+                   p.returncode == 2 and "未知章节标题" in p.stdout, p.stdout))
+
+    p = run(GOOD_CARD.replace("宋也恢复", "宋也〈待填〉恢复", 1))
+    checks.append(("W 正文占位符残留硬失败", p.returncode == 2 and "占位符未填" in p.stdout, p.stdout))
+
+    comment_placeholder = GOOD_CARD + "\n<!-- 〈模板占位符〉 -->\n"
+    p = run(comment_placeholder)
+    checks.append(("X 注释内占位符仍按注释残留策略失败",
+                   p.returncode == 2 and "HTML 注释残留" in p.stdout, p.stdout))
+
+    # 正文跨行拼接不得把「伊」＋「莲」误判成连续废名。
+    cross_line = GOOD_CARD.replace("- 宋也——黑帮货栈修理工", "- 伊\n- 莲——黑帮货栈修理工", 1)
+    p = run(cross_line, "--retired", RETIRED)
+    checks.append(("Y 废名不得跨行拼接误伤", p.returncode == 0, p.stdout))
+
+    # Unicode 全角空格不计入有效梗概字数。
+    fullwidth_summary = "宋也。" * 20 + "　" * 25
+    p = run(GOOD_CARD.replace(SUMMARY, fullwidth_summary))
+    checks.append(("Z 全角空格不计入梗概字数", p.returncode == 2 and "梗概长度" in p.stdout, p.stdout))
+
+    p = run("\ufeff" + GOOD_CARD, "--retired", RETIRED)
+    checks.append(("AA UTF-8 BOM 标题正常识别", p.returncode == 0, p.stdout))
+
+    duplicate = GOOD_CARD + "\n## 红线\n\n1. 重复标题。\n"
+    p = run(duplicate)
+    checks.append(("AB 重复段头硬失败", p.returncode == 2 and "重复章节标题" in p.stdout, p.stdout))
+
+    p = run(GOOD_CARD)
+    checks.append(("AC 空废名词表显式 SKIP", p.returncode == 0 and "[SKIP] 废名出卡" in p.stdout, p.stdout))
+
+    # 用真实模板实例化，不用手写的裸标题替代模板标题。
+    template_text = (HERE.parent / "templates" / "dispatch-sheet.md").read_text(encoding="utf-8")
+    template_text = re.sub(r"<!--[\s\S]*?-->", "", template_text)
+    template_text = re.sub(r"^# 第NN章.*$", "# 第04章 模板实例化", template_text, flags=re.M)
+    template_text = re.sub(r"^> 开卷钩[^\n]*\n", "", template_text, flags=re.M)
+    template_text = re.sub(r"〈[^〉]*〉", "示例内容", template_text)
+    template_text = re.sub(r"## 梗概\n[\s\S]*?(?=\n## 出场)",
+                           "## 梗概\n\n" + SUMMARY + "\n", template_text, count=1)
+    p = run(template_text, "--retired", RETIRED)
+    checks.append(("AD 模板原样实例化（括注标题）过闸", p.returncode == 0, p.stdout))
+
+    # 多文件文本输出必须保留每个文件的结果，总退出码不能掩盖失败。
+    bad_card = GOOD_CARD.replace("> 翻页钩【必须填写】：", "")
+    p = run_many([GOOD_CARD, bad_card])
+    checks.append(("AE 多文件逐文件保留结果且总 rc 非零",
+                   p.returncode == 2 and "(rc=0)" in p.stdout and "(rc=2)" in p.stdout, p.stdout))
+
+    p = run_many([GOOD_CARD, bad_card], json_output=True)
+    try:
+        payload = json.loads(p.stdout)
+        multi_json_ok = (p.returncode == 2 and len(payload["files"]) == 2
+                         and payload["files"][0]["rc"] == 0
+                         and payload["files"][1]["rc"] == 2
+                         and payload["overall_rc"] == 2)
+    except (json.JSONDecodeError, KeyError, TypeError):
+        multi_json_ok = False
+    checks.append(("AF JSON 支持多文件并保留逐文件 rc", multi_json_ok, p.stdout))
+
+    # 三张 v4 真实卡仍是旧 schema（「其余自由」）。schema 单一化后 checker 明确拒绝；
+    # 不复制、不改写历史卡内容，只断言拒绝行为。新卡由新模板生成。
+    repo_root = HERE.parents[2]
+    real_cards = [
+        repo_root / "projects/001_空心纪元/outline/章节卡_重写版v4/v4-01.md",
+        repo_root / "projects/001_空心纪元/outline/章节卡_重写版v4/v4-02.md",
+        repo_root / "projects/001_空心纪元/outline/章节卡_重写版v4/v4-03.md",
+    ]
+    real_results = []
+    for card in real_cards:
+        p = subprocess.run([sys.executable, str(CHECKER), "--retired", RETIRED, str(card)],
+                           capture_output=True, text=True)
+        real_results.append((card.name, p.returncode, p.stdout))
+    real_ok = all(rc == 2 and "执行边界与创作自由" in output
+                  for _, rc, output in real_results)
+    checks.append(("历史 v4 旧 schema 卡被明确拒绝（不再兼容）",
+                   real_ok, "\n".join(f"{name} rc={rc}\n{out}" for name, rc, out in real_results)))
 
     failed = 0
-    for name, passed, out in results:
+    for name, passed, output in checks:
         print(f"[{'PASS' if passed else 'FAIL'}] {name}")
         if not passed:
             failed += 1
-            print(out)
-    print(f"{len(results) - failed}/{len(results)} 通过")
+            print(output)
+    print(f"{len(checks)-failed}/{len(checks)} 通过")
     return 1 if failed else 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

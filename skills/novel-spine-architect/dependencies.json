@@ -1,0 +1,24 @@
+{
+  "name": "novel-spine-architect",
+  "contract_version": 1,
+  "dependencies": [
+    {
+      "id": "novel-chapter-collab.dispatch-template",
+      "path": "skills/novel-chapter-collab/templates/dispatch-sheet.md",
+      "owner": "novel-chapter-collab",
+      "purpose": "唯一现行章节卡模板；本技能只引用，不复制或维护第二份 schema。"
+    },
+    {
+      "id": "novel-chapter-collab.dispatch-gate",
+      "path": "skills/novel-chapter-collab/scripts/check_dispatch.py",
+      "owner": "novel-chapter-collab",
+      "purpose": "唯一现行卡面结构闸；本技能不复制卡面 checker。"
+    },
+    {
+      "id": "writing-general-rules",
+      "path": "system/写作总则.md",
+      "owner": "system",
+      "purpose": "通用写作规则真源；本技能引用其规则，不复制正文。"
+    }
+  ]
+}
