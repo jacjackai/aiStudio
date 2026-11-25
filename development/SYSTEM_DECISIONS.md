@@ -79,6 +79,16 @@
 - **Rationale:** This resolves the earlier SYS-DEC-006 deferral and implements the autonomous production target in SYS-DEC-001 while preserving author primacy, hard constraints, traceability, and external-action controls.
 - **Consequences:** Skills and orchestration must follow the protocol; each material planning decision must retain evidence and provenance. Protocol adoption is a system-level target/contract, not proof that every runtime gate or workflow is already implemented. Verification remains governed by SYS-DEC-008.
 
+## SYS-DEC-011 — Eight capability subsystems are independent; workflow orchestration is optional
+
+- **Status:** CONFIRMED
+- **Decision:** Creative development, work construction, production planning, manuscript creation, independent review, work assembly, platform adaptation, and publication/serialization are eight distinct functional subsystems. Each may be invoked, developed, debugged, and validated independently within its responsibility boundary. A workflow orchestrator may combine them according to the user's goal, but is not a mandatory entry point and must not monopolize their capabilities.
+- **Direct invocation:** Existing works may go directly to independent review; existing outlines or manuscripts may go directly to the relevant planning or writing capability; completed works may go directly to assembly, platform adaptation, or publication preparation. Each subsystem asks only for inputs necessary to perform its own responsibility.
+- **Handoffs:** Data dependencies are allowed, but must be expressed through explicit input/output artifacts, version dependencies, preconditions, authorization boundaries, and failure semantics. Hidden workflow coupling is not an acceptable substitute for a contract.
+- **Orchestrator responsibility:** Understand the requested outcome, select and order applicable subsystems, pass artifacts and context, manage combined-workflow state, pause/resume, and handle exceptions. It does not replace specialist subsystem responsibilities or become the only route into them.
+- **Rationale:** The system must support both focused use of one capability on existing material and autonomous multi-capability production without forcing every task through a fixed pipeline.
+- **Consequences:** Requirements, architecture, and validation must separately cover independent subsystem use and composed workflows. A PASS in one mode does not prove the other.
+
 ## OPEN DECISIONS
 
 - **OPEN:** Development stage count, order, deliverables, and exit criteria.

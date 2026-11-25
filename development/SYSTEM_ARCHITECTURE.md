@@ -107,7 +107,37 @@ A path-level comparison between current skill instructions and the current branc
 
 The above path corrections do not certify runtime behavior. In particular, the dispatch-sheet planning-dependency marker contract still requires isolated runtime verification.
 
-## 8. Architecture principles
+## 8. Target functional architecture — independent subsystems and optional orchestration
+
+The target product exposes eight functional subsystems. These are capability boundaries, not mandatory sequential stages:
+
+| Subsystem | Responsibility | Example direct input | Primary output |
+|---|---|---|---|
+| Creative development | Analyze creative potential, weaknesses, conflicts, and development directions | Idea, premise, story seed | Creative analysis and viable directions |
+| Work construction | Establish work positioning, core conflicts, characters, world rules, and story structure | Idea or existing project materials | Work-design package and structural decisions |
+| Production planning | Translate work intent into volume plans, complete chapter outlines, and executable chapter tasks | Existing work design or outline | Versioned plans and chapter tasks |
+| Manuscript creation | Write or revise prose within the supplied intent, facts, and constraints | Chapter task or sufficiently specified revision request | Manuscript version |
+| Independent review | Review an existing work or manuscript without requiring the system to have produced it | Existing work, manuscript, or specified excerpt | Evidence-based review and recommendations |
+| Work assembly | Consolidate chapters, front/back matter, and delivery materials | Partial or complete manuscript set | Coherent complete-work package |
+| Platform adaptation | Adapt content, format, and metadata to a target platform | Existing work package and platform target | Platform-specific adaptation package |
+| Publication and serialization | Create, publish, update, and verify releases within authorization and technical limits | Adapted package and valid authorization | Release record and verified publication outcome |
+
+A user may invoke any applicable subsystem directly. For example, a user-supplied novel can go directly to independent review; an existing manuscript can go directly to work assembly or platform adaptation. Only the minimum inputs necessary for the selected responsibility may be required. Missing prerequisites must be reported specifically; they must not be used to force unrelated upstream work.
+
+The workflow orchestrator is an optional coordination layer, not a ninth specialist subsystem and not the system's sole entry point. When the user's goal requires multiple capabilities, it:
+
+1. identifies the requested outcome, existing materials, and authorization scope;
+2. selects and orders only the applicable subsystems;
+3. checks each subsystem's minimum inputs and passes explicit artifacts, context, and version dependencies;
+4. manages combined-workflow state, checkpoints, pause/resume, retries, and exception escalation;
+5. pauses at required author-decision or external-authorization boundaries;
+6. records input/output versions so subsystem results can be reused independently.
+
+The orchestrator must not duplicate specialist criteria, block direct subsystem invocation, or impose a full creative-to-publication pipeline on a focused task. Existing `novel-chapter-collab` is a chapter-production orchestrator; it is not evidence of a general orchestrator spanning all eight subsystems.
+
+Independent subsystem validation and composed-workflow validation are separate acceptance tracks. A subsystem passing its own direct-use tests does not prove orchestration works; an end-to-end workflow passing does not prove every subsystem can be invoked independently.
+
+## 9. Architecture principles
 
 - Keep module boundaries aligned with real responsibilities and ownership.
 - Define interfaces where modules actually exchange data or control.
@@ -116,6 +146,6 @@ The above path corrections do not certify runtime behavior. In particular, the d
 - Design for the end-to-end target without assuming all target capabilities exist today.
 - Prefer the smallest architecture that supports the next verified development increment; avoid speculative layers.
 
-## 9. Change control
+## 10. Change control
 
 Cross-system architecture decisions and alternatives belong in `SYSTEM_DECISIONS.md`. Module-specific architecture belongs in the module's own documentation. When a module boundary or interface changes, update the module source of truth and this document only if the cross-system map or contract is affected.

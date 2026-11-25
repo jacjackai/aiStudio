@@ -1,7 +1,6 @@
 # System Design Memo
 
 > Status: living discussion record; not yet a normative specification.
-> Branch: `refactor/system-development-layout`
 > Purpose: preserve confirmed goals, rationale, open questions, and historical evidence while system design is discussed.
 > Update rule: add decisions as soon as they are confirmed; distinguish confirmed facts, proposals, unresolved questions, and historical claims. Do not silently convert assumptions into requirements.
 
@@ -143,6 +142,16 @@ A subsequent all-ref audit established that the complete protocol exists on the 
 The protocol, its assessment template, and its T1–T8 manual acceptance matrix have been restored on the dedicated documentation branch. The protocol uses the English canonical path `system/creative-emergence-evaluation-protocol.md`. Skill references were aligned to that path. The five-question acceptance text already exists at `skills/novel-spine-architect/references/acceptance.md`; no duplicate copy was created. Reviewer guidance now states that the five questions are supplemental diagnosis and do not replace the three-question chapter main criterion.
 
 This documentation restoration does not certify the planning-dependency dispatch gate. The template/checker marker contract still requires isolated runtime verification before the branch is eligible for integration. The missing `novel-work-architect` and `novel-volume-architect` skills remain an unresolved architecture question.
+
+## 5.4 Confirmed architecture: independent subsystems + optional orchestration
+
+On 2026-11-26, the author confirmed that the system is composed of eight independently invokable functional subsystems: creative development, work construction, production planning, manuscript creation, independent review, work assembly, platform adaptation, and publication/serialization. Each subsystem may be called directly, developed, debugged, and validated independently within its own responsibility boundary.
+
+The workflow orchestrator is optional. It selects and combines subsystems when the user's goal requires a multi-capability workflow; it is not a mandatory entry point and does not replace specialist subsystem responsibilities. Existing material may be supplied directly to the relevant subsystem—for example, an existing novel may go straight to independent review.
+
+Subsystems may depend on one another's data, but handoffs must be explicit: input/output artifacts, version dependencies, preconditions, authorization boundaries, and failure semantics. Validation must separately prove direct subsystem invocation and composed workflow behavior. Neither validation track substitutes for the other.
+
+This decision is recorded as `SYS-DEC-011` in `SYSTEM_DECISIONS.md` and reflected in `SYSTEM_CHARTER.md`, `SYSTEM_REQUIREMENTS.md`, `SYSTEM_ARCHITECTURE.md`, and `SYSTEM_VALIDATION.md`.
 
 ## 6. Open questions
 

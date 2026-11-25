@@ -12,18 +12,21 @@ The system is intended to reduce the amount of routine human coordination requir
 
 ## 2. Ultimate target
 
-Given an author's creative idea, the system can autonomously complete:
-1. creative analysis and development;
-2. work planning and story design;
-3. platform and audience adaptation;
-4. ongoing manuscript production;
-5. quality evaluation and revision;
-6. work creation and formal publication;
-7. serialized updates and continued production.
+The system is a set of independently invokable novel-production capabilities, coordinated by an optional workflow orchestrator when a task benefits from combining them. The eight capability areas are:
+1. **Creative development** — analyze an idea, identify its potential and weaknesses, and develop viable directions.
+2. **Work construction** — establish positioning, core conflicts, characters, world rules, and the overall story design.
+3. **Production planning** — produce volume plans, a complete chapter outline, and executable chapter-level tasks.
+4. **Manuscript creation** — write or revise prose while preserving the applicable story facts, constraints, and continuity.
+5. **Independent review** — assess an existing work or manuscript and provide evidence-based findings and revision recommendations.
+6. **Work assembly** — organize chapters and materials into a complete, coherent deliverable.
+7. **Platform adaptation** — adapt an existing work to a target platform's content, format, and metadata requirements.
+8. **Publication and serialization** — create, publish, update, and verify releases where authorized and technically supported.
 
-The author may intervene at any stage. Such intervention is an available control mechanism, not a prerequisite for routine autonomous operation.
+Each capability must be usable on its own, with the minimum inputs required for its responsibility. A user may, for example, submit an existing novel directly for independent review without first invoking creative development or planning. The orchestrator is an optional coordination layer: it selects and orders capabilities for a requested combined outcome, passes explicit artifacts and version dependencies, and manages workflow state, pause/resume, and exceptions. It is neither a mandatory entry point nor a replacement for the capabilities it coordinates.
 
-This is the target state, not a statement that the current repository already implements the complete workflow.
+The author may intervene at any stage. Such intervention is an available control mechanism, not a prerequisite for routine autonomous operation. The eight capabilities are not a mandatory sequence for every task.
+
+This is the target state, not a statement that the current repository already implements the complete capability set or a general-purpose orchestrator.
 
 ## 3. Users and roles
 
@@ -36,6 +39,7 @@ Detailed agent roles and module ownership belong in architecture and module-leve
 ## 4. Core principles
 
 - **End-to-end autonomy:** design toward completion of the whole production lifecycle, not isolated feature demonstrations.
+- **Independent capabilities, optional orchestration:** every capability can be directly invoked; the orchestrator combines capabilities only when the user's goal calls for it.
 - **Optional author intervention:** do not require approval for every routine internal step.
 - **Author control:** preserve the ability to change creative direction, constraints, and platform choice.
 - **Author-centered quality:** the author's structured assessment is the primary quality-evaluation basis.

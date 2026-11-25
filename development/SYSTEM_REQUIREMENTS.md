@@ -29,7 +29,7 @@ The target workflow is:
 9. **Work creation and publication** — perform authorized external operations through lawful and stable technical paths.
 10. **Serialization and ongoing operation** — release updates, track progress, handle failures and continue production.
 
-The sequence is a capability map, not yet a prescribed implementation schedule. Stage boundaries and dependencies remain pending.
+The sequence is a capability map, not a prescribed implementation schedule or mandatory path for every request. The capabilities are grouped into eight independently invokable subsystems—creative development, work construction, production planning, manuscript creation, independent review, work assembly, platform adaptation, and publication/serialization. A user may directly invoke the subsystem relevant to existing material; a workflow orchestrator may optionally combine several subsystems when the requested outcome requires it. Stage boundaries and detailed dependencies remain pending.
 
 ## 3. Confirmed product-level requirements
 
@@ -42,6 +42,10 @@ The sequence is a capability map, not yet a prescribed implementation schedule. 
 | SYS-F-005 | Where appropriate, the system may support differentiated adaptations for multiple platforms. | CONFIRMED |
 | SYS-F-006 | Consequential external actions shall be governed by an explicit authorization policy. | CONFIRMED; policy details PENDING |
 | SYS-F-007 | The system shall report when lawful, stable publication automation is unavailable and shall not misrepresent an external action as successful. | CONFIRMED |
+| SYS-F-008 | Each of the eight novel-production capability areas shall be independently invokable, developed, debugged, and validated within its responsibility boundary. | CONFIRMED |
+| SYS-F-009 | A user shall be able to provide existing material directly to the relevant subsystem (for example, an existing novel to independent review) without being forced through unrelated upstream capabilities. | CONFIRMED |
+| SYS-F-010 | A workflow orchestrator may select, order, and combine subsystems for a user goal, while remaining optional and not monopolizing subsystem entry points. | CONFIRMED |
+| SYS-F-011 | Cross-subsystem handoffs shall use explicit input/output artifacts, version dependencies, preconditions, authorization boundaries, and failure semantics rather than implicit coupling. | CONFIRMED |
 | SYS-Q-001 | Author assessment shall be the primary basis for work-quality evaluation. | CONFIRMED |
 | SYS-Q-002 | Reader feedback and platform analytics may supplement evaluation but shall not be treated as primary intrinsic-quality criteria or core acceptance measures. | CONFIRMED |
 | SYS-Q-003 | Capability claims shall be bounded by the scope of the evidence actually obtained. | CONFIRMED |
