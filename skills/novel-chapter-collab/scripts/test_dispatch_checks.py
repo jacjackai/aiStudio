@@ -299,7 +299,9 @@ def main():
         multi_json_ok = False
     checks.append(("AF JSON 支持多文件并保留逐文件 rc", multi_json_ok, p.stdout))
 
-    # 历史项目卡不属于新系统验收输入；本测试不读取旧项目目录。\n\n    failed = 0
+    # 历史项目卡不属于新系统验收输入；本测试不读取旧项目目录。
+
+    failed = 0
     for name, passed, output in checks:
         print(f"[{'PASS' if passed else 'FAIL'}] {name}")
         if not passed:
