@@ -238,6 +238,7 @@ def main():
     template_text = re.sub(r"〈[^〉]*〉", "示例内容", template_text)
     template_text = re.sub(r"## 梗概\n[\s\S]*?(?=\n## 出场)",
                            "## 梗概\n\n" + SUMMARY + "\n", template_text, count=1)
+    unfilled_template_text = template_text
     metadata = {
         "artifact_id": "chapter-card-04", "chapter": "04", "plan_version": 1,
         "dependencies_complete": True, "fact_dependencies": [],
@@ -258,6 +259,9 @@ def main():
         "schema_version": 1, "plan_version": 1, "facts": [],
         "artifacts": [{**metadata, "status": "active"}]
     }
+    p = run_planning_dependencies(unfilled_template_text, synthetic_state)
+    checks.append(("AJ 未填写的模板元数据默认 fail-closed", p.returncode == 2 and "未声明依赖清单完整" in p.stdout, p.stdout))
+
     p = run_planning_dependencies(template_text, synthetic_state)
     checks.append(("AG 模板实例化卡通过规划依赖闸", p.returncode == 0 and "PASS" in p.stdout, p.stdout))
 
