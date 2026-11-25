@@ -105,7 +105,7 @@
 
 ## 6. 创作事实状态术语
 
-以下术语由`system/creative-emergence-evaluation-protocol.md`定义，本节只提供索引，不复制操作判据：
+以下术语由 `system/creative-emergence-evaluation-protocol.md` 定义，本节只提供索引，不复制操作判据：
 
 | 术语 | 规范含义 |
 |---|---|
@@ -129,6 +129,13 @@
 | `accepted_fact` | 已接受的事件、观察或人物认知事实 |
 | `accepted_interpretation` | 已经证据化接受的解释主张 |
 | `uncertain_interpretation` | 证据不足、暂不进入长期规划的解释 |
+| `rejected` | 已被评估拒绝、不作为有效事实源的主张 |
+### 6.1 规划制品状态
+
+以下是制品状态，不属于创作事实状态：
+
+| 术语 | 规范含义 |
+|---|---|
 | `STALE` | 依赖上游变更、不得继续派工的规划制品状态 |
 
 本节不改变第 1—5 节规划层级定义；具体评估与状态转换以《创作涌现评估协议》及项目 `ledger/planning_state.json` 为操作真源。
