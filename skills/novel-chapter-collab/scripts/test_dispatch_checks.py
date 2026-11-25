@@ -233,12 +233,12 @@ def main():
     # 用真实模板实例化：先提取机器元数据，再剥离普通 HTML 注释并恢复 marker。
     # 不用负向断言正则；[ \\t]* 可回退到零长度，从而误删带前导空格的合法 marker。
     template_text = (HERE.parent / "templates" / "dispatch-sheet.md").read_text(encoding="utf-8")
-    marker_match = re.search(r"<!--\\s*planning-dependencies:[\\s\\S]*?-->", template_text)
+    marker_match = re.search(r"<!--\s*planning-dependencies:[\s\S]*?-->", template_text)
     assert marker_match, "模板必须包含 planning-dependencies 机器元数据块"
     preserved_marker = marker_match.group(0)
-    template_text = re.sub(r"<!--[\\s\\S]*?-->", "", template_text)
+    template_text = re.sub(r"<!--[\s\S]*?-->", "", template_text)
     template_text = template_text.replace(
-        "# 第NN章", preserved_marker + "\\n\\n# 第NN章", 1
+        "# 第NN章", preserved_marker + "\n\n# 第NN章", 1
     )
     template_text = re.sub(r"^# 第NN章.*$", "# 第04章 模板实例化", template_text, flags=re.M)
     template_text = re.sub(r"^> 开卷钩[^\n]*\n", "", template_text, flags=re.M)
