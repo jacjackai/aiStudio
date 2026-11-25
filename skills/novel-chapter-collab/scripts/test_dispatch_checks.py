@@ -84,6 +84,21 @@ def run_many(texts, *args, json_output=False):
             pathlib.Path(path).unlink(missing_ok=True)
 
 
+def run_planning_dependencies(card_text, state):
+    checker = HERE / "check_planning_dependencies.py"
+    with tempfile.TemporaryDirectory() as directory:
+        root = pathlib.Path(directory)
+        card_path = root / "card.md"
+        state_path = root / "planning_state.json"
+        card_path.write_text(card_text, encoding="utf-8")
+        state_path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+        return subprocess.run(
+            [sys.executable, str(checker), "--state", str(state_path),
+             "--card", str(card_path), "--chapter", "04"],
+            capture_output=True, text=True
+        )
+
+
 def main():
     checks = []
     p = run(GOOD_CARD, "--retired", RETIRED)
@@ -215,16 +230,46 @@ def main():
     p = run(GOOD_CARD)
     checks.append(("AC 空废名词表显式 SKIP", p.returncode == 0 and "[SKIP] 废名出卡" in p.stdout, p.stdout))
 
-    # 用真实模板实例化，不用手写的裸标题替代模板标题。
+    # 用真实模板实例化：删除普通说明注释，但保留唯一机器元数据块。
     template_text = (HERE.parent / "templates" / "dispatch-sheet.md").read_text(encoding="utf-8")
-    template_text = re.sub(r"<!--[\s\S]*?-->", "", template_text)
+    template_text = re.sub(r"<!--[ \t]*(?!planning-dependencies:)[\s\S]*?-->", "", template_text)
     template_text = re.sub(r"^# 第NN章.*$", "# 第04章 模板实例化", template_text, flags=re.M)
     template_text = re.sub(r"^> 开卷钩[^\n]*\n", "", template_text, flags=re.M)
     template_text = re.sub(r"〈[^〉]*〉", "示例内容", template_text)
     template_text = re.sub(r"## 梗概\n[\s\S]*?(?=\n## 出场)",
                            "## 梗概\n\n" + SUMMARY + "\n", template_text, count=1)
+    metadata = {
+        "artifact_id": "chapter-card-04", "chapter": "04", "plan_version": 1,
+        "dependencies_complete": True, "fact_dependencies": [],
+        "dependency_audit": {
+            "start_state": True, "core_events": True, "redlines": True, "end_state": True,
+            "reviewed_by": "novel-chapter-planner", "source_ref": "synthetic-test-source"
+        }
+    }
+    template_text = re.sub(
+        r"<!--[ \t]*planning-dependencies:[\s\S]*?-->",
+        "<!-- planning-dependencies: " + json.dumps(metadata, ensure_ascii=False) + " -->",
+        template_text, count=1
+    )
     p = run(template_text, "--retired", RETIRED)
-    checks.append(("AD 模板原样实例化（括注标题）过闸", p.returncode == 0, p.stdout))
+    checks.append(("AD 模板实例化保留机器元数据并通过卡面闸", p.returncode == 0, p.stdout))
+
+    synthetic_state = {
+        "schema_version": 1, "plan_version": 1, "facts": [],
+        "artifacts": [{**metadata, "status": "active"}]
+    }
+    p = run_planning_dependencies(template_text, synthetic_state)
+    checks.append(("AG 模板实例化卡通过规划依赖闸", p.returncode == 0 and "PASS" in p.stdout, p.stdout))
+
+    without_marker = re.sub(r"<!--[ \t]*planning-dependencies:[\s\S]*?-->", "", template_text, count=1)
+    p = run_planning_dependencies(without_marker, synthetic_state)
+    checks.append(("AH 缺失机器元数据被规划依赖闸拒绝", p.returncode == 2 and "当前 0" in p.stdout, p.stdout))
+
+    duplicate_marker = template_text + "\n" + re.search(
+        r"<!--[ \t]*planning-dependencies:[\s\S]*?-->", template_text
+    ).group(0)
+    p = run_planning_dependencies(duplicate_marker, synthetic_state)
+    checks.append(("AI 重复机器元数据被规划依赖闸拒绝", p.returncode == 2 and "当前 2" in p.stdout, p.stdout))
 
     # 多文件文本输出必须保留每个文件的结果，总退出码不能掩盖失败。
     bad_card = GOOD_CARD.replace("> 翻页钩【必须填写】：", "")
