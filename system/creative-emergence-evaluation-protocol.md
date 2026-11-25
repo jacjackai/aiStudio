@@ -1,126 +1,132 @@
 # Creative Emergence Evaluation Protocol
 
-> 状态：跨技能强制协议 v1.0
-> 适用范围：作品规划、分卷规划、章节规划、正文创作、独立审稿与生产编排。
+> Status: mandatory cross-skill protocol v1.0
+> Scope: work planning, volume planning, chapter planning, prose creation, independent review, and production orchestration.
+> Authority: adopted by SYS-DEC-009; implementation status must be assessed separately under SYS-DEC-008.
 
-## 1. 四类事实与提案
+## 1. Four classes of facts and proposals
 
-| 类别 | 定义 | 效力 |
+| Class | Definition | Effect |
 |---|---|---|
-| 规划预期 | 当前方案希望发生的方向 | 可被新证据挑战；偏离本身不构成缺陷 |
-| 正文事实 | 已进入当前有效且被项目接受的正文的故事事实 | 后续创作必须连续承接；改变须显式修订或获授权重构 |
-| 作者硬约束 | 作者明确标记为不可越过的条件 | 任何技能不得自行覆盖；可提出修改建议，须作者明确批准 |
-| PLANNER_ACCEPTED | 对应层级规划技能在委托范围内证据化接受并发布的规划版本 | 不等同于作者逐项批准；仍受作者硬约束与已接受正文约束 |
-| 涌现提案 | 写作中产生、尚未完成评估或授权的新事实／新方向 | 是候选，不自动成为长期规划或已批准设定 |
+| Planning expectation | A direction the current plan intends to pursue | May be challenged by new evidence; deviation alone is not a defect |
+| Prose fact | A story fact in the currently valid, project-accepted prose | Later writing must maintain continuity; changing it requires an explicit revision or authorized reconstruction |
+| Author hard constraint | A condition the author explicitly marks as non-negotiable | No skill may override it; a proposed change requires the author's explicit approval |
+| PLANNER_ACCEPTED | An evidence-supported planning version accepted and published by the planning role at the corresponding level within its delegated remit | Does not mean item-by-item author approval; remains subordinate to author hard constraints and accepted prose facts |
+| Emergence proposal | A new fact or direction generated during writing but not yet evaluated or authorized | A candidate, not automatically a long-term plan or approved setting |
 
-“已写出”与“已成为项目有效事实”不是同一状态。正文仍在审查或入库流程中时，新增事实应标记为候选事实；不得把草稿中的偶然内容直接传播为 canon。
+“Written” and “accepted as a valid project fact” are different states. While prose remains under review or ingestion, new facts must be marked as candidate facts; accidental draft content must not be propagated as canon.
 
-### 1.1 事实原子与认知边界
+### 1.1 Atomic facts and epistemic boundaries
 
-每条事实必须拆成可独立核验的最小主张，并标注 `claim_type`：
-- `event`：世界中实际发生的事件。
-- `observation`：视角人物或读者直接观察到的内容；观察不自动证明其解释。
-- `interpretation`：对观察、证据或事件的解释，必须单独登记。
-- `character_belief`：人物相信、误认或怀疑的内容；可确认“人物持有该信念”，不等于确认信念内容为客观真相。
+Each fact must be decomposed into the smallest independently verifiable claim and tagged with `claim_type`:
+- `event`: an event that actually occurred in the story world.
+- `observation`: what a viewpoint character or reader directly observes; observation does not automatically prove its interpretation.
+- `interpretation`: an explanation of an observation, evidence, or event; it must be registered separately.
+- `character_belief`: what a character believes, mistakes, or suspects; confirming the belief does not confirm its content as objective truth.
 
-决策记录必须按 `system/templates/planning-decision.example.json` 提供唯一 decision_id、verdict、source_ref、evidence_refs 与 rationale；ACCEPT 的 fact_id 必须包含于 changed_fact_ids，changed_fact_ids 列出本次全部状态变更事实。HOLD 必须绑定 fact_id。作者硬约束变更须提供匹配作者身份、approved 状态及 constraint_ids 范围的 authorization_ref。
+Decision records must follow `system/templates/planning-decision.example.json` and include a unique decision_id, verdict, source_ref, evidence_refs, and rationale. For ACCEPT, fact_id must be included in changed_fact_ids, which lists all fact-state changes in the decision. HOLD must bind to fact_id. Changing an author hard constraint requires an authorization_ref matching the author's identity, approved status, and constraint_ids scope.
 
-事实状态由 `planning_state.json` 统一登记：`draft_candidate`、`accepted_fact`、`accepted_interpretation`、`uncertain_interpretation`、`rejected`。例如，“看见纸片上有‘沈’字”与“纸片指向父亲”必须是两条不同主张。
+Fact states are registered in `planning_state.json`: `draft_candidate`, `accepted_fact`, `accepted_interpretation`, `uncertain_interpretation`, and `rejected`. For example, “the note visibly bears the character 沈” and “the note points to the father” are separate claims.
 
-## 2. 基本原则
+## 2. Core principles
 
-评估对象是新发展对故事整体的贡献，不是写手是否服从旧规划。
+The evaluation target is the contribution of a new development to the whole story, not whether the writer obeyed an old plan.
 
-- 规划偏离不自动加分，也不自动扣分。
-- 新奇、意外、残酷、反转幅度均不等于质量。
-- 符合规划也不等于质量优秀。
-- 评估必须比较原规划、新发展与可行的第三方案。
-- 必须给出正文锚点、既有事实或因果证据；不能只写“精彩”“不合理”。
-- 不能用当前章节的刺激感抵消长线人物、世界规则或因果链的破坏。
+- Deviation from a plan is neither an automatic reward nor an automatic penalty.
+- Novelty, surprise, cruelty, and reversal magnitude are not quality by themselves.
+- Conformity to a plan does not guarantee quality.
+- Evaluation must compare the original plan, the new development, and a feasible third option.
+- Claims must be anchored in prose, established facts, or causal evidence; “exciting” and “illogical” are not sufficient.
+- Immediate chapter excitement cannot compensate for damage to long-term character, world rules, or causal structure.
 
-## 3. 六维评估
+## 3. Six evaluation dimensions
 
-每项给出 STRONG / ADEQUATE / WEAK / BROKEN / UNCERTAIN，并附证据。不得简单求平均分。
+Rate each dimension STRONG / ADEQUATE / WEAK / BROKEN / UNCERTAIN and attach evidence. Do not calculate a simple average.
 
-1. **因果成立**：是否由已建立的前因、行动、信息和代价自然导出？是否依赖巧合、作者之手或临时补设定？
-2. **人物成立**：选择是否符合人物当前欲望、恐惧、认知、能力、关系和处境？转变是否有足够过程？
-3. **冲突增值**：是否增加有效阻力、两难、代价或权力变化？是否只是方便地消除问题？
-4. **认知增值**：是否带来有意义的新理解、重释既有事实或改变读者判断？单纯隐瞒信息不自动算增值。
-5. **后续再生**：是否产生可持续、可兑现的后续行动与冲突？是否只是一次性震撼？
-6. **整体兼容**：是否强化作品承诺、主题、世界规则和人物弧线？对其他角色、伏笔、卷末和跨卷结构的代价是否可承受？
+1. **Causal validity**: Does the development follow from established causes, actions, information, and costs? Does it rely on coincidence, authorial convenience, or ad hoc world-building?
+2. **Character validity**: Does the choice fit the character's current desires, fears, knowledge, abilities, relationships, and circumstances? Is there sufficient process for a change?
+3. **Conflict gain**: Does it add meaningful resistance, dilemmas, costs, or shifts in power? Does it merely remove a problem conveniently?
+4. **Cognitive gain**: Does it create meaningful understanding, reinterpret established facts, or change the reader's judgment? Mere concealment of information is not automatically a gain.
+5. **Generative continuation**: Does it create sustainable, actionable future behavior and conflict, or only a one-off shock?
+6. **Global compatibility**: Does it strengthen the work's promise, themes, world rules, and character arcs? Are costs to other characters, foreshadowing, volume endings, and cross-volume structure acceptable?
 
-### 3.1 硬性阻断
+### 3.1 Hard blockers
 
-以下任一成立，当前版本不得判为优质涌现：
+The current version cannot be rated as a high-quality emergence if any of the following holds:
 
-- 违反仍有效的作者硬约束，且作者尚未明确批准变更；
-- 与已接受正文事实直接矛盾，却未提出并执行明确修订／重构方案；
-- 核心因果链断裂，关键行为缺少可成立动机或必要能力；
-- 依赖违反已确立世界规则的便利例外，且没有可信解释或代价；
-- 造成无法通过合理局部修复解决的重大连续性破坏。
+- It violates an active author hard constraint without the author's explicit approval.
+- It directly contradicts an accepted prose fact without a clearly proposed and executed revision/reconstruction plan.
+- Its core causal chain is broken, or a key action lacks viable motivation or necessary capability.
+- It depends on a convenient exception to established world rules without a credible explanation or cost.
+- It causes major continuity damage that cannot be resolved through reasonable local repair.
 
-硬性阻断不意味着创意永远不可用：可以作为提案交作者重新考虑，或改造为第三方案；但不能自动生效。
+A hard blocker does not make an idea permanently unusable. It may be submitted to the author for reconsideration or transformed into a third option, but it cannot take effect automatically.
 
-## 4. 三路径反事实比较
+## 4. Three-path counterfactual comparison
 
-每次中等以上影响的涌现，至少比较：
+For every emergence with medium or greater impact, compare at least:
 
-- **A 原规划路径**：原方案解决什么、缺陷是什么、继续执行的成本是什么。
-- **B 新涌现路径**：正文实际产生什么、增加了什么价值、引入什么损失。
-- **C 第三方案**：能否保留新发展最有价值的部分，同时修复其缺陷；是否有更好的组合。
+- **A — Original plan**: what the original approach solves, its weaknesses, and the cost of continuing it.
+- **B — Emergent path**: what actually appeared in the prose, the value it adds, and the losses it introduces.
+- **C — Third option**: whether the most valuable part of the new development can be retained while repairing its weaknesses, or whether a better combination exists.
 
-若 B 仅在“更意外”上胜过 A，不能据此接受。第三方案不是强制必须创造；若确实不存在，写明理由。
+If B beats A only by being more surprising, that is not sufficient for acceptance. A third option need not be invented when none is viable; state why.
 
-## 5. 三种判定与动作
+## 5. Three dispositions and actions
 
-### ACCEPT — 优质涌现
-最低条件：因果与人物维度无 BROKEN；无未解决硬性阻断；冲突增值、认知增值、后续再生、整体兼容中至少两项有明确实质收益；收益大于已识别代价。
+### ACCEPT — valuable emergence
 
-动作：写明接受理由、事实状态、影响层级、变更事实 ID 和下游影响范围。规划技能对职责范围内的结构变更拥有默认委托决策权；只有明确触及有效作者硬约束时才请求作者授权。
+Minimum conditions: neither causal validity nor character validity is BROKEN; no unresolved hard blocker; at least two of conflict gain, cognitive gain, generative continuation, and global compatibility show concrete benefit; benefits exceed identified costs.
 
-### REJECT — 有害涌现
-适用：新发展有明确硬伤，或相较原规划没有净收益且损害故事逻辑／质量。
+Action: record the reason for acceptance, fact state, impact level, changed fact IDs, and downstream scope. Planning roles have default delegated authority to make structural changes within their remit; author authorization is required only when an active author hard constraint would be changed or another reserved authority boundary is reached.
 
-动作：退回写手修正。修订令必须包含正文定位、问题证据、违反的事实／因果、修复目标和允许的改动范围。不得只写“偏离大纲，恢复原稿”。
+### REJECT — harmful emergence
 
-### HOLD — 待定涌现
-适用：价值可能存在但证据不足、后续影响不清或关键维度 UNCERTAIN。
+Use when the new development has a clear defect, or provides no net benefit over the original plan while damaging story logic or quality.
 
-动作：自动登记为 HOLD；不写入长期规划。列出缺失证据、最小补证方式、可试写范围和触发条件。只阻断明确依赖该候选事实的任务；无关任务继续。只有不存在安全替代路径且涉及作者硬约束时才升级作者。
+Action: return it to the writer for correction. The revision instruction must include the prose location, evidence, violated fact or causal relation, repair objective, and permitted change scope. “It deviates from the outline; restore the old draft” is not sufficient.
 
-## 6. 影响层级与变更传播
+### HOLD — unresolved emergence
 
-- **章节级**：只改变本章局部事件、场景或章末状态，不改变卷内章序与核心因果。
-- **分卷级**：改变人物生死、重要关系、章节顺序、卷内因果、节奏、伏笔兑付或卷末状态。
-- **作品级**：改变核心概念、世界基本规则、主线、核心人物弧线、跨卷承诺或结局方向。
-- `projects/<project>/ledger/planning_state.json` 是规划事实、依赖和制品状态的单一机器可读真源；章节卡必须声明完整的事实依赖清单。
-- ACCEPT 后只将依赖变更事实的下游制品标记为 STALE；依赖清单完整且与变更事实无交集的制品自动登记为兼容，不做全库失效。依赖声明不完整的制品按 STALE 处理。
-- 派工前运行 `check_planning_dependencies.py`；缺失事实 ID、未接受的 required 依赖、STALE 卡或未完成兼容复核均 fail-closed。
+Use when value is plausible but evidence is insufficient, downstream effects are unclear, or a key dimension is UNCERTAIN.
 
-## 7. 最小评估记录
+Action: register HOLD automatically; do not write it into long-term planning. List missing evidence, the minimum way to obtain it, a safe trial-writing scope, and trigger conditions. Block only tasks that explicitly depend on the candidate fact; unrelated work continues. Escalate to the author only when no safe alternative exists and the issue touches an author hard constraint or another reserved author decision.
 
-必须记录：emergence_id、chapter、prose_ref、source_anchor、change_summary、change_class、fact_id、claim_type、fact_status、evidence_refs、A/B/C 比较、六维判定、hard_blockers、verdict、rationale、required_actions、changed_fact_ids、affected_artifacts、author_escalation_required。可用 Markdown 或 YAML，但字段含义不得省略。标准记录模板见 system/templates/emergence-assessment.md；局部即兴不强制填满模板。
+## 6. Impact levels and change propagation
 
-## 8. 事实状态转换
+- **Chapter level**: changes only local events, scenes, or chapter-end state without changing volume chapter order or core causality.
+- **Volume level**: changes a character's survival, a major relationship, chapter order, volume causality, pacing, foreshadowing payoff, or volume-end state.
+- **Work level**: changes the core concept, fundamental world rules, main plot, core character arcs, cross-volume promises, or ending direction.
+- `projects/<project>/ledger/planning_state.json` is the single machine-readable source of truth for planning facts, dependencies, and artifact state; chapter cards must declare complete fact dependencies.
+- After ACCEPT, mark only downstream artifacts dependent on changed facts as STALE. Artifacts with complete dependency declarations and no overlap with changed facts are automatically recorded as compatible; do not invalidate the entire repository. Artifacts with incomplete dependency declarations are treated as STALE.
+- Run `check_planning_dependencies.py` before dispatch. Missing fact IDs, unaccepted required dependencies, STALE cards, or incomplete compatibility review must fail closed.
 
-- 正文中新产生的事实先标记为 draft_candidate；写手完成正文不自动使其成为 canon。
-- 正文章节经独立内容审查、既有机械验收并完成项目 commit 后，事件与观察可登记为 `accepted_fact`；解释须有独立证据和规划判定后才可登记为 `accepted_interpretation`。
-- 人物说出或相信某个判断，只能直接证明其表达／信念；不得自动证明判断内容为客观事实。
-- 涌现提案的 ACCEPT 是“该发展值得纳入后续规划”的判断，不等同于章节验收 PASS，也不自动改变作者硬约束。职责范围内的规划更新可由对应规划技能自主完成。
-- HOLD 不写入长期规划。只阻断明确依赖该候选事实的后续派工；独立任务继续。补证满足条件后重新评估，不要求作者逐条确认。
-- REJECT 的正文版本不得作为已接受事实源；完成修订并复审后，以新正文版本重新判断事实状态。
-- 任何对已接受事实的重构都必须有明确变更记录，注明旧事实如何处理、哪些正文需要回改及其版本绑定。
+## 7. Minimum evaluation record
 
-## 9. 权限边界
+Record: emergence_id, chapter, prose_ref, source_anchor, change_summary, change_class, fact_id, claim_type, fact_status, evidence_refs, A/B/C comparison, six-dimension assessment, hard_blockers, verdict, rationale, required_actions, changed_fact_ids, affected_artifacts, and author_escalation_required. Markdown or YAML may be used, but field meanings must not be omitted. The standard record template is `system/templates/emergence-assessment.md`; a local improvisation need not fill every field.
 
-- 写手可以创作、发现、提出，不给自己认证。
-- 审稿技能识别事实、偏离、质量问题与潜在涌现；给出证据化判定，不替代规划席做结构回写。
-- 对应层级规划技能在其职责边界内拥有默认委托决策权：证据满足 ACCEPT 条件即可更新规划，不逐项请求作者批准。跨层级变化必须升级给对应规划技能，不得越级。
-- 作者只保留对明确标记的作者硬约束变更的授权权；不得把普通规划预期、未确认参数或规划席偏好伪装成作者硬约束。
-- 发生资料冲突或来源不明时，系统先标记 UNCERTAIN 并隔离依赖，不默认把日常不确定性升级给作者。仅当无安全替代路径、且问题触及作者硬约束时才请求作者裁决。
-- 编排器负责路由、状态与版本传播，不自行作文学价值判断。
-- 审稿独立性必须保持；若审稿席同时承担本轮创作或修订，须标记自评。
+## 8. Fact-state transitions
 
-## 10. 与生产状态机的关系
+- New facts in prose begin as `draft_candidate`; writer completion does not automatically make them canon.
+- After independent content review, existing mechanical acceptance, and project commit, events and observations in the chapter may be registered as `accepted_fact`. Interpretations require independent evidence and a planning decision before becoming `accepted_interpretation`.
+- A character stating or believing a judgment directly proves only the statement or belief, not the objective truth of its content.
+- ACCEPT means “this development is worth incorporating into subsequent planning.” It is not chapter acceptance PASS and does not automatically change author hard constraints. The corresponding planning role may update plans autonomously within its remit.
+- HOLD is not written into long-term planning. It blocks only downstream dispatches explicitly dependent on the candidate fact; independent tasks continue. Re-evaluate when the required evidence is available; do not require item-by-item author confirmation.
+- A REJECTED prose version is not an accepted fact source. After revision and re-review, reassess fact states against the new prose version.
+- Reconstruction of accepted facts requires an explicit change record identifying the disposition of old facts, prose requiring revision, and version bindings.
 
-涌现评估是内容决策层，不替代机械验收、来源提取、哈希绑定、commit 或项目状态机。ACCEPT 不能直接把章节置为 PASS／committed；REJECT 也不能绕过既有修订和复审链路。规划事实与依赖状态由 `planning_state.json` 管理；它不替代正文生产状态机的 events/ledger。
+## 9. Authority boundaries
+
+- Writers may create, discover, and propose; they may not certify their own work.
+- Review skills identify facts, deviations, quality problems, and potential emergence. They provide evidence-based judgments but do not write structural changes back in place of the planning role.
+- The corresponding planning role has default delegated decision authority within its remit: when evidence satisfies ACCEPT, it may update planning without per-change author approval. Cross-level changes must be escalated to the corresponding planning role; no role may exceed its remit.
+- The author's structured assessment is the primary quality input under SYS-DEC-005. The system must translate that feedback into evidence-based diagnosis, counterfactual options, and routine corrective planning/revision within delegated scope; it must not reduce author feedback to a request for hard-constraint approval.
+- Only the author may explicitly authorize changes to author hard constraints. Ordinary planning expectations, unconfirmed parameters, and planner preferences must not be misrepresented as author hard constraints.
+- Routine internal planning, drafting, review, and revision are delegated under SYS-DEC-009. Formal publication/release, copyright or rights declarations, monetization, account-level operations, and other consequential or irreversible external actions remain subject to SYS-DEC-004 and its explicit authorization policy; this protocol does not grant those permissions.
+- When sources conflict or provenance is unknown, mark UNCERTAIN and isolate dependent work rather than silently choosing a source. Do not escalate routine uncertainty to the author by default. Escalate when no safe alternative exists and an author hard constraint or reserved author decision is implicated.
+- The orchestrator routes work and propagates state and versions; it does not independently judge literary value.
+- Review independence must be preserved. If a reviewer also performed the current round of writing or revision, mark the review as self-review.
+
+## 10. Relationship to the production state machine
+
+Emergence evaluation is the content-decision layer; it does not replace mechanical acceptance, source extraction, hash binding, commit, or the project state machine. ACCEPT cannot directly set a chapter to PASS/committed; REJECT cannot bypass the existing revision and re-review chain. Planning facts and dependency state are managed by `planning_state.json`; it does not replace the prose production state machine's events/ledger.
