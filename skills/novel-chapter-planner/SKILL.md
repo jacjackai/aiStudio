@@ -13,7 +13,7 @@ description: 章节级小说规划师。把已确认的作品／分卷方向转�
 
 强制读取：
 - system/vocabulary/README.md；
-- system/创作涌现评估协议.md；
+- system/creative-emergence-evaluation-protocol.md；
 - 最新有效分卷大纲与作品级硬约束；
 - 当前有效正文、前章状态快照、人物卡和本章资料指针；
 - 已知涌现评估记录与上游版本状态。
