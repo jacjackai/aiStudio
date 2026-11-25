@@ -113,7 +113,8 @@ Existing module-specific documentation (for example, `development/distribution/D
 | Topic | Current evidence | Status / next action |
 |---|---|---|
 | Ultimate target: autonomous creation through publication | Author's explicit confirmation in current design discussion | **Confirmed**; use as current product target |
-| Platform selection supports both author choice and system choice | Author explicitly agreed to the recommendation in current design discussion | **Confirmed** at policy level |\n| Autonomous selection may proceed into planning/creation without waiting; author can override at any stage | Author explicitly confirmed the proposed autonomy/authorization boundary in current design discussion | **Confirmed** at policy level; detailed authorization rules remain open |
+| Platform selection supports both author choice and system choice | Author explicitly agreed to the recommendation in current design discussion | **Confirmed** at policy level |
+| Autonomous selection may proceed into planning/creation without waiting; author can override at any stage | Author explicitly confirmed the proposed autonomy/authorization boundary in current design discussion | **Confirmed** at policy level; detailed authorization rules remain open |
 | Historical “manuscript is only a test carrier” statement | Audit issue #51, as previously surfaced | **Needs source re-fetch and context**; preserve as historical/phase-specific |
 | Existing repository layering and ownership | `development/SYSTEM_ARCHITECTURE.md` on this branch | **Verified in current file**; currently repository architecture, not yet full product architecture |
 | Distribution module architecture and decisions | `development/distribution/*` | **Existing module documentation**; do not duplicate at system level |
@@ -124,5 +125,6 @@ When adding evidence, prefer exact GitHub issue/PR/comment/commit/file links and
 
 ## 8. Change log
 
-- 2026-11-25: Created the living memo. Recorded the author-confirmed end-to-end autonomous creation/publication target and the dual platform-selection policy. Added publication boundaries, evidence discipline, proposed five-document structure, and open questions.\n- 2026-11-25: Author confirmed that autonomous platform selection may proceed directly into planning and creation without waiting for approval; author intervention remains available at any stage. Formal external actions remain subject to an explicit authorization policy.
+- 2026-11-25: Created the living memo. Recorded the author-confirmed end-to-end autonomous creation/publication target and the dual platform-selection policy. Added publication boundaries, evidence discipline, proposed five-document structure, and open questions.
+- 2026-11-25: Author confirmed that autonomous platform selection may proceed directly into planning and creation without waiting for approval; author intervention remains available at any stage. Formal external actions remain subject to an explicit authorization policy.
 - 2026-11-25: Author set structured author assessment as the primary work-quality evaluation basis. Reader feedback and platform analytics are supplementary, not core development goals or primary acceptance criteria, because platform/account/promotion/algorithm factors confound performance data. Added a provisional multi-dimensional rubric proposal for further discussion.
