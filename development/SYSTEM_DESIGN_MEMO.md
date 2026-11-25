@@ -113,6 +113,29 @@ On 2026-11-25, the author asked that the five system-level documents be created 
 
 These are initial baselines, not declarations that all system design is complete. Confirmed conclusions are recorded as such; unresolved details are marked pending/open/deferred; historical implementation claims remain unverified until source and runtime evidence are checked.
 
+## 5.2 Documentation inventory and source-of-truth audit
+
+On 2026-11-25, the current branch tree and existing development/module/skill documents were inspected to establish navigation and avoid duplicating module rules.
+
+**Confirmed repository layout:**
+- `development/README.md` is now the documentation index.
+- The five system-level documents define system-wide purpose, requirements, architecture, decisions, and validation.
+- `development/distribution/` is the only dedicated module engineering-document set currently visible in this branch; its detailed contracts remain authoritative for Distribution.
+- `system/distribution/` contains the distribution implementation, client manifest, and module test.
+- Ten skill directories are present under `skills/`; skills are not automatically equivalent to system modules.
+- `system/` also contains shared writing/collaboration rules, templates, and vocabulary resources; `projects/` remains the home of novel-specific source material.
+
+**Reference gaps found during path-level audit (UNVERIFIED; do not repair by guessing):**
+- `skills/novel-chapter-planner/SKILL.md` references `system/创作涌现评估协议.md`, which was not present in the inspected branch tree.
+- `skills/novel-chapter-review/SKILL.md` references `system/planning-references/acceptance.md`, which was not present in the inspected branch tree.
+- Some skill instructions refer to `novel-work-architect` and `novel-volume-architect`, but those directories were not among the ten skill directories in the inspected tree.
+These may be stale references, moved resources, or incomplete branch content. They require targeted history/source verification before any corrective edit.
+
+Changes made:
+- Expanded `development/README.md` into a system/module/source-of-truth index.
+- Expanded `SYSTEM_ARCHITECTURE.md` with the observed repository inventory and explicit reference gaps.
+- No runtime code, skill instructions, project files, main branch, or production installation was changed.
+
 ## 6. Open questions
 
 - [ ] Which publication actions may proceed under standing authorization, and which always require per-action confirmation?
@@ -142,3 +165,4 @@ When adding evidence, prefer exact GitHub issue/PR/comment/commit/file links and
 - 2026-11-25: Author deferred detailed author-evaluation rubric design and the system's default autonomous diagnosis/revision authority to a later development phase. These are not current-phase priorities or blockers; the confirmed principle that author assessment is the primary quality-evaluation basis remains in force.
 - 2026-11-25: Author set structured author assessment as the primary work-quality evaluation basis. Reader feedback and platform analytics are supplementary, not core development goals or primary acceptance criteria, because platform/account/promotion/algorithm factors confound performance data. Added a provisional multi-dimensional rubric proposal for further discussion.
 - 2026-11-25: At the author's direction, created the five formal system-level baseline documents and expanded SYSTEM_ARCHITECTURE.md. The development-stage plan and detailed evaluation/revision policy remain deferred/open; no unconfirmed implementation claims were added.
+- 2026-11-25: Audited the current repository documentation/skill inventory, expanded development/README.md as the documentation index, and recorded three unresolved skill-reference gaps in SYSTEM_ARCHITECTURE.md for source/history verification. No code or project content changed.
