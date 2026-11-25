@@ -10,6 +10,7 @@
 - [创作协作规则](创作协作规则.md)：ChatGPT 与作者的分工、决策及交付方式。
 - [资料维护规则](资料维护规则.md)：资料分类、状态标记与版本维护。
 - [Vocabulary／规范术语表](vocabulary/README.md)：跨作品通用术语的唯一规范定义入口；当前先定义作品级、分卷级、章节级三个规划层级。
+- [Creative Emergence Evaluation Protocol](creative-emergence-evaluation-protocol.md)：跨规划、写作、审稿与编排技能的涌现评估、事实状态和权限边界协议。
 
 ## 适用边界
 
