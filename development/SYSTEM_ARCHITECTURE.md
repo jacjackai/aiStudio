@@ -37,6 +37,7 @@ For example, Distribution implementation is in `system/distribution/`, while its
 4. `projects/` owns novel-specific content. System rules must not absorb project-specific names, paths, or plot assumptions.
 5. Generated artifacts and client installations are outputs, not canonical sources.
 6. Module-specific documentation remains authoritative for module-specific contracts and decisions; system-level documents summarize cross-module relationships and link to module sources rather than duplicating them.
+7. New system and development documents use English filenames; prefer stable, descriptive names that are tool- and platform-friendly. Document body language may remain Chinese or be multilingual. Existing legacy filenames are not bulk-renamed without a separate migration decision.
 
 ## 5. Adding a module
 
@@ -100,11 +101,11 @@ The system-level architecture should link to these documents and avoid copying t
 ### 7.4 Reference gaps requiring verification
 
 A path-level comparison between current skill instructions and the current branch tree identified references that need checking before any architecture claim is made:
-- `novel-chapter-planner/SKILL.md` references `system/创作涌现评估协议.md`, but that path was not present in the inspected `system/` tree.
-- `novel-chapter-review/SKILL.md` references `system/planning-references/acceptance.md`, but that path was not present in the inspected tree.
-- Some skill instructions name `novel-work-architect` and `novel-volume-architect`; those skill directories were not present among the ten current skill directories.
+- The complete emergence protocol has been restored as `system/creative-emergence-evaluation-protocol.md`; planner, reviewer, writer, and collab references now use this English path.
+- The five-question acceptance reference is available at `skills/novel-spine-architect/references/acceptance.md`; reviewer guidance now identifies it as supplemental diagnosis, subordinate to the three-question chapter main criterion.
+- Some review instructions still name `novel-work-architect` and `novel-volume-architect`; those skill directories are not present in the current tree and remain an unresolved architecture/ownership question.
 
-These may be stale references, renamed/moved resources, or incomplete branch content. Do not silently create replacements or assume the referenced capabilities exist. Track them for targeted source/history verification.
+The above path corrections do not certify runtime behavior. In particular, the dispatch-sheet planning-dependency marker contract still requires isolated runtime verification.
 
 ## 8. Architecture principles
 
