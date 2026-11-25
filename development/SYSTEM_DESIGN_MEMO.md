@@ -15,15 +15,22 @@ The system's ultimate target is end-to-end autonomous novel creation and publica
 
 This is the target capability, not a claim that the current implementation already achieves it.
 
-### 1.2 Target-reader and product success
+### 1.2 Work quality and evaluation priority
 
-The system must aim to produce works that:
-- satisfy the author's creative requirements;
-- fit the target platform and readership;
-- sustain reader interest and serialized reading;
-- can be published and updated through an authorized workflow.
+The primary quality-evaluation basis is the author's assessment of the work, not market-performance metrics. The system should support structured, multi-dimensional author evaluation so that feedback can guide diagnosis, revision, and improvement.
 
-“Readers enjoy it” cannot be treated as a deterministic PASS based only on internal tests. It requires observable evaluation signals (for example, target-audience fit, reader feedback, retention/continued reading where available) and iterative optimization. Commercial success is not guaranteed.
+Candidate dimensions for discussion include:
+- story appeal and dramatic engagement;
+- language force, precision, and stylistic control;
+- richness and effectiveness of description;
+- plot logic, causal coherence, and arrangement;
+- character credibility, motivation, and development;
+- pacing, tension, and chapter-level progression;
+- consistency with the author's premise, intent, and established story facts.
+
+This list is a starting proposal, not a finalized rubric. The dimensions, definitions, scales, and weighting remain to be discussed with the author.
+
+Reader feedback and platform analytics may be retained as optional supplementary evidence. They are not core system-development goals or primary acceptance criteria. Platform traffic and engagement data are confounded by factors such as account age, traffic support, promotional activities, platform events, and algorithm/rule changes; they should not be treated as direct measures of intrinsic work quality. Commercial success is not guaranteed.
 
 ### 1.3 Publication boundary
 
@@ -97,7 +104,7 @@ Existing module-specific documentation (for example, `development/distribution/D
 ## 6. Open questions
 
 - [ ] Which publication actions may proceed under standing authorization, and which always require per-action confirmation?
-- [ ] What measurable signals should represent target-reader fit and serialization health when platform analytics are unavailable or incomplete?
+- [ ] Which author-evaluation dimensions should be included in the initial quality rubric, and how should each dimension be defined and scored?
 - [ ] Which historical discussions/issues/commits substantiate the original motivations, rejected alternatives, and evolution of the current architecture?
 - [ ] What is the minimum end-to-end demonstration that would prove the system can autonomously take an idea through a complete publishable work and authorized publication workflow?
 
@@ -118,3 +125,4 @@ When adding evidence, prefer exact GitHub issue/PR/comment/commit/file links and
 ## 8. Change log
 
 - 2026-11-25: Created the living memo. Recorded the author-confirmed end-to-end autonomous creation/publication target and the dual platform-selection policy. Added publication boundaries, evidence discipline, proposed five-document structure, and open questions.\n- 2026-11-25: Author confirmed that autonomous platform selection may proceed directly into planning and creation without waiting for approval; author intervention remains available at any stage. Formal external actions remain subject to an explicit authorization policy.
+- 2026-11-25: Author set structured author assessment as the primary work-quality evaluation basis. Reader feedback and platform analytics are supplementary, not core development goals or primary acceptance criteria, because platform/account/promotion/algorithm factors confound performance data. Added a provisional multi-dimensional rubric proposal for further discussion.
