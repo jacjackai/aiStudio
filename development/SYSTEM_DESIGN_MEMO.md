@@ -101,6 +101,18 @@ The following five documents are proposed as the durable system-design baseline.
 
 Existing module-specific documentation (for example, `development/distribution/DECISIONS.md`) should remain authoritative for its module; system-level documents should reference rather than duplicate it.
 
+## 5.1 Formal system-document baseline created
+
+On 2026-11-25, the author asked that the five system-level documents be created now from the conclusions already available, rather than continuing discussion and risking loss of decisions. The following baseline documents were created or expanded on `refactor/system-development-layout`:
+
+- [`SYSTEM_CHARTER.md`](SYSTEM_CHARTER.md) — purpose, ultimate target, principles, author control, constraints and success.
+- [`SYSTEM_REQUIREMENTS.md`](SYSTEM_REQUIREMENTS.md) — end-to-end capability chain, confirmed requirements, pending decomposition and traceability.
+- [`SYSTEM_ARCHITECTURE.md`](SYSTEM_ARCHITECTURE.md) — existing repository ownership rules preserved and expanded; full runtime architecture explicitly remains pending investigation.
+- [`SYSTEM_DECISIONS.md`](SYSTEM_DECISIONS.md) — author-confirmed system-level decisions and open/deferred decisions.
+- [`SYSTEM_VALIDATION.md`](SYSTEM_VALIDATION.md) — validation layers, verdict vocabulary and minimum evidence record.
+
+These are initial baselines, not declarations that all system design is complete. Confirmed conclusions are recorded as such; unresolved details are marked pending/open/deferred; historical implementation claims remain unverified until source and runtime evidence are checked.
+
 ## 6. Open questions
 
 - [ ] Which publication actions may proceed under standing authorization, and which always require per-action confirmation?
@@ -129,3 +141,4 @@ When adding evidence, prefer exact GitHub issue/PR/comment/commit/file links and
 - 2026-11-25: Author confirmed that autonomous platform selection may proceed directly into planning and creation without waiting for approval; author intervention remains available at any stage. Formal external actions remain subject to an explicit authorization policy.
 - 2026-11-25: Author deferred detailed author-evaluation rubric design and the system's default autonomous diagnosis/revision authority to a later development phase. These are not current-phase priorities or blockers; the confirmed principle that author assessment is the primary quality-evaluation basis remains in force.
 - 2026-11-25: Author set structured author assessment as the primary work-quality evaluation basis. Reader feedback and platform analytics are supplementary, not core development goals or primary acceptance criteria, because platform/account/promotion/algorithm factors confound performance data. Added a provisional multi-dimensional rubric proposal for further discussion.
+- 2026-11-25: At the author's direction, created the five formal system-level baseline documents and expanded SYSTEM_ARCHITECTURE.md. The development-stage plan and detailed evaluation/revision policy remain deferred/open; no unconfirmed implementation claims were added.
