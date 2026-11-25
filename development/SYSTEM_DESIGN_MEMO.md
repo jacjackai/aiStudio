@@ -41,6 +41,14 @@ The system must support both modes:
 
 This policy is confirmed at the product-goal level. The selection algorithm, evidence sources, degree of autonomous commitment, and author override behavior remain open design details.
 
+### 2.1 Autonomous platform selection and progression
+
+**Confirmed:** when the author has not specified a platform, the system may analyze platform/audience fit, select a platform, record the selection rationale, and proceed directly into work planning and creation without waiting for an additional approval. Routine creative and adaptation steps do not require step-by-step author confirmation.
+
+The author may intervene at any stage to replace the platform, change readership positioning, or redirect the creative work. This is an override path, not a mandatory approval gate.
+
+The autonomy boundary is at consequential external actions. Formal work creation on a platform, copyright declarations, monetization/rights settings, and formal publication or serialized release must follow an explicit authorization policy. The exact standing-authorization model and which actions require per-action confirmation remain to be designed. Platform terms and lawful, stable technical access remain mandatory constraints.
+
 ## 3. Design principles and guardrails
 
 - **Autonomy is the target; intervention is optional.** Do not design a workflow that requires the author to approve every routine step.
@@ -88,7 +96,6 @@ Existing module-specific documentation (for example, `development/distribution/D
 
 ## 6. Open questions
 
-- [ ] What degree of autonomy should platform selection have: recommend only, auto-select with notice, or auto-select and proceed unless the author intervenes?
 - [ ] Which publication actions may proceed under standing authorization, and which always require per-action confirmation?
 - [ ] What measurable signals should represent target-reader fit and serialization health when platform analytics are unavailable or incomplete?
 - [ ] Which historical discussions/issues/commits substantiate the original motivations, rejected alternatives, and evolution of the current architecture?
@@ -99,7 +106,7 @@ Existing module-specific documentation (for example, `development/distribution/D
 | Topic | Current evidence | Status / next action |
 |---|---|---|
 | Ultimate target: autonomous creation through publication | Author's explicit confirmation in current design discussion | **Confirmed**; use as current product target |
-| Platform selection supports both author choice and system choice | Author explicitly agreed to the recommendation in current design discussion | **Confirmed** at policy level |
+| Platform selection supports both author choice and system choice | Author explicitly agreed to the recommendation in current design discussion | **Confirmed** at policy level |\n| Autonomous selection may proceed into planning/creation without waiting; author can override at any stage | Author explicitly confirmed the proposed autonomy/authorization boundary in current design discussion | **Confirmed** at policy level; detailed authorization rules remain open |
 | Historical “manuscript is only a test carrier” statement | Audit issue #51, as previously surfaced | **Needs source re-fetch and context**; preserve as historical/phase-specific |
 | Existing repository layering and ownership | `development/SYSTEM_ARCHITECTURE.md` on this branch | **Verified in current file**; currently repository architecture, not yet full product architecture |
 | Distribution module architecture and decisions | `development/distribution/*` | **Existing module documentation**; do not duplicate at system level |
@@ -110,4 +117,4 @@ When adding evidence, prefer exact GitHub issue/PR/comment/commit/file links and
 
 ## 8. Change log
 
-- 2026-11-25: Created the living memo. Recorded the author-confirmed end-to-end autonomous creation/publication target and the dual platform-selection policy. Added publication boundaries, evidence discipline, proposed five-document structure, and open questions.
+- 2026-11-25: Created the living memo. Recorded the author-confirmed end-to-end autonomous creation/publication target and the dual platform-selection policy. Added publication boundaries, evidence discipline, proposed five-document structure, and open questions.\n- 2026-11-25: Author confirmed that autonomous platform selection may proceed directly into planning and creation without waiting for approval; author intervention remains available at any stage. Formal external actions remain subject to an explicit authorization policy.
