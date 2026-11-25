@@ -230,9 +230,16 @@ def main():
     p = run(GOOD_CARD)
     checks.append(("AC 空废名词表显式 SKIP", p.returncode == 0 and "[SKIP] 废名出卡" in p.stdout, p.stdout))
 
-    # 用真实模板实例化：删除普通说明注释，但保留唯一机器元数据块。
+    # 用真实模板实例化：先提取机器元数据，再剥离普通 HTML 注释并恢复 marker。
+    # 不用负向断言正则；[ \\t]* 可回退到零长度，从而误删带前导空格的合法 marker。
     template_text = (HERE.parent / "templates" / "dispatch-sheet.md").read_text(encoding="utf-8")
-    template_text = re.sub(r"<!--[ \t]*(?!planning-dependencies:)[\s\S]*?-->", "", template_text)
+    marker_match = re.search(r"<!--\\s*planning-dependencies:[\\s\\S]*?-->", template_text)
+    assert marker_match, "模板必须包含 planning-dependencies 机器元数据块"
+    preserved_marker = marker_match.group(0)
+    template_text = re.sub(r"<!--[\\s\\S]*?-->", "", template_text)
+    template_text = template_text.replace(
+        "# 第NN章", preserved_marker + "\\n\\n# 第NN章", 1
+    )
     template_text = re.sub(r"^# 第NN章.*$", "# 第04章 模板实例化", template_text, flags=re.M)
     template_text = re.sub(r"^> 开卷钩[^\n]*\n", "", template_text, flags=re.M)
     template_text = re.sub(r"〈[^〉]*〉", "示例内容", template_text)
@@ -292,25 +299,7 @@ def main():
         multi_json_ok = False
     checks.append(("AF JSON 支持多文件并保留逐文件 rc", multi_json_ok, p.stdout))
 
-    # 三张 v4 真实卡仍是旧 schema（「其余自由」）。schema 单一化后 checker 明确拒绝；
-    # 不复制、不改写历史卡内容，只断言拒绝行为。新卡由新模板生成。
-    repo_root = HERE.parents[2]
-    real_cards = [
-        repo_root / "projects/001_空心纪元/outline/章节卡_重写版v4/v4-01.md",
-        repo_root / "projects/001_空心纪元/outline/章节卡_重写版v4/v4-02.md",
-        repo_root / "projects/001_空心纪元/outline/章节卡_重写版v4/v4-03.md",
-    ]
-    real_results = []
-    for card in real_cards:
-        p = subprocess.run([sys.executable, str(CHECKER), "--retired", RETIRED, str(card)],
-                           capture_output=True, text=True)
-        real_results.append((card.name, p.returncode, p.stdout))
-    real_ok = all(rc == 2 and "执行边界与创作自由" in output
-                  for _, rc, output in real_results)
-    checks.append(("历史 v4 旧 schema 卡被明确拒绝（不再兼容）",
-                   real_ok, "\n".join(f"{name} rc={rc}\n{out}" for name, rc, out in real_results)))
-
-    failed = 0
+    # 历史项目卡不属于新系统验收输入；本测试不读取旧项目目录。\n\n    failed = 0
     for name, passed, output in checks:
         print(f"[{'PASS' if passed else 'FAIL'}] {name}")
         if not passed:
