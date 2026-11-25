@@ -50,7 +50,7 @@ Q4 动机一行是审查席簿记，不是写手交付物。按章节卡及项�
 - 核对人物身份、称谓、知识范围、权限边界、行动动机、关系授权及声线；结论须指到正文行号。
 - 回读前章和状态快照，检查章末状态变化、物件位置 / 持有者 / 完好度、仍生效限制、跨章回指及前后接缝。
 - 规划席预置的承诺、伏笔和关系台账由审查席核正文落点并登记；工具候选不替代人工语义判断。
-- 规划职责按层级分别归 `novel-work-architect`、`novel-volume-architect`、`novel-chapter-planner`；审查席只核成稿证据，不重做规划。
+- 规划职责按层级路由：作品级与分卷级由 `novel-spine-architect` 承担，章节级由 `novel-chapter-planner` 承担；`novel-spine-architect` 是上两层的统一技能入口，不另设缺失的 `novel-work-architect` / `novel-volume-architect` 技能目录。审查席只核成稿证据，不重做规划。
 
 ### 2.5 章节卡依赖完整性（每次签 dependencies_complete 必做）
 
