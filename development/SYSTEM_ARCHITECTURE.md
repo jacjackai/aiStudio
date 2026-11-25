@@ -66,7 +66,47 @@ The following architecture elements still need repository archaeology and, where
 
 For each confirmed module or flow, record its source paths, responsibility, inputs/outputs, dependencies, state ownership, failure behavior, and evidence. Mark unknown or inferred details as PENDING or UNVERIFIED; do not reverse-engineer intended design solely from code shape.
 
-## 7. Architecture principles
+## 7. Repository inventory observed on 2026-11-25
+
+The following is a path-level inventory of the current branch, not a claim that every listed asset is production-ready or actively used.
+
+### 7.1 System implementation areas
+
+- `system/distribution/`: the currently documented executable system module; contains the shared distribution implementation, client manifest, and module test.
+- `system/templates/`: shared planning template/example artifacts.
+- `system/vocabulary/`: shared planning vocabulary documentation.
+- Root-level files under `system/`: cross-project writing/collaboration rules and supporting documentation.
+
+No other clearly separated executable system module directory was identified in the current tree. This is a repository observation, not proof that no additional runtime responsibilities exist.
+
+### 7.2 Skill layer
+
+The current tree contains ten skill directories:
+`evidence-acceptance`, `general-acceptance-ten-questions`, `novel-chapter-collab`, `novel-chapter-planner`, `novel-chapter-review`, `novel-chapter-writer`, `novel-dialogue`, `novel-spine-architect`, `person-calibrate`, and `skill-edit-sync`.
+
+Skills are independently versioned instruction/resource packages, not automatically equivalent to system modules. Their orchestration and runtime invocation must be mapped from their actual contracts and execution evidence.
+
+### 7.3 Existing module documentation
+
+Distribution is the only module with a complete dedicated engineering-document set currently visible under `development/`:
+- `ARCHITECTURE.md`
+- `DEVELOPMENT_RULES.md`
+- `CLIENT_CONTRACT.md`
+- `DECISIONS.md`
+- `README.md`
+
+The system-level architecture should link to these documents and avoid copying their detailed invariants.
+
+### 7.4 Reference gaps requiring verification
+
+A path-level comparison between current skill instructions and the current branch tree identified references that need checking before any architecture claim is made:
+- `novel-chapter-planner/SKILL.md` references `system/创作涌现评估协议.md`, but that path was not present in the inspected `system/` tree.
+- `novel-chapter-review/SKILL.md` references `system/planning-references/acceptance.md`, but that path was not present in the inspected tree.
+- Some skill instructions name `novel-work-architect` and `novel-volume-architect`; those skill directories were not present among the ten current skill directories.
+
+These may be stale references, renamed/moved resources, or incomplete branch content. Do not silently create replacements or assume the referenced capabilities exist. Track them for targeted source/history verification.
+
+## 8. Architecture principles
 
 - Keep module boundaries aligned with real responsibilities and ownership.
 - Define interfaces where modules actually exchange data or control.
@@ -75,6 +115,6 @@ For each confirmed module or flow, record its source paths, responsibility, inpu
 - Design for the end-to-end target without assuming all target capabilities exist today.
 - Prefer the smallest architecture that supports the next verified development increment; avoid speculative layers.
 
-## 8. Change control
+## 9. Change control
 
 Cross-system architecture decisions and alternatives belong in `SYSTEM_DECISIONS.md`. Module-specific architecture belongs in the module's own documentation. When a module boundary or interface changes, update the module source of truth and this document only if the cross-system map or contract is affected.
