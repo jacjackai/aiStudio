@@ -136,6 +136,14 @@ Changes made:
 - Expanded `SYSTEM_ARCHITECTURE.md` with the observed repository inventory and explicit reference gaps.
 - No runtime code, skill instructions, project files, main branch, or production installation was changed.
 
+## 5.3 Emergence protocol source verification and reference correction
+
+A subsequent all-ref audit established that the complete protocol exists on the unmerged `work/emergence-planning-architecture` lineage and has no equivalent replacement in the current system-development branch. The final protocol blob was `3260a8a731f7d3d65ed444654fe5350e5a741ec1`; the earlier parallel protocol is not equivalent and was not used.
+
+The protocol, its assessment template, and its T1–T8 manual acceptance matrix have been restored on the dedicated documentation branch. The protocol uses the English canonical path `system/creative-emergence-evaluation-protocol.md`. Skill references were aligned to that path. The five-question acceptance text already exists at `skills/novel-spine-architect/references/acceptance.md`; no duplicate copy was created. Reviewer guidance now states that the five questions are supplemental diagnosis and do not replace the three-question chapter main criterion.
+
+This documentation restoration does not certify the planning-dependency dispatch gate. The template/checker marker contract still requires isolated runtime verification before the branch is eligible for integration. The missing `novel-work-architect` and `novel-volume-architect` skills remain an unresolved architecture question.
+
 ## 6. Open questions
 
 - [ ] Which publication actions may proceed under standing authorization, and which always require per-action confirmation?
