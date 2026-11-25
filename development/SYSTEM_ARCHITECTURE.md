@@ -1,6 +1,18 @@
-# System Architecture and Repository Boundaries
+# System Architecture
 
-## 1. Repository layers
+> Status: initial architecture baseline. Repository ownership rules are confirmed; the complete product/runtime architecture remains to be mapped and verified.
+> Last updated: 2026-11-25
+> Related: [System Charter](SYSTEM_CHARTER.md) · [System Requirements](SYSTEM_REQUIREMENTS.md) · [System Decisions](SYSTEM_DECISIONS.md) · [System Validation](SYSTEM_VALIDATION.md) · [Design Memo](SYSTEM_DESIGN_MEMO.md)
+
+## 1. Purpose and scope
+
+This document has two distinct responsibilities:
+1. define the repository's development-time boundaries and sources of truth;
+2. progressively document the product's runtime architecture, modules, interfaces, data flows, and operational boundaries.
+
+The repository structure below is an established documentation/ownership rule. It must not be mistaken for a complete description of the running product. Runtime components and interactions must be added only after inspecting current implementation and evidence.
+
+## 2. Repository layers and ownership
 
 | Directory | Responsibility | Content |
 |---|---|---|
@@ -9,25 +21,60 @@
 | `skills/` | Agent skill source of truth | Skill instructions and skill-owned resources |
 | `projects/` | Novel/project source material | Worldbuilding, outlines, manuscripts, project-specific rules and acceptance records |
 
-## 2. Code/documentation separation
+## 3. Code/documentation separation
 
 Each system module has a code location and a corresponding documentation location:
-
 - Implementation: `system/<module>/`
 - Development documentation: `development/<module>/`
 
 For example, Distribution implementation is in `system/distribution/`, while its development documentation is in `development/distribution/`. Tests that execute or validate a module are code and live beside that module, normally under `system/<module>/tests/` or as module-local test files.
 
-## 3. Ownership rules
+## 4. Ownership rules
 
 1. `system/` owns shared runtime rules and system-level implementation; it is not a catch-all for design documents.
 2. `development/` owns engineering documentation; it is not a second home for source code or runtime configuration.
 3. `skills/` owns canonical skill content. Distribution tools may package it but must not duplicate or author it.
 4. `projects/` owns novel-specific content. System rules must not absorb project-specific names, paths, or plot assumptions.
 5. Generated artifacts and client installations are outputs, not canonical sources.
+6. Module-specific documentation remains authoritative for module-specific contracts and decisions; system-level documents summarize cross-module relationships and link to module sources rather than duplicating them.
 
-## 4. Adding a module
+## 5. Adding a module
 
-A new system module must create its implementation under `system/<module>/`, create its documentation under `development/<module>/`, register both in the relevant directory indexes, document dependencies and boundaries, and add module-local tests with exact validation evidence.
+A new system module must:
+- create its implementation under `system/<module>/`;
+- create its documentation under `development/<module>/`;
+- register both in the relevant directory indexes;
+- document dependencies, interfaces, and ownership boundaries;
+- add module-local tests with exact validation evidence.
 
 Do not create separate root-level documentation directories for individual modules, and do not place module design documents beside executable code.
+
+## 6. Product/runtime architecture — pending investigation
+
+The system's target lifecycle is defined in `SYSTEM_CHARTER.md` and decomposed at capability level in `SYSTEM_REQUIREMENTS.md`. Those lifecycle steps are not yet a verified module diagram.
+
+The following architecture elements still need repository archaeology and, where necessary, runtime observation:
+
+- runtime entry points and orchestration/control flow;
+- creative analysis, planning, platform strategy, writing, evaluation/revision, packaging and publication responsibilities;
+- agent/skill invocation boundaries and their actual execution environments;
+- Python services, scripts, state machines, persistence and data ownership;
+- handoff protocols, task state, retry/error recovery and scheduling;
+- external platform adapters and authorization checks;
+- sources of truth for project state, story facts, manuscript artifacts and validation records;
+- deployment/distribution paths and differences between development-time and production runtime.
+
+For each confirmed module or flow, record its source paths, responsibility, inputs/outputs, dependencies, state ownership, failure behavior, and evidence. Mark unknown or inferred details as PENDING or UNVERIFIED; do not reverse-engineer intended design solely from code shape.
+
+## 7. Architecture principles
+
+- Keep module boundaries aligned with real responsibilities and ownership.
+- Define interfaces where modules actually exchange data or control.
+- Keep canonical source data distinct from generated packages and client-side copies.
+- Make state transitions and artifact lineage inspectable where they affect correctness.
+- Design for the end-to-end target without assuming all target capabilities exist today.
+- Prefer the smallest architecture that supports the next verified development increment; avoid speculative layers.
+
+## 8. Change control
+
+Cross-system architecture decisions and alternatives belong in `SYSTEM_DECISIONS.md`. Module-specific architecture belongs in the module's own documentation. When a module boundary or interface changes, update the module source of truth and this document only if the cross-system map or contract is affected.
