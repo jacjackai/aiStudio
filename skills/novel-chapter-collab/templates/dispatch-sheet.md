@@ -1,12 +1,11 @@
 # 第NN章　〈工作标题〉（标题写手可微调）
 
-<!-- planning-dependencies: {"artifact_id":"chapter-card-NN","chapter":"NN","plan_version":1,"dependencies_complete":true,"fact_dependencies":[],"dependency_audit":{"start_state":true,"core_events":true,"redlines":true,"end_state":true,"reviewed_by":"novel-chapter-planner","source_ref":"card:NN"}} -->
+<!-- planning-dependencies: {"artifact_id":"chapter-card-NN","chapter":"NN","plan_version":1,"dependencies_complete":true,"fact_dependencies":[],"dependency_audit":{"start_state":true,"core_events":true,"redlines":true,"end_state":true,"reviewed_by":"novel-chapter-planner","source_ref":"<规划审计来源引用>"}} -->
 
 <!--
 章节卡 v2 模板：本文件是唯一规范卡模板。
 产出方：规划席。每章动笔前实例化本模板并运行 scripts/check_dispatch.py；检查通过后方可派工。
-本注释块仅供维护模板；出卡时必须删除全部 HTML 注释。checker 会拒绝任何注释残留。
-例外：上面那一行 planning-dependencies 机器元数据不是说明注释，必须原样保留在正式卡中——出卡前只把 NN 换成真实章号、把 artifact_id/plan_version/fact_dependencies/dependency_audit 换成 planning_state.json 的实际登记值。全卡必须且只能有一个该元数据块；缺失或多于一个都会被派工闸 fail-closed（scripts/check_planning_dependencies.py 与 scripts/check_review_record.py 均读它）。
+本注释块仅供维护模板；出卡时删除本说明注释及其他普通 HTML 注释，但必须保留并填写唯一的 planning-dependencies 机器元数据块。checker 允许该元数据块，两个下游派工闸都依赖它。 元数据中的 artifact_id、chapter、plan_version、fact_dependencies、dependency_audit 必须与 planning_state 对应 artifact 一致；不得保留示例占位值。
 尖括号占位填写后删除。非开卷章删除「开卷钩」整行；钟确实留空时必须写明结构理由并注明报作者。出卡后「梗概／出场／红线／执行边界与创作自由」四个必需段必须有实质内容；二级标题允许尾随说明性括注（如「红线（≤4 行）」），但同名段头不得重复。
 -->
 
