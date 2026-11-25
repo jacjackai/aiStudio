@@ -104,7 +104,7 @@ Existing module-specific documentation (for example, `development/distribution/D
 ## 6. Open questions
 
 - [ ] Which publication actions may proceed under standing authorization, and which always require per-action confirmation?
-- [ ] Which author-evaluation dimensions should be included in the initial quality rubric, and how should each dimension be defined and scored?
+- [ ] **Deferred to a later development phase:** define the author-evaluation dimensions, scoring method, and the system's default authority to diagnose and revise in response to author feedback. This is not a current-phase priority or blocker. Retain the confirmed principle that author assessment is the primary quality-evaluation basis; finalize the operational rubric and revision permissions when the relevant system capabilities and phase boundaries are clearer.
 - [ ] Which historical discussions/issues/commits substantiate the original motivations, rejected alternatives, and evolution of the current architecture?
 - [ ] What is the minimum end-to-end demonstration that would prove the system can autonomously take an idea through a complete publishable work and authorized publication workflow?
 
@@ -127,4 +127,5 @@ When adding evidence, prefer exact GitHub issue/PR/comment/commit/file links and
 
 - 2026-11-25: Created the living memo. Recorded the author-confirmed end-to-end autonomous creation/publication target and the dual platform-selection policy. Added publication boundaries, evidence discipline, proposed five-document structure, and open questions.
 - 2026-11-25: Author confirmed that autonomous platform selection may proceed directly into planning and creation without waiting for approval; author intervention remains available at any stage. Formal external actions remain subject to an explicit authorization policy.
+- 2026-11-25: Author deferred detailed author-evaluation rubric design and the system's default autonomous diagnosis/revision authority to a later development phase. These are not current-phase priorities or blockers; the confirmed principle that author assessment is the primary quality-evaluation basis remains in force.
 - 2026-11-25: Author set structured author assessment as the primary work-quality evaluation basis. Reader feedback and platform analytics are supplementary, not core development goals or primary acceptance criteria, because platform/account/promotion/algorithm factors confound performance data. Added a provisional multi-dimensional rubric proposal for further discussion.
