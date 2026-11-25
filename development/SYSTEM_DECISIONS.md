@@ -45,14 +45,14 @@
 - **Status:** CONFIRMED
 - **Decision:** The author's structured assessment is the primary basis for evaluating the work. Reader feedback and platform analytics are optional supplementary evidence, not primary intrinsic-quality criteria or core system acceptance targets.
 - **Rationale:** Platform traffic and engagement are affected by account age, traffic support, promotions, platform events, and changing algorithms/rules; these confound attribution to work quality.
-- **Consequences:** System quality evaluation must be designed around author judgment and creative intent. Do not promise commercial success.
+- **Consequences:** System quality evaluation must be designed around author judgment and creative intent. Author assessments must trigger evidence-based diagnosis and, within delegated scope, autonomous corrective planning/revision; they are not reduced to approval of hard-constraint changes. Do not promise commercial success.
 
 ## SYS-DEC-006 — Defer the detailed evaluation rubric and autonomous revision authority
 
-- **Status:** DEFERRED
-- **Decision:** Detailed evaluation dimensions, definitions, scoring, weighting, and the system's default authority to diagnose and revise from author feedback are postponed to a later development phase.
-- **Rationale:** These operational details are not the current priority and should be designed when the relevant phase and capabilities are clearer.
-- **Consequences:** Preserve the primary-author-assessment principle now; do not prematurely define a rubric or revision permission model.
+- **Status:** SUPERSEDED by SYS-DEC-009
+- **Decision:** Detailed evaluation dimensions, definitions, scoring, weighting, and the system's default authority to diagnose and revise from author feedback were postponed to a later development phase.
+- **Rationale:** This was the earlier deferral. It is superseded because the end-to-end autonomous production target requires an operational evaluation and revision authority model.
+- **Consequences:** Retained for decision history only. The active rubric and delegated-authority policy are defined by SYS-DEC-009 and the Creative Emergence Evaluation Protocol.
 
 ## SYS-DEC-007 — Keep system-level and module-level documentation distinct
 
@@ -68,12 +68,22 @@
 - **Rationale:** Prevent capability inflation and preserve reliable project status.
 - **Consequences:** Requirements and validation records must use explicit implementation/evidence states.
 
+## SYS-DEC-009 — Adopt evidence-based creative evaluation and bounded autonomous planning authority
+
+- **Status:** CONFIRMED
+- **Decision:** Adopt `system/creative-emergence-evaluation-protocol.md` as the cross-skill evaluation and planning-decision protocol. The protocol's six evaluation dimensions, five evidence ratings, hard blockers, A/B/C counterfactual comparison, and ACCEPT / REJECT / HOLD dispositions are normative.
+- **Decision:** Author structured assessment remains the primary work-quality input under SYS-DEC-005. The system must use it to diagnose quality gaps, compare corrective paths, and carry out routine revisions within delegated creative scope; author feedback is not limited to approval of hard-constraint changes.
+- **Decision:** Corresponding work-, volume-, and chapter-level planning roles may accept and propagate evidence-supported changes within their own remit without per-change author approval. They may not cross their remit, override accepted prose facts, or alter explicit author hard constraints.
+- **Decision:** Explicit author hard constraints can be changed only with the author's clear authorization. Uncertain evidence, unresolved hard blockers, or material cross-level conflicts require HOLD/escalation rather than silent acceptance.
+- **Decision:** Routine internal planning, drafting, evaluation, and revision are delegated. Formal publication/release, copyright or rights declarations, monetization, account-level operations, and other consequential or irreversible external actions remain governed by SYS-DEC-004 and require the applicable explicit authorization.
+- **Rationale:** This resolves the earlier SYS-DEC-006 deferral and implements the autonomous production target in SYS-DEC-001 while preserving author primacy, hard constraints, traceability, and external-action controls.
+- **Consequences:** Skills and orchestration must follow the protocol; each material planning decision must retain evidence and provenance. Protocol adoption is a system-level target/contract, not proof that every runtime gate or workflow is already implemented. Verification remains governed by SYS-DEC-008.
+
 ## OPEN DECISIONS
 
 - **OPEN:** Development stage count, order, deliverables, and exit criteria.
-- **OPEN:** Detailed authorization policy for external actions.
+- **OPEN:** Detailed authorization policy for external actions under SYS-DEC-004.
 - **OPEN:** Full product runtime architecture and module contracts.
-- **DEFERRED:** Author evaluation rubric and autonomous diagnosis/revision permissions.
 - **OPEN:** Minimum end-to-end acceptance scenario and release-readiness definition.
 
 ## Decision maintenance
