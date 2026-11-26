@@ -55,26 +55,30 @@ def check(name, ok, detail):
     if not ok:
         fails.append(name)
 
-# A. composer 选择器：三个量测点（composer_state／发送前硬校验／投递确认）都必须
-#    定位可见 ProseMirror，且量测跳过 contenteditable=false；少一处就可能在 broken 站点上继续发送。
-need = "document.querySelectorAll('." + "ProseMirror')).find(x => x.offsetParent)"
+# A. composer 选择器：五个量测点（composer_state／paste fallback／chip 检查／发送前硬校验／投递确认）都必须
+#    定位「form 内可见 ProseMirror 的最后一个」，且量测跳过 contenteditable=false；
+#    少一处就可能在 broken 站点上继续发送。
+#    2026-11-26 实测：SPA 切会话残留的隐藏旧编辑器 offsetParent 非空（仅 display:none 才为 null），
+#    旧的「取第一个可见」会读到残留节点里的旧草稿 → 假报「composer 有别的草稿」ABORT，
+#    --force 清场也清错节点；真 composer＝form 内、视口底部小尺寸节点，故一律 closest('form') 过滤后取末位。
+need = "document.querySelectorAll('." + "ProseMirror')).filter(x => x.offsetParent && x.closest('form')).pop()"
 sites = src.count(need)
 skip_chip = "parentElement.closest('[contenteditable=false]')" in src
-missing = [] if sites >= 4 and skip_chip else [f'可见选择器 {sites} 处（需 ≥4：三个量测点＋自测样例）' + ('' if skip_chip else '；缺 ce=false 跳过')]
+missing = [] if sites >= 4 and skip_chip else [f'form 内可见选择器 {sites} 处（需 ≥4：五个量测点＋自测样例）' + ('' if skip_chip else '；缺 ce=false 跳过')]
 if not missing and verbose:
     try:
         import subprocess
-        js = "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).find(x => x.offsetParent); if (!e) return 0; const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let s='', n; while ((n = w.nextNode())) { if (!n.parentElement.closest('[contenteditable=false]')) s += n.textContent; } return s.length; })()"
+        js = "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).filter(x => x.offsetParent && x.closest('form')).pop(); if (!e) return 0; const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let s='', n; while ((n = w.nextNode())) { if (!n.parentElement.closest('[contenteditable=false]')) s += n.textContent; } return s.length; })()"
         subprocess.run(['node', '-e', 'new Function(process.argv[1])', js],
                        capture_output=True, check=True)
-        detail = f'可见选择器 {sites} 处＋跳过 ce=false＋JS 语法通过'
+        detail = f'form 内可见选择器 {sites} 处＋跳过 ce=false＋JS 语法通过'
     except FileNotFoundError:
-        detail = f'可见选择器 {sites} 处＋跳过 ce=false（node 不可用，跳过语法检查）'
+        detail = f'form 内可见选择器 {sites} 处＋跳过 ce=false（node 不可用，跳过语法检查）'
     except subprocess.CalledProcessError:
         missing.append('composer_state JS 语法')
         detail = 'JS 语法检查失败'
 else:
-    detail = ('缺：' + '；'.join(missing)) if missing else f'可见选择器 {sites} 处＋跳过 ce=false'
+    detail = ('缺：' + '；'.join(missing)) if missing else f'form 内可见选择器 {sites} 处＋跳过 ce=false'
 check('A composer 选择器', not missing, detail)
 
 TEST = '测试🦊送达'  # BMP＋补充平面（emoji 在 UTF-16 占 2 个码元）
@@ -242,7 +246,7 @@ composer_ref() { ref 'textbox "询问 ChatGPT"'; }
 # 量测只取可编辑文本：chip 是 contenteditable=false 节点、挂 chip 后编辑器还补一个尾空格，
 # 用 innerText 全长会把它们算进正文（实测 249→256），故 TreeWalker 跳过 ce=false 再 trimEnd。
 composer_state() {
-  read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).find(x => x.offsetParent); if (!e) return JSON.stringify({len:-1,head:''}); const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let s='', n; while ((n = w.nextNode())) { if (!n.parentElement.closest('[contenteditable=false]')) s += n.textContent; } const t = s.replace(/\n/g,'').replace(/\s+$/,''); return JSON.stringify({len: t.length, head: t.slice(0,16)}); })()"
+  read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).filter(x => x.offsetParent && x.closest('form')).pop(); if (!e) return JSON.stringify({len:-1,head:''}); const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let s='', n; while ((n = w.nextNode())) { if (!n.parentElement.closest('[contenteditable=false]')) s += n.textContent; } const t = s.replace(/\n/g,'').replace(/\s+$/,''); return JSON.stringify({len: t.length, head: t.slice(0,16)}); })()"
 }
 
 # ---- 1 前置检查：composer 必须为空或已是我们这条消息（--force 才允许清场） ----
@@ -320,7 +324,7 @@ d=json.load(sys.stdin); print(1 if d["head"]==sys.argv[1] and d["len"]==int(sys.
 import json, sys
 lit = json.dumps(sys.argv[1], ensure_ascii=False)
 lit = lit.replace('\u2028', '\\u2028').replace('\u2029', '\\u2029')
-print("(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).find(x => x.offsetParent); if (!e) return 'NO_EDITOR'; e.focus(); const dt = new DataTransfer(); dt.setData('text/plain', " + lit + "); const ev = new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true}); e.dispatchEvent(ev); return 'PASTE_DISPATCHED'; })()")
+print("(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).filter(x => x.offsetParent && x.closest('form')).pop(); if (!e) return 'NO_EDITOR'; e.focus(); const dt = new DataTransfer(); dt.setData('text/plain', " + lit + "); const ev = new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true}); e.dispatchEvent(ev); return 'PASTE_DISPATCHED'; })()")
 PY
 )"
     act evaluate "$paste_js" >/dev/null
@@ -334,7 +338,7 @@ d=json.load(sys.stdin); print(1 if d["head"]==sys.argv[1] and d["len"]==int(sys.
 fi
 
 # ---- 3 挂 GitHub chip（幂等：--dry-run 留下的 chip 直接复用；再点一次会摘掉） ----
-chip_js="(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).find(x => x.offsetParent); if (!e) return JSON.stringify({chip:false,no_editor:true}); const chip = Array.from(e.querySelectorAll('span,button,a,div')).some(x => x.children.length === 0 && x.textContent.trim() === 'GitHub' && x.closest('[contenteditable=false]')); return JSON.stringify({chip}); })()"
+chip_js="(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).filter(x => x.offsetParent && x.closest('form')).pop(); if (!e) return JSON.stringify({chip:false,no_editor:true}); const chip = Array.from(e.querySelectorAll('span,button,a,div')).some(x => x.children.length === 0 && x.textContent.trim() === 'GitHub' && x.closest('[contenteditable=false]')); return JSON.stringify({chip}); })()"
 chip="$(read_js "$chip_js")"
 if printf '%s' "$chip" | grep -q '"chip":true'; then
   echo "[2-3] CHIP already attached（跳过挂载）"
@@ -364,7 +368,7 @@ printf '%s' "$th" | grep -q '"pressed":"true"' || {
   exit 3; }
 
 # ---- 5 发送前硬校验：正文头 + chip + 思考 ----
-pre="$(read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).find(x => x.offsetParent); const t = Array.from(document.querySelectorAll('button')).find(x => x.offsetParent && x.closest('form') && x.innerText.trim() === '思考'); let txt = ''; if (e) { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { if (!n.parentElement.closest('[contenteditable=false]')) txt += n.textContent; } txt = txt.replace(/\n/g,'').replace(/\s+$/,''); } return JSON.stringify({head_ok: e ? txt.startsWith($(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$want")) : false, len_ok: e ? txt.length === $want_len : false, chip: e ? Array.from(e.querySelectorAll('span,button,a,div')).some(x => x.children.length === 0 && x.textContent.trim() === 'GitHub' && x.closest('[contenteditable=false]')) : false, pressed: t ? t.getAttribute('aria-pressed') : 'GONE'}); })()")"
+pre="$(read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).filter(x => x.offsetParent && x.closest('form')).pop(); const t = Array.from(document.querySelectorAll('button')).find(x => x.offsetParent && x.closest('form') && x.innerText.trim() === '思考'); let txt = ''; if (e) { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { if (!n.parentElement.closest('[contenteditable=false]')) txt += n.textContent; } txt = txt.replace(/\n/g,'').replace(/\s+$/,''); } return JSON.stringify({head_ok: e ? txt.startsWith($(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$want")) : false, len_ok: e ? txt.length === $want_len : false, chip: e ? Array.from(e.querySelectorAll('span,button,a,div')).some(x => x.children.length === 0 && x.textContent.trim() === 'GitHub' && x.closest('[contenteditable=false]')) : false, pressed: t ? t.getAttribute('aria-pressed') : 'GONE'}); })()")"
 echo "PRE-SEND $pre"
 printf '%s' "$pre" | grep -q '"head_ok":true' || { echo "ABORT: 正文开头不符（未发送）"; exit 3; }
 printf '%s' "$pre" | grep -q '"len_ok":true' || { echo "ABORT: 正文全长不符（未发送）"; exit 3; }
@@ -401,7 +405,7 @@ new_thread = url.startswith("https://chatgpt.com/c/") and url != sys.argv[1]
 print(1 if d.get("composer") == 0 and (d.get("in_thread") is True or new_thread) else 0)' "$start_url"
 }
 for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
-  conf="$(read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).find(x => x.offsetParent); const u = Array.from(document.querySelectorAll('[data-message-author-role=user]')); const hit = document.body.innerText.includes($mark) || u.some(x => x.innerText.includes($mark)); return JSON.stringify({in_thread: hit, users: u.length, composer: e ? e.innerText.replace(/\n/g,'').length : -1, title: document.title, url: location.href}); })()")"
+  conf="$(read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).filter(x => x.offsetParent && x.closest('form')).pop(); const u = Array.from(document.querySelectorAll('[data-message-author-role=user]')); const hit = document.body.innerText.includes($mark) || u.some(x => x.innerText.includes($mark)); return JSON.stringify({in_thread: hit, users: u.length, composer: e ? e.innerText.replace(/\n/g,'').length : -1, title: document.title, url: location.href}); })()")"
   [ "$(conf_ok "$conf")" = "1" ] && break
   [ "$i" = "12" ] && break
   sleep 5
