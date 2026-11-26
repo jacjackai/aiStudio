@@ -12,3 +12,8 @@ __pycache__/
 # 验证夹具工作目录（合成正文、fixture ledger、临时 trace）；这些只应存在于 /private/tmp，
 # 不应进版本库。2026-11-18 曾因未屏蔽而误提交 181 个文件到 main（含 1 份合成正文）。
 /teg4-work/projects/
+
+# Box-Agent 运行态临时目录（探针脚本、评论区临时产物、运行期缓存），与 .box-agent/ 同类，
+# 不跨机器共享、不进版本库。防再次发生误提交运行态目录的事故。
+.box-agent/
+.box-agent-scratch/
