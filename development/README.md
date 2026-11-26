@@ -1,61 +1,93 @@
-# 系统开发文档入口
+# 系统开发文档入口（双层基线统一索引）
 
-本目录是 `gpt-novel` 系统开发知识的唯一规范入口，按**系统级文档**与**模块级文档**组织。这里存放目标、需求、架构、决策、开发规则、接口契约和验证证据；不存放运行代码，也不替代技能或作品本身的规范真源。系统设计与工程文档统一归入 `development/`；既有 `docs/skill-migrations/` 保留为迁移记录，不作为第二套系统设计文档目录。
+本目录是 `gpt-novel` 系统开发知识的唯一规范入口。系统基线按**两层职责**组织：`design/`（系统设计基线）与 `engineering/`（工程治理基线）。本 README 是两层基线的**统一入口与权威性说明**，不以任一侧原始 README 为最终版本。
 
-## 一、系统级文档
+## 一、两层职责
 
-| 文档 | 职责 | 当前状态 |
-|---|---|---|
-| [SYSTEM_CHARTER.md](SYSTEM_CHARTER.md) | 系统定位、最终目标、原则、边界和成功定义 | 初始基线已建立 |
-| [SYSTEM_REQUIREMENTS.md](SYSTEM_REQUIREMENTS.md) | 端到端能力链、需求、依赖和状态追踪 | 初始基线已建立；细项待分解 |
-| [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md) | 仓库边界、产品运行时架构和模块关系 | 仓库边界已记录；运行时架构待考古 |
-| [SYSTEM_DECISIONS.md](SYSTEM_DECISIONS.md) | 系统级决策、理由、后果和待决项 | 初始决策登记已建立 |
-| [SYSTEM_VALIDATION.md](SYSTEM_VALIDATION.md) | 验证层级、判定词汇、证据要求和验收原则 | 初始框架已建立；阶段门待定义 |
-| [SYSTEM_DESIGN_MEMO.md](SYSTEM_DESIGN_MEMO.md) | 当前设计讨论、确认结论、待决问题和证据索引 | 持续更新的讨论记录，非规范文件 |
+| 层 | 目录 | 职责 | 语言 |
+|---|---|---|---|
+| 系统设计层 | [`design/`](design/) | 我们要建设**什么系统**，以及它应该具备**什么能力**：系统目标、产品架构、功能子系统、产品边界、需求与验收门槛 | 中文为主 |
+| 工程治理层 | [`engineering/`](engineering/) | 我们**如何组织仓库和工程活动**，确保系统被持续建设和维护：仓库分层所有权、代码文档分离、所有权与变更控制、工程验收 | 英文为主 |
 
-**使用规则：**
-- 系统目标与原则以 Charter 为准；需求以 Requirements 为准；跨模块结构以 Architecture 为准；已确认决策以 Decisions 为准；验证口径以 Validation 为准。
-- Memo 用于保存讨论过程和未决问题。结论正式确定后，应同步进入对应正式文档；Memo 不得成为第二套规范。
-- 模块专属规则和决策仍以模块文档为准，系统级文档只定义跨模块关系并链接到模块真源。
-- 作品专属规则与资料归入 `projects/<project>/`，不写入系统级规范。
+两层是**职责隔离**，不是版本新旧关系；`engineering/` 不是 `design/` 的替代或升级版。语言暂不强制统一，不得为英文文档风格牺牲设计信息。
 
-## 二、模块级开发文档
+## 二、文档清单与职责
 
-### Distribution（当前已登记模块）
-
-跨客户端技能发现、依赖解析、打包、安装、完整性验证、更新与回滚能力。实现位于 `system/distribution/`，文档位于 [distribution/](distribution/README.md)。
+### design/（系统设计层，源自 `docs/system-foundation`）
 
 | 文档 | 职责 |
 |---|---|
-| [distribution/README.md](distribution/README.md) | 模块入口、命令和文档导航 |
-| [distribution/ARCHITECTURE.md](distribution/ARCHITECTURE.md) | 模块目标架构、依赖、生命周期和边界 |
-| [distribution/DEVELOPMENT_RULES.md](distribution/DEVELOPMENT_RULES.md) | 实施不变量、安全规则、变更流程 |
-| [distribution/CLIENT_CONTRACT.md](distribution/CLIENT_CONTRACT.md) | 客户端适配契约与逐客户端验证状态 |
-| [distribution/DECISIONS.md](distribution/DECISIONS.md) | 模块 ADR-001 至 ADR-010 |
+| [SYSTEM_CHARTER.md](design/SYSTEM_CHARTER.md) | 系统使命、目标、产品边界、明确不做的事项、成熟度声明、作者与系统决策权关系 |
+| [SYSTEM_ARCHITECTURE.md](design/SYSTEM_ARCHITECTURE.md) | 产品/系统架构、八类功能子系统、关键数据对象、架构缺口 |
+| [SYSTEM_REQUIREMENTS.md](design/SYSTEM_REQUIREMENTS.md) | 系统需求、能力矩阵、目标验收门槛 |
+| [SYSTEM_DECISIONS.md](design/SYSTEM_DECISIONS.md) | 设计决策登记（DESIGN 决策正文，共用 SYS-DEC 编号） |
+| [SYSTEM_VALIDATION.md](design/SYSTEM_VALIDATION.md) | 设计层验收语义、当前可引用证据、目标验收门槛 |
 
-模块文档中的目标架构、实现状态和客户端运行时证据必须分开阅读；模块文档明确标记的 UNCERTAIN 不得被系统级摘要升级为 PASS。
+### engineering/（工程治理层，源自原 `development/` 顶层）
 
-## 三、当前规范真源与资产归属
+| 文档 | 职责 |
+|---|---|
+| [SYSTEM_CHARTER.md](engineering/SYSTEM_CHARTER.md) | 仓库与工程活动边界、工程实施与代码文档管理规则、所有权与变更控制 |
+| [SYSTEM_ARCHITECTURE.md](engineering/SYSTEM_ARCHITECTURE.md) | 工程架构：仓库如何分层、代码和文档如何组织、模块如何归属 |
+| [SYSTEM_REQUIREMENTS.md](engineering/SYSTEM_REQUIREMENTS.md) | 工程需求与工程验收要求 |
+| [SYSTEM_DECISIONS.md](engineering/SYSTEM_DECISIONS.md) | 工程决策登记（ENGINEERING 决策正文 + 指向 DESIGN 决策的跨层指针） |
+| [SYSTEM_VALIDATION.md](engineering/SYSTEM_VALIDATION.md) | 工程验证框架、证据契约、阶段门 |
+| [SYSTEM_DESIGN_MEMO.md](engineering/SYSTEM_DESIGN_MEMO.md) | 工程治理设计说明（枢纽元文档，被各文档引用） |
 
-| 资产类别 | 规范/实现真源 | 说明 |
-|---|---|---|
-| 通用创作规则 | `system/` | 跨作品适用；由 [system/README.md](../system/README.md) 导航 |
-| 技能定义与技能资源 | `skills/<skill-id>/` | 技能源文件唯一；分发安装件是生成输出 |
-| 系统模块实现 | `system/<module>/` | 模块代码、配置和模块测试 |
-| 模块工程文档 | `development/<module>/` | 与实现模块对应 |
-| 作品专属资料 | `projects/<project>/` | 世界观、人物、剧情、大纲、正文及项目验收变量 |
-| 历史档案 | 明确标记的 archive / migration 路径 | 供追溯，不自动构成现行规则 |
+### 模块级文档
 
-当前仓库可识别到的技能目录包括：`evidence-acceptance`、`general-acceptance-ten-questions`、`novel-chapter-collab`、`novel-chapter-planner`、`novel-chapter-review`、`novel-chapter-writer`、`novel-dialogue`、`novel-spine-architect`、`person-calibrate`、`skill-edit-sync`。技能不是系统模块目录；其职责和调用关系应以各自 SKILL.md 为准。
+模块专属规则与决策仍以模块文档为准，系统级文档只定义跨模块关系并链接到模块真源。当前已登记模块：
 
-## 四、目录与变更约定
+- **Distribution**：跨客户端技能发现、依赖解析、打包、安装、完整性验证、更新与回滚。实现位于 `system/distribution/`，文档位于 [`distribution/`](distribution/README.md)。
 
-- 系统级实现代码、配置和自动化测试归入 `system/<module>/`。
-- 对应的开发文档归入 `development/<module>/`。
-- 跨模块架构与全局开发约定放在本目录根部。
-- 技能内容以 `skills/` 为唯一规范来源；系统规则不得复制技能内部的专业判据。
-- 作品资料以 `projects/` 为唯一项目真源；不得把作品专名、章节路径和项目参数固化进通用规则。
-- 新模块必须同时登记实现入口和文档入口，并说明与现有模块的边界。
-- 修改模块行为时，同步更新模块文档；只有跨模块契约或系统级决策变化时才修改系统级文档。
-- 文档状态必须区分 CONFIRMED、PENDING、UNVERIFIED 等，不得把推测或历史痕迹写成已验证事实。
-- 新增系统级与开发文档使用英文文件名，采用稳定、可跨平台处理的描述性命名；正文语言不受此限制。已有中文文件名作为历史资产保留，不在无专项迁移评估时批量改名。
+## 三、权威性规则
+
+- **系统目标 / 产品架构 / 功能子系统 / 产品边界 / 需求能力矩阵 / 验收门槛** → 以 `design/` 为规范源。
+- **工程目录分层 / 代码文档分离 / 所有权 / 模块添加 / 变更控制** → 以 `engineering/` 为规范源。
+- **CHARTER 共同主题的规范源归属**（经规划席裁定）：
+  - `design/SYSTEM_CHARTER.md` 规范：系统使命、目标与产品边界；明确不做的事项；系统成熟度声明；作者与系统之间的决策权关系；**作者授权是系统执行外部动作的前提**。
+  - `engineering/SYSTEM_CHARTER.md` 规范：仓库和工程活动的边界；工程实施、代码与文档管理规则；所有权、变更控制和工程验收要求。
+  - 工程章程涉及作者授权时，**引用 `design/SYSTEM_CHARTER.md`**，不得另行定义一套授权规则。删除、覆盖、合并、提交、推送等实际 Git 操作仍须遵守作者明确授权，工程章程不自行扩大执行权限。
+
+## 四、引用关系与枢纽文档
+
+- 两层各有一份 `SYSTEM_CHARTER / ARCHITECTURE / DECISIONS / REQUIREMENTS / VALIDATION`，**同名不同层**，按本 README 第二节职责选用，勿混用。
+- [`engineering/SYSTEM_DESIGN_MEMO.md`](engineering/SYSTEM_DESIGN_MEMO.md) 是**工程治理设计说明**枢纽元文档，被 `engineering/` 五份基线与模块文档引用（工程层内以相对路径 `SYSTEM_DESIGN_MEMO.md` 引用，同层迁移后自然有效）。它持续更新、非规范文件，结论正式确定后应同步进入对应正式文档。
+
+## 五、变更规则
+
+1. **编号**：`SYS-DEC` 为唯一系统决策编号体系，**两层共用同一编号空间、全局唯一、不重复**；每条决策标明 **DESIGN** 或 **ENGINEERING** 领域，决策正文归入所属层。设计层历史 `DEC-00x` 编号保留为历史引用、不重排、不复用；`SYS-DEC-010` 已退役，禁止复用。
+2. **跨层变更须做影响分析**：只有当变更实质影响另一层的规范内容时，才同步修改另一层；不为形式上的双侧同步制造重复内容。两侧存在依赖时，必须记录关联关系。
+3. **单真源**：同一规则、设定或状态只保留一个权威正文位置（见 SYS-DEC-016）。决策正文亦然：DESIGN 决策正文只在 `design/`，ENGINEERING 决策正文只在 `engineering/`，另一侧仅存跨层指针不重复正文。
+4. **历史保护**：系统设计内容（含历史演进成果）不得因未被当前分支引用而降格为过时材料；不得以提交时间较新作为内容取舍依据。
+5. **模块级入口**：模块文档保持独立，模块变更更新模块文档，系统级文档仅在跨模块契约或决策受影响时改动（见 SYS-DEC-007）。
+
+## 六、统一决策索引（旧→新编号映射表）
+
+`SYS-DEC` 两层共用编号空间：**DESIGN 决策**正文见 [`design/SYSTEM_DECISIONS.md`](design/SYSTEM_DECISIONS.md)，**ENGINEERING 决策**正文见 [`engineering/SYSTEM_DECISIONS.md`](engineering/SYSTEM_DECISIONS.md)。下表记录设计层历史 `DEC-00x` → `SYS-DEC` 的完整映射、领域与语义等价依据。
+
+| 旧编号 | 决策标题 | 新编号 | 领域 | 关系 / 语义等价依据 |
+|---|---|---|---|---|
+| DEC-001 | 通用系统与作品资料分层 | SYS-DEC-012 | ENGINEERING | 迁移（新编号），内容归工程治理 |
+| DEC-002 | 作者可介入或不介入端到端生产 | SYS-DEC-001 | DESIGN | 语义等价：同一「端到端自主生产为最终目标 + 作者可在任意阶段介入」，B 侧正文更详尽 |
+| DEC-003 | 平台操作受授权与规则约束 | SYS-DEC-004 | DESIGN | 语义等价：同一「创建/发布/连载受作者授权与平台规则约束，不伪造成功」 |
+| DEC-004 | 创作规划层级分离 | SYS-DEC-013 | DESIGN | 迁移（新编号） |
+| DEC-005 | 单章写手只交正文，审查独立 | SYS-DEC-014 | DESIGN | 迁移（新编号） |
+| DEC-006 | 单章生产由编排器串接 | SYS-DEC-015 | DESIGN | 迁移（新编号） |
+| DEC-007 | 规则、设定与证据只有一个真源 | SYS-DEC-016 | ENGINEERING | 迁移（新编号），内容归工程治理 |
+| DEC-008 | 验收版本绑定、证据可复核、失败关闭 | SYS-DEC-017 | ENGINEERING | 迁移（新编号），内容归工程治理 |
+| DEC-009 | 规则准入与复杂度控制 | SYS-DEC-018 | ENGINEERING | 迁移（新编号），内容归工程治理 |
+| DEC-010 | 当前 main 不是端到端自动出版系统 | SYS-DEC-008 | ENGINEERING | 语义等价：同一「目标能力 ≠ 已验证实现」，SYS-DEC-008 为通用表述 |
+| DEC-011 | 八类能力独立，工作流编排可选 | SYS-DEC-011 | DESIGN | 完全相同：同一决策，作者 2026-11-26 确认，Issue #58，八项逐句对应 |
+
+编号统计（设计层 DEC-00x 共 11 条）：**4 条语义等价 + 7 条迁移新编号 = 11 条**。语义等价：DEC-002→001、DEC-003→004、DEC-010→008、DEC-011→011（完全相同）。迁移新编号（7 条）：DEC-001→012、DEC-004→013、DEC-005→014、DEC-006→015、DEC-007→016、DEC-008→017、DEC-009→018。
+
+有效决策口径：`SYS-DEC` 两层共用编号空间 001–018（共 18 个位置）。其中 **DESIGN 有效决策 11 条**（正文在 design/）+ **ENGINEERING 有效决策 6 条**（正文在 engineering/，SYS-DEC-007/008/012/016/017/018）= **有效决策 17 条**；`SYS-DEC-010` 为已分配但**退役**的编号（保留记录、非有效决策、禁止复用），不计入有效决策。
+
+未被 DEC-00x 覆盖的 SYS-DEC（源自原工程基线、属设计职责）：SYS-DEC-002/003/005/006/009。`SYS-DEC-010` 退役禁用。工程层另含无旧编号的 SYS-DEC-007。未决事项（UD-01…05）已迁为设计层 OPEN DECISIONS，理由与状态完整保留。
+
+## 七、目录来源与历史
+
+- `design/` 内容迁移自 `origin/docs/system-foundation` 分支 `docs/SYSTEM_*.md`（历史线：将系统设计文档集中到 `docs/`）。
+- `engineering/` 内容迁移自原 `development/` 顶层（演进线：代码与文档分离进 `development/`）。
+- 两侧原始分支与文档保留为内容与历史回滚锚点，迁移不等于旧来源可清理。

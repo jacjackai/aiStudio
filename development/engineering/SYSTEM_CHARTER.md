@@ -3,6 +3,8 @@
 > Status: initial baseline; confirmed statements are normative at the system-goal level. Items explicitly marked pending are not decisions.
 > Last updated: 2026-11-25
 > Related: [System Requirements](SYSTEM_REQUIREMENTS.md) · [System Architecture](SYSTEM_ARCHITECTURE.md) · [System Decisions](SYSTEM_DECISIONS.md) · [System Validation](SYSTEM_VALIDATION.md) · [Design Memo](SYSTEM_DESIGN_MEMO.md)
+>
+> **Two-layer baseline responsibility (normative-source statement).** This file is the **engineering governance** charter: it governs repository and engineering-activity boundaries, engineering implementation, code/document management rules, ownership, change control, and engineering acceptance. The system design layer — system mission, target, product boundary, explicit non-goals, maturity statement, and the decision-power relationship between author and system (author authorization as the precondition for the system to perform external actions) — is governed by `design/SYSTEM_CHARTER.md`. Where engineering governance touches author authorization, it references `design/SYSTEM_CHARTER.md` and does not define a separate authorization regime. Deletion, overwrite, merge, commit, and push operations still require the author's explicit authorization; this charter does not enlarge execution authority on its own.
 
 ## 1. Purpose
 
