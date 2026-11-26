@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "review_id": "rv-ch04-ms-74d6c23e",
+  "artifact_id": "chapter-card-04",
+  "chapter": "04",
+  "reviewer": "novel-chapter-review",
+  "verdict": "PASS",
+  "review_scope": "manuscript_review",
+  "plan_version": 1,
+  "artifact_state_sha256": "a5b6f73f4d8917eed469cda6c66bb6f64a7f049225a0af742e626ed0caa01570",
+  "card_sha256": "fdb3083481ce3c4d32bd4f195749df6a2c0b4fb81fe853b30c51eeb803bb2e38",
+  "body_state": "present",
+  "body_sha256": "667d646e0f09503668de1db64ba1e398efc938c56f5338c111bab86fd3bedc3e",
+  "reviewed_at": "2026-11-19T04:10:00Z",
+  "evidence_refs": [
+    "https://github.com/jacjackai/gpt-novel/issues/50#issuecomment-6999348035",
+    "https://github.com/jacjackai/gpt-novel/issues/50#issuecomment-6998889848",
+    "reviews/对话验收记录_v4_ch1-3.md#第04章（修订稿 v2 · F-1 定点修订后复审）"
+  ],
+  "source_comment_id": 6999382365,
+  "source_ref": "https://github.com/jacjackai/gpt-novel/issues/50#issuecomment-6999382365",
+  "source_actor": "jacjackai"
+}
