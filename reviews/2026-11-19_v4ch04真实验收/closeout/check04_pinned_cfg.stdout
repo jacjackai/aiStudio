@@ -1,0 +1,8 @@
+PASS — manuscript_review reviewer record valid: rv-ch04-ms-74d6c23e
+[GATE] 运行验收闸……
+ ],
+ "evidence_path": "/var/folders/76/hb_tc0_116xg7x4476lylsqm0000gn/T/tmp.Gl3yOeHkv9/projects/001_空心纪元/ledger/runs/4eae5cc4bbb7/evidence.json",
+ "body_blob": "74d6c23e36f384833b0f5c30112c8a4f26533d86",
+ "checker_sha": "edc751e62f23570dac8b28eb4eb6751fef2d3684"
+}
+REVIEW_REQUIRED：语义判词未签（checker 变更或候选未核）——人工处理后重跑。

@@ -50,7 +50,7 @@ Q4 动机一行是审查席簿记，不是写手交付物。按章节卡及项�
 - 核对人物身份、称谓、知识范围、权限边界、行动动机、关系授权及声线；结论须指到正文行号。
 - 回读前章和状态快照，检查章末状态变化、物件位置 / 持有者 / 完好度、仍生效限制、跨章回指及前后接缝。
 - 规划席预置的承诺、伏笔和关系台账由审查席核正文落点并登记；工具候选不替代人工语义判断。
-- 规划职责按层级分别归 `novel-work-architect`、`novel-volume-architect`、`novel-chapter-planner`；审查席只核成稿证据，不重做规划。
+- 规划职责按层级路由：作品级与分卷级由 `novel-spine-architect` 承担，章节级由 `novel-chapter-planner` 承担；`novel-spine-architect` 是上两层的统一技能入口，不另设缺失的 `novel-work-architect` / `novel-volume-architect` 技能目录。审查席只核成稿证据，不重做规划。
 
 ### 2.5 章节卡依赖完整性（每次签 dependencies_complete 必做）
 
@@ -66,11 +66,11 @@ Q4 动机一行是审查席簿记，不是写手交付物。按章节卡及项�
 
 ## 2.1 阅读欲验收参考
 
-按需参考 system/planning-references/acceptance.md。五问是人工诊断问题，不可代替正文证据，也不可把“翻页钩”判成唯一质量标准。
+按需参考 `skills/novel-spine-architect/references/acceptance.md`。该五问用于补充人工诊断，不能取代本节规定的“红线机检＋读者三问”主判据，也不单独构成章节 PASS 闸。第五问用于检查阅读欲；若答不出，应反馈规划席结合本章任务与正文证据诊断，不得仅凭这一问自动判 F。
 
 ## 3. 涌现识别与规划偏离
 
-审稿时必须读取 `system/创作涌现评估协议.md`。规划偏离本身既不是缺陷，也不是优点。审稿席先识别正文新事实和证据，再判断是否需要涌现评估；不得仅因偏离章节卡判 F。
+审稿时必须读取 `system/creative-emergence-evaluation-protocol.md`。规划偏离本身既不是缺陷，也不是优点。审稿席先识别正文新事实和证据，再判断是否需要涌现评估；不得仅因偏离章节卡判 F。
 
 对每项可能影响故事方向的变化，先拆成独立、可核验的事实主张，并记录 fact_id、claim_type（event / observation / interpretation / character_belief）、source_ref、正文行号／原文锚点和 evidence_refs。观察不能自动证明解释；人物相信某事只证明其信念，不证明信念内容为真。未确认主张先登记 draft_candidate；解释证据不足时登记 uncertain_interpretation。审稿席不自行把候选升级为 accepted_fact / accepted_interpretation。审稿席可给出 ACCEPT / REJECT / HOLD 初步建议；最终判定与规划回写由对应层级规划技能负责；只有明确修改有效作者硬约束时才请求作者授权，普通职责范围内的结构变化不逐项报批。
 

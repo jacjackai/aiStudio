@@ -1,0 +1,3 @@
+[BLOCKED] [Errno 2] No such file or directory: 'projects/001_空心纪元/outline/章节卡_重写版v4/v4-04.md'
+rc=3
+（首次尝试：工作区无该卡；改用分支导出件后 rc=0 PASS，见 10_check_planning_deps.out）
