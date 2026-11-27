@@ -211,7 +211,9 @@ class InstallPositionTests(Base):
         self.assertIn("[安装位个人配置（已登记）", out)
         self.assertIn(self.PERSONAL, out)
         self.assertNotIn("安装位独有件", out)
-        self.assertIn("仅已登记的安装位个人配置不同步", out)
+        self.assertIn("安装位按安装器载荷规则对齐", out)
+        self.assertIn("已登记的安装位个人配置未同步", out)
+        self.assertNotIn("逐字节对齐", out)          # 差着个人配置，就不是逐字节对齐
 
     def test_9_unregistered_install_only_file_is_still_hard_drift(self):
         """登记豁免不得吞掉真正的独有件。"""
@@ -244,6 +246,93 @@ class InstallPositionTests(Base):
         self.assertIn("安装位独有件", out)
         self.assertIn(self.PERSONAL, out)      # 被判成独有件的正是这个文件，不是整个目录
         self.assertNotIn("个人配置（已登记）", out)
+
+
+    def dev_file_family(self, listed):
+        """真源多一个开发件 scripts/dev_only.py；listed＝它是否写进了真源的 install.exclude。"""
+        files = {"scripts/real.sh": "echo real\n", "scripts/dev_only.py": "x = 1\n"}
+        if listed:
+            files["install.exclude"] = "# 注释行不算\n\nscripts/dev_only.py\n"
+        self.home.skill(TRUTH, FREE, body="v2", claim=f"~/{TRUTH.format(n=FREE)}", files=files)
+        self.home.skill(AGENTS, FREE, body="v2", files={"scripts/real.sh": "echo real\n"})
+
+    def test_15_installer_declared_dev_files_are_not_drift(self):
+        self.dev_file_family(listed=True)
+        rc, out = self.home.run(FREE)
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"ok   ~/{AGENTS.format(n=FREE)}", out)
+        self.assertIn("[安装器声明不下发 1 项", out)
+        self.assertIn("scripts/dev_only.py", out)
+        self.assertNotIn("真源独有", out)
+        self.assertNotIn("DIFF", out)
+        self.assertIn("RESULT: 真源唯一、安装位按安装器载荷规则对齐", out)
+        self.assertIn("安装器声明不下发的开发件未同步：scripts/dev_only.py", out)
+        self.assertNotIn("逐字节对齐", out)          # 差着开发件，就不是逐字节对齐
+
+    def test_20_declared_dev_file_left_in_the_install_position_is_a_violation(self):
+        """声明不下发的文件却还留在安装位——内容与真源一模一样也不行：diff 看不出差别，校验器也必须报违规、非零退出。"""
+        files = {"scripts/real.sh": "echo real\n", "scripts/dev_only.py": "x = 1\n",
+                 "install.exclude": "scripts/dev_only.py\n"}
+        self.home.skill(TRUTH, FREE, body="v2", claim=f"~/{TRUTH.format(n=FREE)}", files=files)
+        self.home.skill(AGENTS, FREE, body="v2", files=files)     # 安装位与真源逐字节相同，包括那份不该下发的文件
+        rc, out = self.home.run(FREE)
+        self.assertEqual(rc, 1, out)
+        self.assertIn(f"DIFF ~/{AGENTS.format(n=FREE)}", out)
+        self.assertIn("安装位留有安装器声明不下发的开发件", out)
+        self.assertIn("scripts/dev_only.py", out)
+        self.assertNotIn("逐字节对齐", out)
+        self.assertNotIn("ok   ", out)
+
+    def test_16_undeclared_source_only_file_is_still_soft_drift(self):
+        """没在 install.exclude 里写明的真源独有件，照旧是软差异——清单不能被当成万能豁免。"""
+        self.dev_file_family(listed=False)
+        rc, out = self.home.run(FREE)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("真源独有 1 项", out)
+        self.assertIn(f"DIFF ~/{AGENTS.format(n=FREE)}", out)
+
+    def test_18_personal_config_and_dev_files_together_are_both_named(self):
+        """同时差着个人配置与开发件：摘要要把两者都列出来，且不说逐字节对齐。"""
+        self.home.skill(TRUTH, DESIG, body="v2", files={
+            "scripts/real.py": "y = 2\n", "scripts/dev_only.py": "x = 1\n",
+            "install.exclude": "scripts/dev_only.py\n",
+            "scripts/scheduler/install_wake_scheduler.sh": "echo install\n"})
+        self.home.skill(OLD_CLAIM, DESIG, body="v1", claim=f"~/{OLD_CLAIM.format(n=DESIG)}")
+        common = {"scripts/real.py": "y = 2\n", "scripts/scheduler/install_wake_scheduler.sh": "echo install\n"}
+        self.home.skill(AGENTS, DESIG, body="v2", files={**common, self.PERSONAL: "<plist/>\n"})
+        self.home.skill(QODER, DESIG, body="v2", files=common)
+        rc, out = self.home.run(DESIG)
+        self.assertEqual(rc, 0, out)
+        summary = [l for l in out.splitlines() if l.startswith("RESULT")][0]
+        self.assertIn("按安装器载荷规则对齐", summary)
+        self.assertIn("已登记的安装位个人配置未同步", summary)
+        self.assertIn("安装器声明不下发的开发件未同步：scripts/dev_only.py", summary)
+        self.assertNotIn("逐字节对齐", summary)
+
+    def test_19_no_difference_at_all_is_the_only_case_called_byte_for_byte_aligned(self):
+        self.home.skill(TRUTH, "chatgpt-github-connect", body="v2")
+        self.home.skill(AGENTS, "chatgpt-github-connect", body="v2")
+        rc, out = self.home.run("chatgpt-github-connect")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("RESULT: 真源唯一、安装位逐字节对齐", out)
+
+    def test_17_real_repo_exclusion_lists_are_exactly_the_lead_named_files(self):
+        """仓库里两份 install.exclude 恰好是 LEAD 点名的三份测试件；清单指向的文件都存在，其余自检工具没被顺带排除。"""
+        want = {
+            "novel-chapter-collab": ["scripts/test_install.py"],
+            "skill-edit-sync": ["scripts/test_check_skill_copies.py", "scripts/test_installers.py"],
+        }
+        for skill, files in want.items():
+            d = REPO / "skills" / skill
+            lines = [ln.strip() for ln in (d / "install.exclude").read_text(encoding="utf-8").splitlines()
+                     if ln.strip() and not ln.startswith("#")]
+            self.assertEqual(lines, files, skill)
+            for rel in files:
+                self.assertTrue((d / rel).is_file(), f"{skill}: {rel}")
+            self.assertFalse((d / "scripts" / "test_dispatch_checks.py").exists() and skill == "skill-edit-sync")
+        self.assertTrue((REPO / "skills" / "novel-chapter-collab" / "scripts" / "test_dispatch_checks.py").is_file())
+        self.assertFalse((REPO / "skills" / "novel-chapter-collab" / "install.exclude")
+                         .read_text(encoding="utf-8").count("test_dispatch_checks"), "其余自检工具不得被顺带排除")
 
 
 class UnchangedVerdictsTests(Base):

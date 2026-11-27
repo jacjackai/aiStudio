@@ -119,6 +119,7 @@ echo "<name> installed（重启会话或 /skills reload 后生效）"
 - 未登记在 `install.sh` 里的第三方安装位（插件市场、`~/.claude/skills` 之类）不在扫描根内；怀疑存在时显式传根目录参数再扫。
 - Local Agent（商汤小浣熊）运行时位 `~/Library/Application Support/office-raccoon/agent/skills/<name>/` **在判定范围内**（2026-11-28 起）：它是实际活动的安装目标，漏掉它，「安装位对齐」就是假结论。经 `install.sh` 写入该位只是文件级部署，不等于 Local Agent 内官方导入的验收（席位运维手册 §7.4）。
 - 不判定、也不动的两类：历史备份区 `~/myProject/_skill-backups/`（剪枝不扫）；**登记过的**安装位个人配置（`scripts/truth_sources.conf` 的 `personal` 行，逐个写全路径，目前只有 dev-collab 的 `scripts/scheduler/com.jack.nue-wake-watchdog.plist`）。豁免不按 `*.plist` 通配，也只对登记的那个技能生效——其他安装位独有件照旧算硬漂移。
+- 安装器声明不下发的开发件不算「真源独有」：真源技能根下的 `install.exclude`，每行一个相对路径。它只用来登记依赖仓库布局的测试件，**逐个写明，不按 `test_*.py` 一刀切**（`scripts/` 下其余自检工具照常下发）；没写明的真源独有件照旧是软差异。校验器只读清单文件，不执行安装器。（LEAD 2026-11-28 运行时终验，#51 评论 7226130289）
 
 ## Resources
 

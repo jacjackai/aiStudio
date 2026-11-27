@@ -26,6 +26,20 @@ AGENTS = ".agents/skills"
 QODER = ".qoder/skills"
 RACCOON = "Library/Application Support/office-raccoon/agent/skills"
 PERSONAL = "scripts/scheduler/com.jack.nue-wake-watchdog.plist"
+# LEAD 2026-11-28 运行时终验（#51 评论 7226130289）：安装器／校验器的测试件依赖仓库布局，不是运行时功能——
+# 仓库与 CI 保留，不下发。逐个写明，不按 test_*.py 一刀切。
+LEAD_NAMED_NOT_INSTALLED = {
+    "skill-edit-sync": ["scripts/test_check_skill_copies.py", "scripts/test_installers.py"],
+}
+
+
+def declared_excludes(skill_dir):
+    """安装器声明的「不下发」清单：技能根下 install.exclude，每行一个相对路径。"""
+    f = skill_dir / "install.exclude"
+    if not f.exists():
+        return []
+    return [ln.strip() for ln in f.read_text(encoding="utf-8").splitlines()
+            if ln.strip() and not ln.startswith("#")]
 
 
 def sha(data):
@@ -43,7 +57,7 @@ def payload(skill_dir):
         if not f.is_file():
             continue
         rel = f.relative_to(skill_dir).as_posix()
-        if rel != "install.sh" and not is_cache(rel):
+        if rel not in ("install.sh", "install.exclude") and not is_cache(rel):
             out[rel] = f.read_bytes()
     return out
 
@@ -82,22 +96,28 @@ class InstallerTestsBase:
                 f.parent.mkdir(parents=True, exist_ok=True)
                 f.write_bytes(text.encode("utf-8") if isinstance(text, str) else text)
 
-    def run_installer(self, install_sh=None, fake_bin=None, drop=None):
+    def run_installer(self, install_sh=None, fake_bin=None, drop=None, env_extra=None):
         env = dict(os.environ, HOME=str(self.home))
         if fake_bin is not None:
             env["PATH"] = f"{fake_bin}{os.pathsep}{env.get('PATH', '')}"
-            env["FAKE_CP_DROP"] = drop
+            if drop is not None:
+                env["FAKE_CP_DROP"] = drop
+        env.update(env_extra or {})
         p = subprocess.run(["bash", str(install_sh or self.install)], env=env,
-                           capture_output=True, text=True, timeout=180)
+                           capture_output=True, text=True, errors="replace", timeout=180)
         out = p.stdout + p.stderr
+        if "\ufffd" in out or "unbound variable" in out or "command not found" in out:
+            raise AssertionError("安装器输出含 shell 级报错或乱码：\n" + out)
         if "command not found" in out:
             raise AssertionError("安装器输出含 shell 级报错：\n" + out)
         return p.returncode, out
 
     def assert_position_has_payload(self, root):
         d = self.home / root / self.SKILL
-        got = {k: v for k, v in manifest(d).items() if not is_cache(k) and k not in getattr(self, "KEPT", ())}
-        want = {k: sha(v) for k, v in payload(self.src).items() if k not in getattr(self, "KEPT", ())}
+        kept = set(getattr(self, "KEPT", ()))
+        not_installed = set(declared_excludes(self.src))
+        got = {k: v for k, v in manifest(d).items() if not is_cache(k) and k not in kept}
+        want = {k: sha(v) for k, v in payload(self.src).items() if k not in kept and k not in not_installed}
         self.assertEqual(got, want, f"{root}: 安装位载荷与真源不一致")
 
     def test_1_syncs_declared_positions_and_clears_stale_files(self):
@@ -151,6 +171,33 @@ class InstallerTestsBase:
         self.assertNotIn("ok  synced →", out)
 
 
+    def source_copy(self, mutate=None):
+        """把真源整份拷到 HOME 之外（可改），用于各种「坏真源」场景；返回副本目录。"""
+        root = Path(tempfile.mkdtemp(prefix=f"src-{self.SKILL}-")).resolve()
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        (root / "skills").mkdir()
+        d = root / "skills" / self.SKILL     # 多一层：让 ../../ 这类越界条目落在 root 之内，可以放哨兵文件
+        shutil.copytree(self.src, d, ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache"))
+        if mutate:
+            mutate(d)
+        return d
+
+    MISSING_ITEM = None        # 删掉后应被预检拒绝的载荷目录
+    MISSING_MSG = None         # 对应的拒绝提示
+
+    def test_5_missing_payload_item_is_refused_before_any_position_is_touched(self):
+        """真源缺一个载荷目录：在动任何安装位之前拒绝，并给出人能读的提示（不是 shell 报错）。"""
+        self.stale_positions(self.roots)
+        before = manifest(self.home)
+        src = self.source_copy(lambda d: shutil.rmtree(d / self.MISSING_ITEM))
+        rc, out = self.run_installer(src / "install.sh")
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn(self.MISSING_MSG, out)
+        self.assertIn("未触碰任何安装位", out)
+        self.assertNotIn("unbound variable", out)
+        self.assertEqual(manifest(self.home), before)
+
+
 class RuntimeTargetTests:
     """声明了 Local Agent 运行时位的安装器：根不存在就跳过、不新建。"""
 
@@ -183,6 +230,176 @@ class KeepFileTests:
         self.assertNotIn(f"清旧件 → {PERSONAL}", out)
 
 
+class NotInstalledTests:
+    """安装器用 install.exclude 逐个声明不下发的开发件。"""
+
+    def test_n1_declared_dev_files_stay_in_repo_and_leave_the_install_positions(self):
+        expected = LEAD_NAMED_NOT_INSTALLED[self.SKILL]
+        declared = declared_excludes(self.src)
+        self.assertEqual(declared, expected, "install.exclude 必须恰好是 LEAD 点名的那几份，不多不少")
+        for rel in declared:
+            self.assertTrue((self.src / rel).is_file(), f"仓库原件不见了：{rel}")
+        self.stale_positions(self.roots)
+        for root in self.roots:                     # 预置「已装过的测试件」
+            for rel in declared:
+                f = self.home / root / self.SKILL / rel
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text("STALE COPY\n", encoding="utf-8")
+        rc, out = self.run_installer()
+        self.assertEqual(rc, 0, out)
+        for root in self.roots:
+            for rel in declared:
+                self.assertFalse((self.home / root / self.SKILL / rel).exists(), f"{root}: {rel} 被下发到了安装位")
+            self.assertTrue((self.home / root / self.SKILL / "scripts/check_skill_copies.sh").is_file(),
+                            f"{root}: 运行时载荷照常下发")
+        for rel in declared:
+            self.assertTrue((self.src / rel).is_file(), "安装器不得动仓库原件")
+
+
+    def corrupting_cp(self, path_pattern):
+        """假 cp：照常复制，然后把复制结果里匹配 path_pattern 的文件内容改坏——模拟「别处的同名文件被拷坏」。"""
+        fake_bin = self.home / "fake-bin"
+        fake_bin.mkdir()
+        (fake_bin / "cp").write_text(
+            "#!/bin/bash\n"
+            '/bin/cp "$@"\n'
+            'last="${@: -1}"\n'
+            'if [ -d "$last" ]; then\n'
+            '  find "$last" -type f -path "$FAKE_CP_CORRUPT" -exec sh -c \'printf CORRUPTED > "$1"\' _ {} \\; 2>/dev/null\n'
+            "fi\n"
+            "exit 0\n", encoding="utf-8")
+        (fake_bin / "cp").chmod(0o755)
+        return fake_bin
+
+    def test_n2_exclusion_matches_the_full_path_not_the_file_name(self):
+        """清单只豁免它写明的那个路径：别处的同名文件照常比对——被拷坏就报漂移（LEAD 审 PR #66 的最小复现）。"""
+        nested = "scripts/sub/test_installers.py"
+        self.stale_positions(self.roots)
+        src = self.source_copy(lambda d: (d / nested).parent.mkdir(parents=True) or (d / nested).write_text("nested\n"))
+        rc, out = self.run_installer(src / "install.sh")
+        self.assertEqual(rc, 0, out)
+        pos = self.home / AGENTS / self.SKILL
+        self.assertEqual((pos / nested).read_text(), "nested\n")
+        for rel in declared_excludes(self.src):
+            self.assertFalse((pos / rel).exists())
+        shutil.rmtree(self.home)
+        self.home.mkdir()
+        self.stale_positions(self.roots)
+        rc, out = self.run_installer(src / "install.sh",
+                                     fake_bin=self.corrupting_cp("*/sub/test_installers.py"),
+                                     env_extra={"FAKE_CP_CORRUPT": "*/sub/test_installers.py"})
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn(f"FAIL 漂移 → {self.home / AGENTS / self.SKILL / nested}", out)
+        self.assertNotIn("ok  synced →", out)
+
+    def undeletable_rm(self, keep):
+        """假 rm：模拟「声明不下发的那个文件删不掉」——对它的直接删除一律失败；对所在目录的递归删除照常执行，
+        但删完把残留物原样放回（普通文件、目录、悬空软链都这样）。结果＝安装器每一步都顺利，唯独它留下来。"""
+        fake_bin = self.home / "fake-bin"
+        fake_bin.mkdir()
+        (fake_bin / "rm").write_text(
+            "#!/bin/bash\n"
+            'KEEP="${FAKE_RM_KEEP:?}"; STASH="${FAKE_RM_STASH:?}"\n'
+            'for a in "$@"; do case "$a" in *"$KEEP") echo "rm: fake EPERM: $a" >&2; exit 1 ;; esac; done\n'
+            "moved=0\n"
+            'for a in "$@"; do\n'
+            '  case "$a" in */) a="${a%/}" ;; esac\n'
+            '  [ -d "$a" ] || continue\n'
+            '  found="$(find "$a" -name "$KEEP" \\( -type f -o -type d -o -type l \\) 2>/dev/null | head -1)"\n'
+            '  if [ -n "$found" ]; then mkdir -p "$STASH"; mv "$found" "$STASH/keep"; parent="$found"; moved=1; fi\n'
+            "done\n"
+            '/bin/rm "$@"; rc=$?\n'
+            'if [ $moved -eq 1 ]; then mkdir -p "$(dirname "$parent")"; mv "$STASH/keep" "$parent"; fi\n'
+            "exit $rc\n", encoding="utf-8")
+        (fake_bin / "rm").chmod(0o755)
+        return fake_bin
+
+    def test_n4_leftover_declared_file_is_never_reported_as_synced(self):
+        """删了不等于删掉了：声明不下发的文件因故仍留在安装位时，安装器必须在「删后确认」这一步明确失败，不得报 ok synced。"""
+        rel = declared_excludes(self.src)[0]
+        variants = {
+            "普通文件": lambda f: f.write_text("STALE COPY\n"),
+            "目录": lambda f: f.mkdir(),
+            "悬空软链": lambda f: os.symlink("nowhere", f),
+        }
+        for label, plant in variants.items():
+            with self.subTest(label):
+                shutil.rmtree(self.home, ignore_errors=True)
+                self.home.mkdir()
+                self.stale_positions(self.roots)
+                target = self.home / AGENTS / self.SKILL / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                plant(target)
+                stash = self.home / "stash"
+                rc, out = self.run_installer(fake_bin=self.undeletable_rm(Path(rel).name),
+                                             env_extra={"FAKE_RM_KEEP": Path(rel).name, "FAKE_RM_STASH": str(stash)})
+                self.assertNotEqual(rc, 0, out)
+                self.assertNotIn("ok  synced →", out, f"{label}：安装位留着声明不下发的文件却报了成功")
+                if label == "普通文件":
+                    # 普通文件会被随后的拷贝覆盖、再由删除那一步处理——「删后确认」正是为它设的
+                    self.assertIn(f"FAIL 声明不下发的文件删不掉、仍在安装位 → {target}", out)
+                    self.assertTrue(target.exists(), "夹具失效：残留文件没有留到删除那一步")
+                else:
+                    # 目录或悬空软链占着同一个路径时，安装器更早就失败了（拷贝那一步写不进去）——同样不会报成功
+                    self.assertIn("FAIL", out)
+
+    def test_n3_bad_exclude_entries_are_refused_before_any_position_is_touched(self):
+        """install.exclude 逐项校验：越界、绝对路径、非普通文件、不存在、空白、不在载荷目录内——一律在动安装位之前拒绝。"""
+        def add_file(rel, text="x\n"):
+            def m(d):
+                f = d / rel
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text(text)
+            return m
+        def outside_sentinel(d):      # ../../outside.txt 自技能目录解析＝root/outside.txt：哨兵必须放在条目真正指向的位置
+            (d.parent.parent / "outside.txt").write_text("OUTSIDE-SENTINEL\n")
+
+        def parent_symlink(d):         # scripts/linkdir 是指向技能目录之外的软链目录，里面的文件本身是普通文件
+            victim = d.parent.parent / "outside_dir" / "victim.py"
+            victim.parent.mkdir(parents=True)
+            victim.write_text("OUTSIDE-VICTIM\n")
+            os.symlink(victim.parent, d / "scripts/linkdir")
+
+        cases = [
+            ("../../outside.txt", "含 .. 路径段", outside_sentinel),
+            ("/etc/hosts", "绝对路径", None),
+            ("scripts", "不是普通文件", None),
+            ("scripts/link.py", "不是普通文件", lambda d: os.symlink("truth_sources.conf", d / "scripts/link.py")),
+            ("scripts/nope.py", "文件不存在", None),
+            ("   ", "空路径", None),
+            ("SKILL-extra.md", "不在载荷目录内", add_file("SKILL-extra.md")),
+            ("scripts/./truth_sources.conf", "非规范路径", None),   # 文件存在、是普通文件，但写法不规范
+            ("scripts//truth_sources.conf", "非规范路径", None),
+            ("scripts/linkdir/victim.py", "路径经过软链目录", parent_symlink),
+        ]
+        legit = LEAD_NAMED_NOT_INSTALLED[self.SKILL]
+        for entry, why, mutate in cases:
+            with self.subTest(entry=entry):
+                shutil.rmtree(self.home, ignore_errors=True)
+                self.home.mkdir()
+                self.stale_positions(self.roots)
+                before = manifest(self.home)
+
+                def both(d, mutate=mutate, entry=entry):
+                    if mutate:
+                        mutate(d)
+                    (d / "install.exclude").write_text("# 注释\n" + "".join(x + "\n" for x in legit) + entry + "\n",
+                                                       encoding="utf-8")
+                src = self.source_copy(both)
+                rc, out = self.run_installer(src / "install.sh")
+                self.assertNotEqual(rc, 0, out)
+                self.assertIn(f"FAIL install.exclude 不合法（{why}）：{entry}", out)
+                self.assertIn("未触碰任何安装位", out)
+                self.assertNotIn("ok  synced →", out)
+                self.assertEqual(manifest(self.home), before, f"{entry!r}: 拒绝路径动了安装位")
+                if entry == "../../outside.txt":
+                    self.assertEqual((src.parent.parent / "outside.txt").read_text(), "OUTSIDE-SENTINEL\n",
+                                     "越界条目真正指向的哨兵文件被动了")
+                if entry == "scripts/linkdir/victim.py":
+                    self.assertEqual((src.parent.parent / "outside_dir" / "victim.py").read_text(), "OUTSIDE-VICTIM\n",
+                                     "软链目录指向的外部文件被动了")
+
+
 class SymlinkEntryTests:
     """本机 ~/.qoder/skills/skill-edit-sync 是指向 .agents 那份的软链：安装器只能换载荷，不能动软链。"""
 
@@ -200,19 +417,27 @@ class SymlinkEntryTests:
 
 class DevCollabInstallerTests(KeepFileTests, InstallerTestsBase, unittest.TestCase):
     SKILL = "dev-collab"
+    MISSING_ITEM = "references"
+    MISSING_MSG = "FAIL 真源缺 references"
 
 
 class GithubConnectInstallerTests(InstallerTestsBase, unittest.TestCase):
     SKILL = "chatgpt-github-connect"
+    MISSING_ITEM = "scripts"
+    MISSING_MSG = "FAIL 真源缺 scripts"
 
 
 class ComposerInjectInstallerTests(InstallerTestsBase, unittest.TestCase):
     SKILL = "chatgpt-web-composer-inject"
+    MISSING_ITEM = "scripts"
+    MISSING_MSG = "FAIL 真源缺 scripts"
 
 
-class SkillEditSyncInstallerTests(SymlinkEntryTests, RuntimeTargetTests, InstallerTestsBase, unittest.TestCase):
+class SkillEditSyncInstallerTests(NotInstalledTests, SymlinkEntryTests, RuntimeTargetTests, InstallerTestsBase, unittest.TestCase):
     SKILL = "skill-edit-sync"
     RUNTIME_TARGET = True
+    MISSING_ITEM = "scripts"
+    MISSING_MSG = "FAIL 真源缺校验器或登记表"     # 它的预检先查校验器与登记表，提示语与通用项不同
 
 
 if __name__ == "__main__":
