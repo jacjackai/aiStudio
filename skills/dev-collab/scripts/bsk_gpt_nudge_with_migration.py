@@ -1,14 +1,40 @@
 #!/usr/bin/env python3
-"""BSK delivery wrapper with automatic session migration on context exhaustion.
+"""LEGACY NUC-COORD-ONLY BSK delivery/migration wrapper.
 
-When bsk_gpt_nudge.py returns exit code 7 (CHANNEL_ERROR_THREAD_EXHAUSTED),
-this script:
-1. Creates a new ChatGPT session via bsk
-2. Updates the config with the new session URL
-3. Retries the nudge
 
-This enables unattended delivery even when the canonical planner thread
-hits context exhaustion.
+STATUS:
+  - Scope: NUC-COORD task-pool wake delivery only.
+  - Lifecycle: legacy compatibility path; migration required.
+  - NOT a general-purpose ChatGPT delivery tool.
+  - NOT the current standard composer injection implementation.
+
+
+IMPORTANT SAFETY NOTICE:
+  This wrapper delegates message injection to bsk_gpt_nudge.py, whose
+  current implementation still uses the retired document.execCommand
+  injection path.
+
+
+  Do not use this wrapper for ordinary ChatGPT message delivery.
+  Do not treat automatic session migration as authorization to revive or
+  reuse the retired execCommand transport.
+
+
+CALLER:
+  dev-collab/scripts/planner_wake_hook.py
+    -> this wrapper
+      -> dev-collab/scripts/bsk_gpt_nudge.py
+
+
+MIGRATION REQUIREMENT:
+  The NUC-COORD wake path must be moved to a supported native composer
+  transport before this wrapper can be removed or described as fully
+  retired. Preserve EVENT_ID idempotency, delivery readback, bounded retry,
+  and session lifecycle behavior during that migration.
+
+
+The implementation below is retained temporarily for its existing caller.
+
 """
 import json
 import subprocess

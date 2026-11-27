@@ -67,27 +67,48 @@ bsk request-help --session <短码> --prompt "GitHub 要求 sudo 验证：请按
 5. 确认 `Selected N repositories` 数量增加且包含目标仓库，再点 `Save`。
 6. 等待 alert `Okay, … was updated`，刷新页面复核目标仓库仍在已选列表。
 
-## 4. ChatGPT 侧只读验证
+## 4. ChatGPT 侧只读权限验证
 
-1. 新开会话：`bsk navigate https://chatgpt.com/ --session <短码>`。
-2. 注入提示词（`bsk fill` 对 ProseMirror 不稳定，用 evaluate + execCommand；
-   页面有双 composer 时用 `offsetParent` 取可见件）：
+本技能在此处只验证 GitHub Connector 的仓库可访问性和读取权限。
+不负责 ChatGPT 网页 composer 的定位、文本注入、消息发送或浏览器自动化。
 
-   ```sh
-   bsk evaluate "(() => { const el = Array.from(document.querySelectorAll('.ProseMirror')).find(e => e.offsetParent); el.focus(); document.execCommand('insertText', false, '只读检查：确认你能访问 GitHub 仓库 <owner>/<repo>，并告诉我默认分支、最近一次提交和是否私有。不要修改任何文件。'); return el.innerText; })()" --session <短码>
-   ```
+1. 在 ChatGPT 中新开会话。
+2. 在消息中启用 GitHub Connector，确认消息携带 GitHub 连接器标记（GitHub chip）。
+3. 提交只读验证请求，例如：
 
-3. 点 composer 加号（aria「添加文件等内容」/「Add files and more」）→ 点 `GitHub`
-   项，确认消息里出现 GitHub chip。
-4. 点可见表单内的发送按钮（「发送」/`Send`）。
-5. 判据（全部满足才算 PASS）：
-   - 回复含 `<owner>/<repo>`；
-   - 默认分支 = preflight 的 `default_branch`；
-   - private 状态与 preflight 一致；
-   - 最新 commit SHA 前缀 = preflight 的 `head_sha`；
-   - 回复明确说明未做写操作。
-   任一不符 = FAIL，不要宣称成功。
+   ```text
+   只读检查：确认你能访问 GitHub 仓库 <owner>/<repo>，
+   并告诉我默认分支、最近一次提交和仓库是否私有。
+   不要修改任何文件、不要创建 issue 或 PR、不要发表评论。
 
+检查回复是否同时满足：
+
+明确识别目标仓库 <owner>/<repo>；
+
+默认分支与 scripts/preflight.sh 输出的 default_branch 一致；
+
+仓库 private 状态与 preflight.sh 输出一致；
+
+最近一次提交 SHA 与 preflight.sh 的 head_sha 一致；
+
+明确说明本次未执行任何写操作。
+
+任一项不符，结果记为 FAIL；不得把“能打开仓库页面”或“能读到部分文件”视为完整权限验证通过。
+
+退役说明：
+
+document.execCommand('insertText') 注入配方已退役，不得再用于 ChatGPT 消息投递。
+
+bsk evaluate 配合 execCommand 的旧注入示例不得作为本技能的备用方案。
+
+旧版通过 .ProseMirror、offsetParent 定位并注入消息的步骤，属于历史浏览器自动化实现，不属于 GitHub Connector 授权或权限验证职责。
+
+需要浏览器 composer 注入、回读和发送时，遵循 chatgpt-web-composer-inject，并使用其指定的现行投递实现。
+
+本节只确认 Connector 的仓库读取能力，不证明评论写权限。
+
+
+这会把职责边界收窄为：GitHub 安装页授权仓库 → ChatGPT Connector 只读验证。原来的评论写探测保留在 §4.5，不与只读验证混为一谈。
 ## 4.5 评论写权限探测（协作闭环前置）
 
 只读验证通过后，若该会话要担任规划/验收席（判词必须写在 issue 评论里），再跑一次写探测：

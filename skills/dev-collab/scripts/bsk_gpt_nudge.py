@@ -1,29 +1,38 @@
 #!/usr/bin/env python3
-"""BSK GPT_NUDGE sender — the executable wake-link for the NUC-COORD-002
-coordinated seats. Reads the canonical target from
-`.local/nuc/gpt_planner_bsk_target.json` (GPT_PLANNER_BSK_TARGET, verdict
-6244501732), discovers the planner tab by URL at send time, injects the
-GPT_NUDGE block via in-page execCommand (UTF-8-safe), clicks send, and
-readbacks the planner's echo of the same EVENT_ID.
+"""LEGACY NUC-COORD-ONLY BSK delivery adapter.
 
-Design rules (6244047927 / 6244390988 / 6244501732):
-  - GitHub evidence is written FIRST by the caller (this tool only does
-    the BSK hop); the EVENT_ID appears in both.
-  - `create` (Agent Window), never `borrow`.
-  - Readback = the planner conversation echoes the same EVENT_ID after
-    send. No echo within --wait seconds => SENT_UNCONFIRMED (not PASS).
-  - canary mode: SEVERITY=INFO, no live dispatch / no --apply.
+STATUS:
+  - Scope: NUC-COORD task-pool wake delivery only.
+  - Lifecycle: legacy compatibility path; migration required.
+  - NOT a general-purpose ChatGPT composer injection implementation.
+  - NOT the current standard delivery implementation.
+  - The current standard composer delivery implementation is
+    novel-chapter-collab/scripts/nudge.sh.
 
-Exit codes:
-  0  READBACK_CONFIRMED
-  3  SENT_UNCONFIRMED (send ok, no planner echo within window)
-  4  SEND_FAILED (composer injection or send click failed)
-  5  TARGET_NOT_FOUND (planner tab / composer missing)
-  6  CONFIG_ERROR
-  7  CHANNEL_ERROR_THREAD_EXHAUSTED (planner thread refuses sends)
-    8  GENERATION_GATE_REFUSED (target is inactive or its URL is invalid;
-       nothing is injected or clicked)
-    9  CHANNEL_ERROR_ASSISTANT_FAILED (planner turn errored, no reply)
+IMPORTANT SAFETY NOTICE:
+  This file still contains the legacy document.execCommand('insertText')
+  injection path. That path was retired for normal ChatGPT delivery because
+  bsk 0.4.2 may classify it as human input and revoke automation control.
+
+  Do not copy this injection implementation into new scripts.
+  Do not use this script for ordinary ChatGPT message delivery.
+  Do not describe this script as retired while planner_wake_hook.py still
+  invokes it in the NUC-COORD task-pool wake chain.
+
+CALLER:
+  dev-collab/scripts/planner_wake_hook.py
+    -> bsk_gpt_nudge_with_migration.py
+      -> bsk_gpt_nudge.py
+
+MIGRATION REQUIREMENT:
+  Before this adapter can be removed or marked fully retired, migrate the
+  NUC-COORD wake delivery path to a supported native composer transport,
+  preserve its EVENT_ID/readback/idempotency semantics, and verify the
+  replacement end to end. Until then this file is a restricted legacy
+  dependency, not an approved general-purpose injection recipe.
+
+The implementation below is retained temporarily for that existing caller.
+
 """
 from __future__ import annotations
 

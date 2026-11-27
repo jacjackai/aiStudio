@@ -37,17 +37,72 @@ description: bsk 借窗驱动 ChatGPT 网页版收发消息的浏览器层配方
 
 ## 3. 双 composer 陷阱（吞字的根源）
 
-- 页面有两个 contenteditable 表单：一个隐藏（存旧草稿），一个可见（真 composer）。
-- 两者 aria 同为「询问 ChatGPT」、class 相同；唯一可靠判据是可见性（`offsetParent` 非 null）。
-- `querySelector` 默认命中文档序靠前的隐藏件 → 注入进了看不见的表单，可见 composer 开头约 140 字符丢失。
-- 注入、回读、发送只对可见件操作。操作前先枚举，可见数 ≠ 1 就停手查现场：
+- 页面可能同时存在多个 `contenteditable` 编辑器节点：包括隐藏的旧草稿节点和当前可交互的 composer。
+- 这些节点可能具有相同或相近的 `aria-label`、class，不能仅凭属性相同就认定目标唯一。
+- `offsetParent !== null` 只能作为可见性筛选条件之一，不能单独证明节点属于当前会话的有效 composer，也不能证明它是后续操作应使用的目标。
+- 不能直接使用未过滤的 `querySelector()`：它可能命中文档序靠前的隐藏旧节点。
+- 操作前必须枚举候选节点，并确认目标唯一；候选数不是 1 时停止，不得猜测或继续注入。
+
+只读诊断示例：
 
 ```js
-(() => [...document.querySelectorAll('form [contenteditable=true]')]
-  .filter(ce => ce.offsetParent)
-  .map(ce => ({ len: ce.textContent.length })))()
-```
+(() => {
+  const candidates = [...document.querySelectorAll(
+    'form [contenteditable="true"]'
+  )].filter(ce =>
+    ce.offsetParent !== null &&
+    ce.closest('form') !== null
+  );
 
+  return candidates.map((ce, index) => ({
+    index,
+    form: ce.closest('form'),
+    textLength: ce.textContent.length,
+    ariaLabel: ce.getAttribute('aria-label')
+  }));
+})()
+
+上述代码只用于枚举和诊断，不是现行投递实现。
+
+不得把 .pop() 当作唯一性验证：它只取最后一个候选节点，并不能证明候选集合中只有一个有效 composer。
+
+当前投递实现：novel-chapter-collab/scripts/nudge.sh。
+
+它通过 BSK 快照识别可见 .ProseMirror，取得对应 composer_ref。
+
+后续动作使用快照引用，不直接用 .ProseMirror 选择器执行填充、点击或按键。
+
+脚本自带 A—J 自测；自测失败必须在发送前退出。
+
+注入、回读、发送必须针对同一个已确认的 composer。目标不唯一、快照引用失效或状态无法确认时，一律停止。
+
+4. 注入
+
+现行实现以 novel-chapter-collab/scripts/nudge.sh 为准。
+本技能不再提供独立的 DOM 写入配方。特别是 document.execCommand('insertText') 在 bsk 0.4.2 下已退役，不得用于真实投递。
+
+现行投递脚本：novel-chapter-collab/scripts/nudge.sh。
+
+当前脚本使用原生 bsk fill --no-clear；在特定会话中 fill 失败时，按脚本定义的原生 ClipboardEvent paste fallback 处理。
+
+清场、填充、点击和按键均由脚本封装的 BSK 操作及快照引用完成。
+
+禁止在 bsk evaluate 中通过 execCommand、直接赋值 textContent、innerHTML 等方式写入 composer。
+
+禁止将旧脚本中的 execCommand 注入片段复制到新脚本或手工执行。
+
+长内容、回读标记、发送确认等操作按 nudge.sh 自身实现执行；不得绕开脚本的发送前自测和硬校验。
+
+nudge.sh --self-test 是本地固定回归测试，不连接页面、不发送消息；它通过不代表真实 DOM 或真实投递已经通过运行时验证。
+
+真实投递必须保留脚本自身的投递确认结果；仅仅注入成功、点击成功或 composer 清空，都不能单独作为完整送达证明。
+
+本技能其余章节中若出现与上述现行路径冲突的旧操作示例，以本节为准；旧路径只能作为历史故障记录，不得作为备用操作配方。
+
+
+**A 的验收限制：** 文档不能宣称 `closest('form')`＋`.pop()` 是 `nudge.sh` 的现行选择逻辑。若作者希望把这套 DOM 选择逻辑真正并入现行实现，应另行修改并测试 `nudge.sh`；不能只改文档制造实现与说明一致的假象。
+
+##
 ## 4. 注入
 
 > **〔2026-11-06 更正：execCommand 路线在 bsk 0.4.2 下已死，仅留历史〕** 在 `bsk evaluate` 里跑 `document.execCommand('insertText')` 会被扩展记成**人类输入**（`type: input`），标签页翻成 `mode=human` 后**永久收回控制权**（`User activity revoked`，不自动过期；`cooperate wait` 不阻塞，官方 wait→sync 是空转；`--policy target` 也夺不回来）。唯一恢复＝重绑会话（`session stop` → `session start` → `navigate`）。**现行写路径＝原生 `bsk fill --no-clear`**：fill 报 `page moved focus away` 时先做一次真实按键预热（`press 'x'` → `Meta+A` → `Backspace`，全部带 `--selector`/`--ref`）再重试；清场＝点进 composer 后原生 `Meta+A`＋`Backspace`。点击/按键走原生 `click`／`press`，**禁止在任何 evaluate 里写 DOM 文本**。参考实现：`novel-chapter-collab/scripts/nudge.sh`（自测 A—I）。以下原文只作历史复现。
