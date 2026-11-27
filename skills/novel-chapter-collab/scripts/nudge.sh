@@ -15,9 +15,10 @@
 # 让 ProseMirror 自己插入——浏览器原生粘贴事件，不是写 DOM 文本，不会记成人类 input 活动；
 # 已退役的 execCommand/insertText 不得复活。fallback 前后同样清场回读＋PRE-SEND 硬校验。
 #
-# 2026-11-08 加固定回归自测（issue #25 P6；2026-11-13 增 J，现十项 A—J）：composer 可见选择器、清场后长度 0、
+# 2026-11-08 加固定回归自测（issue #25 P6；2026-11-13 增 J；2026-11-28 增 K，现十一项 A—K）：composer 可见选择器、清场后长度 0、
 # GitHub chip 不计入全长、UTF-16 长度核算（测试串含 BMP＋补充平面），另加动作目标唯一、
-# chip 节点判据、投递确认轮询、URL mark、dry-run 残留幂等、paste fallback 边界。任何一项失败 rc 5，且在发送前退出；
+# chip 节点判据、投递确认轮询、URL mark、dry-run 残留幂等、paste fallback 边界、
+# 发送前全文全等（含同前缀同长度异正文反例）。任何一项失败 rc 5，且在发送前退出；
 # 真实投递每次先跑同一套自测，不允许「自测失败但继续发送」。
 # 2026-11-08 补：SPA 切会话后页面会残留隐藏 .ProseMirror（实测新聊天页 2 个：旧节点藏旧草稿、
 # 新节点为空），选择器因「matched 2 elements」拒动、fill 落到旧节点。点/填/按键改走快照 ref
@@ -153,6 +154,36 @@ call = src.count('act evaluate "$paste' + '_js"')
 dom_assign = src.count('.text' + 'Content =') + src.count('.inner' + 'HTML =')
 check('J paste fallback 边界', pe >= 1 and sd >= 1 and sw >= 2 and call >= 1 and dom_assign == 0,
       f'paste 事件 {pe}／setData {sd}／回归开关 {sw}／evaluate 调用 {call}／DOM 赋值 {dom_assign}（需 0）')
+
+# K. 发送前最终校验＝全文全等（2026-11-28 P1，#51 LEAD 返修：head16＋len 判据有「同前缀、同长度、
+#    正文不同」的竞态——检查与发送之间 composer 被换成另一条同头同长的草稿时旧判据照样放行）。
+#    反例可复算：构造 head16 相同、UTF-16 全长相同、仅一字之差的两条消息——
+#      旧判据（head_ok＋len_ok）对反例放行；新判据（txt === want，即 PRE-SEND 的 full_ok）必须拒绝；
+#      正例（逐字相同）放行；两者 SHA-256 不同。
+#    另断言源码：PRE-SEND 代码行用的是全等比较且不含旧 head 判据；发送闸只认 full_ok。
+#    （自指字符串一律拼接拆开，避免自测代码本身把计数凑绿。）
+import hashlib
+want_k = '头部十六字之后还有正文的内容用于反例测试甲'
+other_k = '头部十六字之后还有正文的内容用于反例测试乙'   # 同 head16、同长、仅末字不同
+pre_line = next((l for l in src.splitlines() if l.startswith('pre="$(read_js ')), '')
+u16 = lambda s: len(s.encode('utf-16-le')) // 2
+same_head = want_k[:16] == other_k[:16]
+same_len = u16(want_k) == u16(other_k)
+old_ok = (other_k[:16] == want_k[:16]) and (u16(other_k) == u16(want_k))   # 旧判据（head_ok＋len_ok）对反例的结论
+new_ok = other_k == want_k                                 # 新判据对反例的结论（＝PRE-SEND 的 txt === want）
+pos_ok = want_k == want_k                                  # 正例
+sha_want = hashlib.sha256(want_k.encode('utf-8')).hexdigest()
+sha_other = hashlib.sha256(other_k.encode('utf-8')).hexdigest()
+has_full = ('full' + '_ok') in pre_line and ('txt === ') in pre_line
+has_weak = ('head' + '_ok') in pre_line
+gate_full = src.count('grep -q \'"full' + '_ok":true\'') >= 1
+gate_weak = src.count('grep -q \'"head' + '_ok":true\'') >= 1
+check('K 发送前全文全等＋同前缀同长度异正文反例',
+      same_head and same_len and old_ok and (not new_ok) and pos_ok and (sha_want != sha_other)
+      and has_full and (not has_weak) and gate_full and (not gate_weak),
+      f'反例 head16 同={same_head}／长同={same_len}／旧判据放行={old_ok}／新判据放行={new_ok}／'
+      f'正例放行={pos_ok}／sha 不同={sha_want != sha_other}／PRE-SEND 用全等={has_full}／含旧 head 判据={has_weak}／'
+      f'闸只认 full_ok={gate_full and not gate_weak}')
 
 if fails:
     print('SELF-TEST FAIL: ' + '、'.join(fails))
