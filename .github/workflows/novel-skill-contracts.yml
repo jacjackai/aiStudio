@@ -59,5 +59,26 @@ jobs:
       - name: Check chapter pipeline shell syntax
         run: bash -n skills/novel-chapter-collab/scripts/chapter_pipeline.sh
 
+      - name: Run dev-collab collab bootstrap tests
+        run: python skills/dev-collab/scripts/test_collab_bootstrap.py
+
+      - name: Run dev-collab collab check tests
+        run: python skills/dev-collab/scripts/test_collab_check.py
+
+      - name: Run dev-collab collab config tests
+        run: python skills/dev-collab/scripts/test_collab_config.py
+
+      - name: Run dev-collab collab registry tests
+        run: python skills/dev-collab/scripts/test_collab_registry.py
+
+      - name: Run dev-collab collab review tests
+        run: python skills/dev-collab/scripts/test_collab_review.py
+
+      - name: Run dev-collab collab task-pool watchdog tests
+        run: python skills/dev-collab/scripts/test_collab_task_pool_watchdog.py
+
+      - name: Run dev-collab planner wake hook session-stop lifecycle tests
+        run: python skills/dev-collab/scripts/test_planner_wake_hook.py
+
       - name: Verify no test is left out of CI
         run: python scripts/check_ci_coverage.py
