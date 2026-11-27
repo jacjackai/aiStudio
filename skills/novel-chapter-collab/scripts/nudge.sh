@@ -410,7 +410,6 @@ echo "PRE-SEND $pre"
 # full_ok=false → ABORT（未发送），竞态在判定层面被消除；正例（全文逐字相同）才放行。
 printf '%s' "$pre" | grep -q '"full_ok":true' || { echo "ABORT: 正文全文不符（未发送）"; exit 3; }
 printf '%s' "$pre" | grep -q '"len_ok":true' || { echo "ABORT: 正文全长不符（未发送）"; exit 3; }
-printf '%s' "$pre" | grep -q '"len_ok":true' || { echo "ABORT: 正文全长不符（未发送）"; exit 3; }
 printf '%s' "$pre" | grep -q '"chip":true' || { echo "ABORT: 无 GitHub chip（未发送）"; exit 3; }
 printf '%s' "$pre" | grep -q '"pressed":"true"' || { echo "ABORT: 思考未开（未发送）"; exit 3; }
 
