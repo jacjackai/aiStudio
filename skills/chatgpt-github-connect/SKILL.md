@@ -80,6 +80,7 @@ bsk request-help --session <短码> --prompt "GitHub 要求 sudo 验证：请按
    只读检查：确认你能访问 GitHub 仓库 <owner>/<repo>，
    并告诉我默认分支、最近一次提交和仓库是否私有。
    不要修改任何文件、不要创建 issue 或 PR、不要发表评论。
+   ```
 
 检查回复是否同时满足：
 
@@ -142,7 +143,7 @@ scripts/probe_write.sh close  <owner>/<repo> <issue#> --pass   # 失败用 --fai
 | 点仓库项没反应 | 用 `--selector 'button.select-menu-item[value="<repo_id>"]'` |
 | DOM 有 Remove 但未选中 | 那是 `<template>`；以可见 `Selected N repositories` 为准 |
 | Save 后数量没变 | 重新展开 → 搜索 → 精确选择器点击 → 确认数量增加 → Save |
-| `bsk fill` 报 target changed | 用 evaluate + `execCommand('insertText', …)` |
+| `bsk fill` 报 target changed | **已退役处置**：evaluate＋execCommand 注入路线自 bsk 0.4.2 起已退役，不得再用；现行投递＝novel-chapter-collab/scripts/nudge.sh（快照引用＋原生 fill/paste fallback），详见 chatgpt-web-composer-inject |
 | 页面要求 sudo/2FA | `request-help` 交本人，不代填不提取凭证 |
 
 ## 验收线

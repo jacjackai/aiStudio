@@ -61,6 +61,7 @@ description: bsk 借窗驱动 ChatGPT 网页版收发消息的浏览器层配方
     ariaLabel: ce.getAttribute('aria-label')
   }));
 })()
+```
 
 上述代码只用于枚举和诊断，不是现行投递实现。
 
@@ -76,7 +77,7 @@ description: bsk 借窗驱动 ChatGPT 网页版收发消息的浏览器层配方
 
 注入、回读、发送必须针对同一个已确认的 composer。目标不唯一、快照引用失效或状态无法确认时，一律停止。
 
-4. 注入
+## 4. 注入（现行：nudge.sh 快照引用流程）
 
 现行实现以 novel-chapter-collab/scripts/nudge.sh 为准。
 本技能不再提供独立的 DOM 写入配方。特别是 document.execCommand('insertText') 在 bsk 0.4.2 下已退役，不得用于真实投递。
@@ -102,8 +103,8 @@ nudge.sh --self-test 是本地固定回归测试，不连接页面、不发送�
 
 **A 的验收限制：** 文档不能宣称 `closest('form')`＋`.pop()` 是 `nudge.sh` 的现行选择逻辑。若作者希望把这套 DOM 选择逻辑真正并入现行实现，应另行修改并测试 `nudge.sh`；不能只改文档制造实现与说明一致的假象。
 
-##
-## 4. 注入
+## 历史归档：execCommand 注入路线（2026-11-06 起 bsk 0.4.2 下已退役）
+以下内容为历史故障记录与旧实现复现，**禁止作为现行操作配方**；现行路径见上方 §4。
 
 > **〔2026-11-06 更正：execCommand 路线在 bsk 0.4.2 下已死，仅留历史〕** 在 `bsk evaluate` 里跑 `document.execCommand('insertText')` 会被扩展记成**人类输入**（`type: input`），标签页翻成 `mode=human` 后**永久收回控制权**（`User activity revoked`，不自动过期；`cooperate wait` 不阻塞，官方 wait→sync 是空转；`--policy target` 也夺不回来）。唯一恢复＝重绑会话（`session stop` → `session start` → `navigate`）。**现行写路径＝原生 `bsk fill --no-clear`**：fill 报 `page moved focus away` 时先做一次真实按键预热（`press 'x'` → `Meta+A` → `Backspace`，全部带 `--selector`/`--ref`）再重试；清场＝点进 composer 后原生 `Meta+A`＋`Backspace`。点击/按键走原生 `click`／`press`，**禁止在任何 evaluate 里写 DOM 文本**。参考实现：`novel-chapter-collab/scripts/nudge.sh`（自测 A—I）。以下原文只作历史复现。
 
