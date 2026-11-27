@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# novel-chapter-planner 技能安装：真源 ~/myProject/gpt-novel/skills/novel-chapter-planner/ → 安装位 ~/.agents/skills/novel-chapter-planner/（同步拷贝；未声明 ~/.qoder 安装位，不新增）
 set -euo pipefail
 SRC="$(cd "$(dirname "$0")" && pwd)"
 NAME="$(basename "$SRC")"
