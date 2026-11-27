@@ -259,12 +259,21 @@ for d in "${PHYS[@]}"; do
   [ "$d" = "$SRC" ] && continue
   down=0; for x in "${DOWNGRADED[@]:-}"; do [ "$x" = "$d" ] && down=1; done
   [ $down -eq 1 ] && { printf '  历史副本（不判定）%s\n' "$(home_rel "$d")"; continue; }
-  out="$(diff -rq "${ex[@]}" "$SRC" "$d" 2>&1)" && { printf '  ok   %s\n' "$(home_rel "$d")"; continue; }
+  # 安装器声明不下发的开发件若仍留在安装位——哪怕内容与真源一模一样、diff 看不出差别——也是不符合载荷规则
+  left=""
+  for x in "${NOT_INSTALLED[@]:-}"; do if [ -n "$x" ] && [ -e "$d/$x" ]; then left="${left}${x}"$'\n'; fi; done
+  out="$(diff -rq "${ex[@]}" "$SRC" "$d" 2>&1)"
+  if [ -z "$left" ] && [ -z "$out" ]; then printf '  ok   %s\n' "$(home_rel "$d")"; continue; fi
   # 分三级：内容不同 > 安装位独有（有人直接改了安装位）> 真源独有（工作件未下发，通常可接受）
   cdiffs="$(printf '%s\n' "$out" | grep -c '^Files .* differ$')"
   inst_only="$(only_lines "$out" "$d")"
   src_only="$(only_lines "$out" "$SRC")"
   pos_alarm=0; pos_soft=0; notes=""
+  if [ -n "$left" ]; then
+    pos_alarm=1
+    notes="    [安装位留有安装器声明不下发的开发件——不符合载荷规则，须经安装器清除]"$'\n'
+    notes="${notes}$(printf '%s' "$left" | sed 's|^|      |')"$'\n'
+  fi
   if [ "$cdiffs" -gt 0 ]; then
     pos_alarm=1
     notes="${notes}    [内容不同 ${cdiffs} 个文件——必须回写真源]"$'\n'

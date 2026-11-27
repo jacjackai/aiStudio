@@ -269,6 +269,20 @@ class InstallPositionTests(Base):
         self.assertIn("安装器声明不下发的开发件未同步：scripts/dev_only.py", out)
         self.assertNotIn("逐字节对齐", out)          # 差着开发件，就不是逐字节对齐
 
+    def test_20_declared_dev_file_left_in_the_install_position_is_a_violation(self):
+        """声明不下发的文件却还留在安装位——内容与真源一模一样也不行：diff 看不出差别，校验器也必须报违规、非零退出。"""
+        files = {"scripts/real.sh": "echo real\n", "scripts/dev_only.py": "x = 1\n",
+                 "install.exclude": "scripts/dev_only.py\n"}
+        self.home.skill(TRUTH, FREE, body="v2", claim=f"~/{TRUTH.format(n=FREE)}", files=files)
+        self.home.skill(AGENTS, FREE, body="v2", files=files)     # 安装位与真源逐字节相同，包括那份不该下发的文件
+        rc, out = self.home.run(FREE)
+        self.assertEqual(rc, 1, out)
+        self.assertIn(f"DIFF ~/{AGENTS.format(n=FREE)}", out)
+        self.assertIn("安装位留有安装器声明不下发的开发件", out)
+        self.assertIn("scripts/dev_only.py", out)
+        self.assertNotIn("逐字节对齐", out)
+        self.assertNotIn("ok   ", out)
+
     def test_16_undeclared_source_only_file_is_still_soft_drift(self):
         """没在 install.exclude 里写明的真源独有件，照旧是软差异——清单不能被当成万能豁免。"""
         self.dev_file_family(listed=False)

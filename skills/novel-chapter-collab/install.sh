@@ -29,12 +29,15 @@ head -1 "$SRC/SKILL.md" | grep -q '^---$' || { echo "  FAIL 真源缺 frontmatte
 for item in $PAYLOAD; do
   if [ ! -e "$SRC/$item" ]; then echo "  FAIL 真源缺 ${item} → ${SRC}（未触碰任何安装位）"; exit 1; fi
 done
-# install.exclude 逐项校验：必须是载荷目录内、存在的普通文件的相对路径；不得是绝对路径、含 .. 路径段或空白
+# install.exclude 逐项校验：只接受「载荷目录内、存在的普通文件」的规范相对路径。全部通过之前不碰任何安装位。
+#   不是绝对路径；不含 .. 路径段；不含 . 路径段或空路径段（非规范写法会让删除与比对用到两个不同的路径）；
+#   在载荷目录内；文件存在且是普通文件；从载荷目录到它的每一级父目录都不是软链（否则删除会落到安装位之外）。
 for x in "${EXCLUDE[@]:-}"; do
   why=""
   case "$x" in *[![:space:]]*) ;; *) why="空路径" ;; esac
   if [ -z "$why" ]; then case "$x" in /*) why="绝对路径" ;; esac; fi
   if [ -z "$why" ]; then case "/$x/" in */../*) why="含 .. 路径段" ;; esac; fi
+  if [ -z "$why" ]; then case "/$x/" in */./*|*//*) why="非规范路径" ;; esac; fi
   if [ -z "$why" ]; then
     inside=0
     for item in $PAYLOAD; do case "$x" in "$item"|"$item"/*) inside=1 ;; esac; done
@@ -43,6 +46,13 @@ for x in "${EXCLUDE[@]:-}"; do
   if [ -z "$why" ]; then
     if [ ! -e "$SRC/$x" ]; then why="文件不存在"
     elif [ ! -f "$SRC/$x" ] || [ -L "$SRC/$x" ]; then why="不是普通文件"; fi
+  fi
+  if [ -z "$why" ]; then
+    p="$(dirname "$x")"
+    while [ "$p" != "." ]; do
+      if [ -L "$SRC/$p" ]; then why="路径经过软链目录"; break; fi
+      p="$(dirname "$p")"
+    done
   fi
   if [ -n "$why" ]; then echo "  FAIL install.exclude 不合法（${why}）：${x}（未触碰任何安装位）"; exit 1; fi
 done

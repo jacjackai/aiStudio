@@ -209,7 +209,8 @@ class InstallerTests(unittest.TestCase):
         """把真源整份拷到 HOME 之外（可改），用于各种「坏真源」场景；返回副本目录。"""
         root = Path(tempfile.mkdtemp(prefix="cc-src-")).resolve()
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
-        d = root / NAME
+        (root / "skills").mkdir()
+        d = root / "skills" / NAME          # 多一层：让 ../../ 这类越界条目落在 root 之内，可以放哨兵文件
         shutil.copytree(SKILL, d, ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache"))
         if mutate:
             mutate(d)
@@ -259,8 +260,17 @@ class InstallerTests(unittest.TestCase):
                 f.parent.mkdir(parents=True, exist_ok=True)
                 f.write_text(text)
             return m
+        def outside_sentinel(d):      # ../../outside.txt 自技能目录解析＝root/outside.txt：哨兵必须放在条目真正指向的位置
+            (d.parent.parent / "outside.txt").write_text("OUTSIDE-SENTINEL\n")
+
+        def parent_symlink(d):         # scripts/linkdir 是指向技能目录之外的软链目录，里面的文件本身是普通文件
+            victim = d.parent.parent / "outside_dir" / "victim.py"
+            victim.parent.mkdir(parents=True)
+            victim.write_text("OUTSIDE-VICTIM\n")
+            os.symlink(victim.parent, d / "scripts/linkdir")
+
         cases = [
-            ("../../outside.txt", "含 .. 路径段", add_file("../outside.txt")),   # 越界路径确实指向一个存在的文件
+            ("../../outside.txt", "含 .. 路径段", outside_sentinel),
             ("/etc/hosts", "绝对路径", None),
             ("scripts", "不是普通文件", None),
             ("scripts/link.py", "不是普通文件",
@@ -268,6 +278,9 @@ class InstallerTests(unittest.TestCase):
             ("scripts/nope.py", "文件不存在", None),
             ("   ", "空路径", None),
             ("SKILL-extra.md", "不在载荷目录内", add_file("SKILL-extra.md")),
+            ("scripts/./nudge.sh", "非规范路径", None),       # 文件存在、是普通文件，但写法不规范
+            ("scripts//nudge.sh", "非规范路径", None),
+            ("scripts/linkdir/victim.py", "路径经过软链目录", parent_symlink),
         ]
         for entry, why, mutate in cases:
             with self.subTest(entry=entry):
@@ -289,7 +302,11 @@ class InstallerTests(unittest.TestCase):
                 self.assertNotIn("ok  synced →", out)
                 self.assertEqual(manifest(self.home), before, f"{entry!r}: 拒绝路径动了安装位")
                 if entry == "../../outside.txt":
-                    self.assertTrue((src.parent / "outside.txt").is_file(), "越界条目指向的外部文件被动了")
+                    self.assertEqual((src.parent.parent / "outside.txt").read_text(), "OUTSIDE-SENTINEL\n",
+                                     "越界条目真正指向的哨兵文件被动了")
+                if entry == "scripts/linkdir/victim.py":
+                    self.assertEqual((src.parent.parent / "outside_dir" / "victim.py").read_text(), "OUTSIDE-VICTIM\n",
+                                     "软链目录指向的外部文件被动了")
 
     def test_10_missing_payload_item_is_refused_before_any_position_is_touched(self):
         self.stale_positions()
