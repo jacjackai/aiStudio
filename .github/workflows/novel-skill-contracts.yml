@@ -50,6 +50,9 @@ jobs:
       - name: Run review-record gate tests
         run: python skills/novel-chapter-collab/scripts/test_review_record_gate.py
 
+      - name: Run gpt-web-handoff watcher contract tests
+        run: bash skills/gpt-web-handoff/scripts/test_gh51_watch.sh
+
       - name: Run P0-lift regression
         run: python skills/novel-chapter-collab/scripts/regression_p0lift.py
 

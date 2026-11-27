@@ -10,6 +10,11 @@
 #   --claim（2026-11-08 教训：写手席口头确认留在页面、GitHub 无承接，监听空转 37 分钟）：
 #     合格回帖＝评论正文含机读承接标记（默认 ｜CLAIM / ｜DONE，COLLAB §3.1 格式；CLAIM_MARK 可换正则）。
 #     只有口头确认/普通评论 → 打 NON_CLAIM_REPLY 继续等，不算命中；对席把已贴评论「编辑成」CLAIM
+#   --claim 加固（2026-11-28，#51 P3 判词：非锚定子串匹配会把引用/模板/他席转述误判为承接）：
+#     ①CLAIM/DONE 一律锚定行首且带席位标记：默认 ^\[chatgpt\]｜(CLAIM|DONE)（COLLAB §3.1 格式；CLAIM_MARK 仍可换）
+#     ②自席识别改「正文首行席位标记」：^\[<tag>\] 提取 tag，与 SELF_TAG（默认 [qoder]）比对；
+#       不再只认 startswith([qoder])——同账号下 [zcode]/[chatgpt] 等他席标记不再被误判
+#     ③无席位标记的评论不参与自席排除，也不会命中锚定 CLAIM（双保险）
 #     也算命中（EDIT 路径天然覆盖：updated_at > since 即重查正文）。
 #
 #   --reknock（须配 --session）：某格到期无合格回帖时按探针分诊，把关上三层在此串起来（送达→承接→补敲）：
@@ -32,7 +37,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 
 repo="${GH_REPO:-jacjackai/gpt-novel}"
 self_tag="${SELF_TAG:-[qoder]}"
-claim_mark="${CLAIM_MARK:-｜CLAIM|｜DONE}"
+claim_mark="${CLAIM_MARK:-^\\[chatgpt\\]｜(CLAIM|DONE)}"
 need=0; reknock_on=0; reknock_msg_file=""
 issue=""; slot=300; slots=1; since=""; total=""; bsess=""
 HIT_JSON=""; SEEN_JSON=""; PROBE_LAST=""; P_ALIVE=unknown; P_GEN=unknown
@@ -73,15 +78,21 @@ fi
 fi   # self_mode=0（正常解析段止）
 
 scan_comments() {  # $1=comments json $2=since；置 HIT_JSON（合格回帖）/ SEEN_JSON（最新对席动静，仅诊断用）
+  # 2026-11-28 加固：自席识别＝正文首行席位标记（^\[tag\]），非 startswith 前缀；
+  #               CLAIM/DONE＝锚定行首＋席位标记的机读格式，引用/模板/转述中的标记不再命中
   HIT_JSON=""; SEEN_JSON=""
   local raw
   raw="$(printf '%s' "$1" | jq -c --arg t "$2" --arg self "$self_tag" --argjson need "$need" --arg mark "$claim_mark" '
+    def seat_tag:
+      (.body | capture("\\[(?<tag>[^\\]\\n]{1,24})\\]").tag) // "";
     [ .[]
-      | select((.body | ltrimstr(" ") | startswith($self)) | not)
+      | (seat_tag) as $tag
+      | select($tag != "") 
+      | select(("[" + $tag + "]") != $self)
       | (if .created_at > $t then {kind:"NEW", ts:.created_at, c:.} else empty end),
         (if (.created_at <= $t) and (.updated_at > $t) and (.updated_at != .created_at) then {kind:"EDIT", ts:.updated_at, c:.} else empty end) ]
     | sort_by(.ts)
-    | { hit: ([ .[] | select(if $need == 1 then (.c.body | test($mark)) else true end) ] | first // null),
+    | { hit: ([ .[] | select(if $need == 1 then ((.c.body | split("\n")) | any(test($mark))) else true end) ] | first // null),
         seen: ([ .[] | {kind: .kind, ts: .ts, author: .c.user.login,
                         head: (.c.body | gsub("\\n"; " ") | gsub("\\r"; " ") | .[0:80])} ] | last // null) }')" || return 1
   HIT_JSON="$(printf '%s' "$raw" | jq -c '.hit // empty' 2>/dev/null)" || return 1
@@ -161,7 +172,7 @@ self_test() {
   local rc=0
   local since="2026-11-08T12:00:00Z"
   t() { local name="$1" want="$2" got="$3"
-        if [ "$want" = "$got" ]; then echo "  [PASS] $name"; else echo "  [FAIL] $name：want=$want got=$got"; rc=1; fi; }
+        if [ "$want" = "$got" ]; then echo "  [PASS] $name"; else echo "  [FAIL] $name: want=$want got=$got"; rc=1; fi; }
 
   # 1. NEW 承接命中（--claim）
   fx='[{"id":"n1","user":{"login":"other"},"created_at":"2026-11-08T13:00:00Z","updated_at":"2026-11-08T13:00:00Z","body":"[chatgpt]｜CLAIM v9-01 @chatgpt｜基线 fd3b5a6\n- 写集：manuscript/第一卷/01.md"}]'
@@ -171,14 +182,19 @@ self_test() {
   printf '%s' "$HIT_JSON" | grep -q "v9-01" && echo "  [PASS] 1b REPLY 含任务号" || { echo "  [FAIL] 1b REPLY 含任务号"; rc=1; }
 
   # 2. NEW 口头确认不命中（--claim）但记入 SEEN
-  fx='[{"id":"n2","user":{"login":"other"},"created_at":"2026-11-08T13:01:00Z","updated_at":"2026-11-08T13:01:00Z","body":"已读 issue #25，我会按五件套交付"}]'
+  fx='[{"id":"n2","user":{"login":"other"},"created_at":"2026-11-08T13:01:00Z","updated_at":"2026-11-08T13:01:00Z","body":"[other] 已读 issue #25，我会按五件套交付"}]'
   scan_comments "$fx" "$since" || echo "  [FAIL] scan_comments 调用失败(2)"
   t "2 口头确认不命中" "yes" "$([ -z "$HIT_JSON" ] && [ -n "$SEEN_JSON" ] && echo yes || echo no)"
 
-  # 3. 旧评论编辑成 CLAIM（EDIT 路径）
+  # 3. 旧评论编辑成 CLAIM（EDIT 路径）——2026-11-28 加固后语义：正文中间的标记不算锚定承接（LEAD 反例）
   fx='[{"id":"n3","user":{"login":"other"},"created_at":"2026-11-08T11:00:00Z","updated_at":"2026-11-08T13:02:00Z","body":"收到。[chatgpt]｜DONE v9-01"}]'
   scan_comments "$fx" "$since" || echo "  [FAIL] scan_comments 调用失败(3)"
-  t "3 编辑成 DONE 命中" "yes" "$([ -n "$HIT_JSON" ] && echo yes || echo no)"
+  t "3 正文中间标记不命中（加固语义）" "no" "$([ -n "$HIT_JSON" ] && echo yes || echo no)"
+
+  # 3b. 规范格式编辑成 DONE（整行锚定）→ 命中
+  fx='[{"id":"n3b","user":{"login":"other"},"created_at":"2026-11-08T11:00:00Z","updated_at":"2026-11-08T13:02:00Z","body":"[chatgpt]｜DONE v9-01"}]'
+  scan_comments "$fx" "$since" || echo "  [FAIL] scan_comments 调用失败(3b)"
+  t "3b 规范 DONE 命中" "yes" "$([ -n "$HIT_JSON" ] && echo yes || echo no)"
 
   # 4. 自席评论永远不命中
   fx='[{"id":"n4","user":{"login":"self"},"created_at":"2026-11-08T13:03:00Z","updated_at":"2026-11-08T13:03:00Z","body":"[qoder]｜CLAIM x"}]'
@@ -186,7 +202,7 @@ self_test() {
   t "4 自席跳过" "yes" "$([ -z "$HIT_JSON" ] && [ -z "$SEEN_JSON" ] && echo yes || echo no)"
 
   # 5. 不带 --claim 时口头评论也算回帖（向后兼容）
-  fx='[{"id":"n5","user":{"login":"other"},"created_at":"2026-11-08T13:04:00Z","updated_at":"2026-11-08T13:04:00Z","body":"已读，我会交付"}]'
+  fx='[{"id":"n5","user":{"login":"other"},"created_at":"2026-11-08T13:04:00Z","updated_at":"2026-11-08T13:04:00Z","body":"[other] 已读，我会交付"}]'
   need=0
   scan_comments "$fx" "$since" || echo "  [FAIL] scan_comments 调用失败(5)"
   t "5 无 --claim 兼容旧判据" "yes" "$([ -n "$HIT_JSON" ] && echo yes || echo no)"
@@ -199,6 +215,35 @@ self_test() {
   t "6a 催办文案单行" "0" "$bad"
   printf '%s' "$msg" | grep -q "https://github.com/.*/issues/42" && echo "  [PASS] 6b 含 issue 链接" || { echo "  [FAIL] 6b 含 issue 链接"; rc=1; }
   printf '%s' "$msg" | grep -q "｜CLAIM" && echo "  [PASS] 6c 含 CLAIM 指令" || { echo "  [FAIL] 6c 含 CLAIM 指令"; rc=1; }
+
+  # —— 2026-11-28 加固反例（#51 P3 判词：非锚定匹配会把引用/模板/他席标记误判为承接）——
+  fx='[{"id":"q1","user":{"login":"other"},"created_at":"2026-11-08T12:30:00Z","updated_at":"2026-11-08T12:30:00Z","body":"引用：\n> [chatgpt]｜CLAIM 伪造行\n正文提到 ｜CLAIM 但非行首锚定"}]'
+  HIT_JSON=""; scan_comments "$fx" "$since" || echo "  [FAIL] scan_comments 调用失败(q1)"
+  t "7 引用区伪造不命中" "no" "$([ -n "$HIT_JSON" ] && echo yes || echo no)"
+
+  fx='[{"id":"q2","user":{"login":"other"},"created_at":"2026-11-08T12:35:00Z","updated_at":"2026-11-08T12:35:00Z","body":"模板样例（说明文字）：CLAIM 与 ｜CLAIM 出现在句中，无行首席位标记"}]'
+  HIT_JSON=""; scan_comments "$fx" "$since" || echo "  [FAIL] scan_comments 调用失败(q2)"
+  t "8 模板句中标记不命中" "no" "$([ -n "$HIT_JSON" ] && echo yes || echo no)"
+
+  fx='[{"id":"q3","user":{"login":"zcode"},"created_at":"2026-11-08T12:45:00Z","updated_at":"2026-11-08T12:45:00Z","body":"[zcode]｜CLAIM 他席 EXEC 标记，非 [chatgpt] 锚定格式"}]'
+  HIT_JSON=""; scan_comments "$fx" "$since" || echo "  [FAIL] scan_comments 调用失败(q3)"
+  t "9 他席标记不命中" "no" "$([ -n "$HIT_JSON" ] && echo yes || echo no)"
+
+  fx='[{"id":"q4","user":{"login":"chatgpt"},"created_at":"2026-11-08T13:00:00Z","updated_at":"2026-11-08T13:00:00Z","body":"[chatgpt]｜CLAIM 加固后正例回归"}]'
+  HIT_JSON=""; scan_comments "$fx" "$since" || echo "  [FAIL] scan_comments 调用失败(q4)"
+  t "10 加固后正例回归命中" "yes" "$([ -n "$HIT_JSON" ] && echo yes || echo no)"
+
+  # —— 11/12：转义正确性由测试断言锁定（2026-11-28 LEAD 质询：双引号展开后 jq 实收值须逐字断言）——
+  want_mark='^\[chatgpt\]｜(CLAIM|DONE)'
+  t "11 展开后 mark 逐字等于单层转义预期" "yes" "$([ "$claim_mark" = "$want_mark" ] && echo yes || echo no)"
+
+  jqhit="$(printf '%s' '[{"body":"[chatgpt]｜CLAIM 测试"}]' | jq -c --arg mark "$claim_mark" '.[0].body | test($mark)' 2>/dev/null)"
+  t "12 展开值对规范 body 的 jq test 为 true" "yes" "$([ "$jqhit" = "true" ] && echo yes || echo no)"
+
+  # 13 非首行但行首出现伪造标记的边界：现行契约＝任意行行首锚定即命中（引用行 > 开头不命中）
+  fx='[{"id":"b1","user":{"login":"other"},"created_at":"2026-11-08T14:00:00Z","updated_at":"2026-11-08T14:00:00Z","body":"第一行无标记\n[chatgpt]｜CLAIM 非首行但行首锚定"}]'
+  HIT_JSON=""; scan_comments "$fx" "$since" || echo "  [FAIL] scan_comments 调用失败(b1)"
+  t "13 非首行行首锚定＝按契约命中" "yes" "$([ -n "$HIT_JSON" ] && echo yes || echo no)"
   issue=""
 
   if [ "$rc" = 0 ]; then echo "SELF-TEST OK"; else echo "SELF-TEST FAIL"; fi
