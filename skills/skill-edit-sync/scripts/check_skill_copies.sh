@@ -26,7 +26,7 @@ for r in "${SEARCH_ROOTS[@]}"; do rr="$(_real_root "$r")"; [ -n "$rr" ] && _reso
 SEARCH_ROOTS=()
 for r in "${_resolved[@]:-}"; do [ -n "$r" ] && SEARCH_ROOTS+=("$r"); done
 for r in "${SEARCH_ROOTS[@]:-}"; do
-  [ -d "$r/_skill-backups" ] && echo "已剪枝（历史备份区，不参与判定，目录不动）: ${r/#$HOME/~}/_skill-backups"
+  [ -d "$r/_skill-backups" ] && echo "已剪枝（历史备份区，不参与判定，目录不动）: $(home_rel "$r")/_skill-backups"
 done
 
 # find 只在有界根上做，maxdepth 4 + 剪枝；绝不 find ~
@@ -55,6 +55,15 @@ if [ ${#ENTRY_PATHS[@]} -eq 0 ]; then
 fi
 
 real_of() { (cd "$1" 2>/dev/null && pwd -P); }
+# 把 $HOME 开头的路径显示成 ~。不能写 ${x/#$HOME/~}：bash 5 会把替换串里的字面 ~ 做成 tilde 展开，
+# Linux（CI）上打出来就是完整路径，而 macOS 的 bash 3.2 不会——两套 bash 输出必须一致。
+home_rel() {
+  case "$1" in
+    "$HOME")   printf '~' ;;
+    "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;;
+    *)         printf '%s' "$1" ;;
+  esac
+}
 ver() { grep -m1 '^version:' "$1/SKILL.md" 2>/dev/null | sed 's/^version:[[:space:]]*//' | tr -d '"'; }
 # diff -rq 的「Only in」有形态两种：基目录下的 `Only in B: name`，与下钻后的 `Only in B/sub: name`。
 # 统一渲染成相对路径 name / sub/name
@@ -140,7 +149,7 @@ for ptr in "${PTRS[@]:-}"; do
     for p in "${PHYS[@]}"; do [ "$p" = "$found" ] && dup=1 && break; done
     if [ $dup -eq 0 ]; then
       PHYS+=("$found")
-      echo "指针解析: $ptr → ${found/#$HOME/~}（技能名与真源目录名不同，按名搜不到，靠 install.sh 指回）"
+      echo "指针解析: $ptr → $(home_rel "$found")（技能名与真源目录名不同，按名搜不到，靠 install.sh 指回）"
     fi
   else
     UNVERIFIED_PTRS+=("$ptr")
@@ -155,7 +164,7 @@ for d in "${PHYS[@]}"; do
   v="$(ver "$d")"; [ -n "$v" ] || v="-"
   tag="无 install.sh"; self=""
   if [ -f "$d/install.sh" ]; then
-    ptr="$(src_ptr "$d")"; pd="${ptr/#$HOME/~}"
+    ptr="$(src_ptr "$d")"; pd="$(home_rel "$ptr")"
     tag="自述真源=${pd:-未声明}"
     [ -n "$ptr" ] && case "$d" in *"$ptr"*) self=1; tag="$tag ✔自洽" ;; esac
   fi
@@ -163,35 +172,35 @@ for d in "${PHYS[@]}"; do
     if [ -n "$DESIG" ]; then DOWNGRADED+=("$d"); tag="${tag}（已降级为历史副本：以指定真源为准）"
     else MATCH+=("$d"); fi
   fi
-  printf '  %-56s v=%-7s %s\n' "${d/#$HOME/~}" "$v" "$tag"
+  printf '  %-56s v=%-7s %s\n' "$(home_rel "$d")" "$v" "$tag"
 done
-for l in "${LINKS[@]:-}"; do [ -n "$l" ] && printf '  (软链入口，非独立副本) %s\n' "${l/#$HOME/~}"; done
+for l in "${LINKS[@]:-}"; do [ -n "$l" ] && printf '  (软链入口，非独立副本) %s\n' "$(home_rel "$l")"; done
 
 # ---- 3. 真源判定 ----
 echo
 echo "== 真源判定 =="
 if [ -n "$DESIG" ]; then
   if [ -z "$DESIG_REAL" ]; then
-    echo "  指定真源不存在：${DESIG/#$HOME/~}（${CONF}）"
+    echo "  指定真源不存在：$(home_rel "$DESIG")（${CONF}）"
     echo "  → fail closed：不退回按自述判定。修正表或 SKILL_TRUTH_REPO_ROOT 后重跑。"
     exit 2
   fi
   SRC="$DESIG_REAL"
   hit=0; for p in "${PHYS[@]}"; do [ "$p" = "$SRC" ] && hit=1; done
-  [ $hit -eq 0 ] && { PHYS+=("$SRC"); echo "  指定真源不在扫描结果内，已并入: ${SRC/#$HOME/~}"; }
-  echo "  SOURCE = ${SRC/#$HOME/~}  （指定真源：truth_sources.conf；其余自洽自述降级为历史副本）"
+  [ $hit -eq 0 ] && { PHYS+=("$SRC"); echo "  指定真源不在扫描结果内，已并入: $(home_rel "$SRC")"; }
+  echo "  SOURCE = $(home_rel "$SRC")  （指定真源：truth_sources.conf；其余自洽自述降级为历史副本）"
 elif [ ${#MATCH[@]} -eq 1 ]; then
   SRC="${MATCH[0]}"
-  echo "  SOURCE = ${SRC/#$HOME/~}"
+  echo "  SOURCE = $(home_rel "$SRC")"
 elif [ ${#MATCH[@]} -gt 1 ]; then
   echo "  AMBIGUOUS —— ${#MATCH[@]} 份副本的 install.sh 既自称真源又与自身路径自洽（真源被复制过）："
-  for m in "${MATCH[@]}"; do echo "    - ${m/#$HOME/~}"; done
+  for m in "${MATCH[@]}"; do echo "    - $(home_rel "$m")"; done
   echo "  比对各份 mtime 与内容，取最新者回填其余，再删掉多余的 install.sh 自述。"
   exit 2
 elif [ ${#PHYS[@]} -eq 1 ] && [ ${#UNVERIFIED_PTRS[@]} -eq 0 ]; then
   # 只有在没有任何未落实的真源指针时，才允许下「唯一副本」结论
   SRC="${PHYS[0]}"
-  echo "  SOURCE = ${SRC/#$HOME/~}  （全场唯一物理副本，且无真源指针指向他处）"
+  echo "  SOURCE = $(home_rel "$SRC")  （全场唯一物理副本，且无真源指针指向他处）"
   echo "RESULT: 单一物理副本，无同步对象——改这里即可。"
   exit 0
 else
@@ -225,13 +234,13 @@ alarm=0; soft=0; plist_seen=0
 for d in "${PHYS[@]}"; do
   [ "$d" = "$SRC" ] && continue
   down=0; for x in "${DOWNGRADED[@]:-}"; do [ "$x" = "$d" ] && down=1; done
-  [ $down -eq 1 ] && { printf '  历史副本（不判定）%s\n' "${d/#$HOME/~}"; continue; }
-  out="$(diff -rq "${ex[@]}" "$SRC" "$d" 2>&1)" && { printf '  ok   %s\n' "${d/#$HOME/~}"; continue; }
+  [ $down -eq 1 ] && { printf '  历史副本（不判定）%s\n' "$(home_rel "$d")"; continue; }
+  out="$(diff -rq "${ex[@]}" "$SRC" "$d" 2>&1)" && { printf '  ok   %s\n' "$(home_rel "$d")"; continue; }
   # 分三级：内容不同 > 安装位独有（有人直接改了安装位）> 真源独有（工作件未下发，通常可接受）
   cdiffs="$(printf '%s\n' "$out" | grep -c '^Files .* differ$')"
   inst_only="$(only_lines "$out" "$d")"
   src_only="$(only_lines "$out" "$SRC")"
-  printf '  DIFF %s\n' "${d/#$HOME/~}"
+  printf '  DIFF %s\n' "$(home_rel "$d")"
   if [ "$cdiffs" -gt 0 ]; then
     alarm=1
     echo "    [内容不同 ${cdiffs} 个文件——必须回写真源]"
@@ -264,12 +273,12 @@ done
 if [ $alarm -eq 0 ] && [ $soft -eq 0 ]; then
   echo
   [ $plist_seen -eq 1 ] && echo "RESULT: 真源唯一、安装位对齐（仅安装位个人配置 *.plist 不同步，不计漂移）。"
-  [ $plist_seen -eq 0 ] && echo "RESULT: 真源唯一、安装位逐字节对齐 —— 只改 ${SRC/#$HOME/~}，改完重跑本脚本。"
+  [ $plist_seen -eq 0 ] && echo "RESULT: 真源唯一、安装位逐字节对齐 —— 只改 $(home_rel "$SRC")，改完重跑本脚本。"
   exit 0
 fi
 echo
 if [ $alarm -eq 1 ]; then
-  echo "RESULT: 硬漂移（内容不同 / 安装位独有件）。先把最新内容回填 ${SRC/#$HOME/~}，"
+  echo "RESULT: 硬漂移（内容不同 / 安装位独有件）。先把最新内容回填 $(home_rel "$SRC")，"
   echo "        再由真源同步下去——安装位随时会被 install.sh 覆盖，直接在安装位改等于白改。"
 else
   echo "RESULT: 软差异（仅真源独有件未下发）。核一遍真源独有清单：属载荷代码的要补同步，"
