@@ -233,8 +233,8 @@ fi
 echo
 echo "== 漂移 =="
 ex=(--exclude=__pycache__ --exclude=.pytest_cache --exclude='*.pyc' --exclude='*.bak*'
-    --exclude=.build --exclude=install.sh --exclude=source-inventory.md --exclude=archive)
-echo "  （已排除：缓存 __pycache__/.pytest_cache/.build/*.pyc/*.bak* 与两侧互斥件 install.sh/source-inventory.md/archive）"
+    --exclude=.build --exclude=install.sh --exclude=install.exclude --exclude=source-inventory.md --exclude=archive)
+echo "  （已排除：缓存 __pycache__/.pytest_cache/.build/*.pyc/*.bak* 与两侧互斥件 install.sh/install.exclude/source-inventory.md/archive）"
 for f in install.sh source-inventory.md archive; do
   line=""; n=0
   [ -e "$SRC/$f" ] && line="真源有"
@@ -242,6 +242,18 @@ for f in install.sh source-inventory.md archive; do
   [ $n -gt 0 ] && line="${line:+$line / }安装位有($n)"
   [ -n "$line" ] && printf '    %-20s %s\n' "$f:" "$line"
 done
+# 安装器声明不下发的开发件：真源技能根下的 install.exclude，每行一个相对路径。它们留在仓库与 CI、不进安装位，
+# 所以不算「真源独有」（LEAD 2026-11-28 运行时终验）。只读清单文件，不执行安装器。
+NOT_INSTALLED=()
+if [ -f "$SRC/install.exclude" ]; then
+  while IFS= read -r x; do case "$x" in ''|\#*) ;; *) NOT_INSTALLED+=("$x") ;; esac; done < "$SRC/install.exclude"
+fi
+is_not_installed() {  # $1＝相对技能根目录的路径
+  local p
+  for p in "${NOT_INSTALLED[@]:-}"; do if [ "$p" = "$1" ]; then return 0; fi; done
+  return 1
+}
+
 alarm=0; soft=0; personal_seen=0
 for d in "${PHYS[@]}"; do
   [ "$d" = "$SRC" ] && continue
@@ -252,11 +264,11 @@ for d in "${PHYS[@]}"; do
   cdiffs="$(printf '%s\n' "$out" | grep -c '^Files .* differ$')"
   inst_only="$(only_lines "$out" "$d")"
   src_only="$(only_lines "$out" "$SRC")"
-  printf '  DIFF %s\n' "$(home_rel "$d")"
+  pos_alarm=0; pos_soft=0; notes=""
   if [ "$cdiffs" -gt 0 ]; then
-    alarm=1
-    echo "    [内容不同 ${cdiffs} 个文件——必须回写真源]"
-    printf '%s\n' "$out" | grep '^Files .* differ$' | sed "s|^Files $SRC/||; s| and .*\$||" | sed 's|^|      改过: |' | head -8
+    pos_alarm=1
+    notes="${notes}    [内容不同 ${cdiffs} 个文件——必须回写真源]"$'\n'
+    notes="${notes}$(printf '%s\n' "$out" | grep '^Files .* differ$' | sed "s|^Files $SRC/||; s| and .*\$||" | sed 's|^|      改过: |' | head -8)"$'\n'
   fi
   if [ -n "$inst_only" ]; then
     # 只有登记过的个人配置保留、不判定；其余独有件（包括任何未登记的 plist）照旧是硬漂移
@@ -267,23 +279,43 @@ for d in "${PHYS[@]}"; do
     done <<< "$inst_only"
     if [ -n "$personal" ]; then
       personal_seen=1
-      echo "    [安装位个人配置（已登记）——本机配置，不入库、不判定、不删]"
-      printf '%s\n' "$personal" | sed 's|^|      |'
+      notes="${notes}    [安装位个人配置（已登记）——本机配置，不入库、不判定、不删]"$'\n'
+      notes="${notes}$(printf '%s' "$personal" | sed 's|^|      |')"$'\n'
     fi
-    inst_only="$rest"
-  fi
-  if [ -n "$inst_only" ]; then
-    alarm=1
-    echo "    [安装位独有件——有人绕过真源直接改了安装位]"
-    printf '%s\n' "$inst_only" | sed 's|^|      |' | head -8
+    if [ -n "$rest" ]; then
+      pos_alarm=1
+      notes="${notes}    [安装位独有件——有人绕过真源直接改了安装位]"$'\n'
+      notes="${notes}$(printf '%s' "$rest" | sed 's|^|      |' | head -8)"$'\n'
+    fi
   fi
   if [ -n "$src_only" ]; then
-    soft=1
-    n_src="$(printf '%s\n' "$src_only" | wc -l | tr -d ' ')"
-    echo "    [真源独有 $n_src 项，多为工作草稿/取证件；若含载荷代码则安装位缺件]"
-    printf '%s\n' "$src_only" | sed 's|^|      |' | head -6
-    [ "$n_src" -gt 6 ] && echo "      …（另 $((n_src-6)) 项）"
+    dev_only=""; real_src=""
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      if is_not_installed "$f"; then dev_only="${dev_only}${f}"$'\n'; else real_src="${real_src}${f}"$'\n'; fi
+    done <<< "$src_only"
+    if [ -n "$dev_only" ]; then
+      n_dev="$(printf '%s' "$dev_only" | wc -l | tr -d ' ')"
+      notes="${notes}    [安装器声明不下发 ${n_dev} 项——开发件，仓库与 CI 保留，安装位不放]"$'\n'
+      notes="${notes}$(printf '%s' "$dev_only" | sed 's|^|      |')"$'\n'
+    fi
+    if [ -n "$real_src" ]; then
+      pos_soft=1
+      n_src="$(printf '%s' "$real_src" | wc -l | tr -d ' ')"
+      notes="${notes}    [真源独有 ${n_src} 项，多为工作草稿/取证件；若含载荷代码则安装位缺件]"$'\n'
+      notes="${notes}$(printf '%s' "$real_src" | sed 's|^|      |' | head -6)"$'\n'
+      if [ "$n_src" -gt 6 ]; then notes="${notes}      …（另 $((n_src-6)) 项）"$'\n'; fi
+    fi
   fi
+  if [ $pos_alarm -eq 0 ] && [ $pos_soft -eq 0 ]; then
+    # 只差已登记的个人配置或安装器声明不下发的开发件：安装位与真源对齐
+    printf '  ok   %s\n' "$(home_rel "$d")"
+  else
+    printf '  DIFF %s\n' "$(home_rel "$d")"
+    if [ $pos_alarm -eq 1 ]; then alarm=1; fi
+    if [ $pos_soft -eq 1 ]; then soft=1; fi
+  fi
+  printf '%s' "$notes"
 done
 
 if [ $alarm -eq 0 ] && [ $soft -eq 0 ]; then

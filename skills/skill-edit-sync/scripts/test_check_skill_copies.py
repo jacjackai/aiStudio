@@ -246,6 +246,51 @@ class InstallPositionTests(Base):
         self.assertNotIn("个人配置（已登记）", out)
 
 
+    def dev_file_family(self, listed):
+        """真源多一个开发件 scripts/dev_only.py；listed＝它是否写进了真源的 install.exclude。"""
+        files = {"scripts/real.sh": "echo real\n", "scripts/dev_only.py": "x = 1\n"}
+        if listed:
+            files["install.exclude"] = "# 注释行不算\n\nscripts/dev_only.py\n"
+        self.home.skill(TRUTH, FREE, body="v2", claim=f"~/{TRUTH.format(n=FREE)}", files=files)
+        self.home.skill(AGENTS, FREE, body="v2", files={"scripts/real.sh": "echo real\n"})
+
+    def test_15_installer_declared_dev_files_are_not_drift(self):
+        self.dev_file_family(listed=True)
+        rc, out = self.home.run(FREE)
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"ok   ~/{AGENTS.format(n=FREE)}", out)
+        self.assertIn("[安装器声明不下发 1 项", out)
+        self.assertIn("scripts/dev_only.py", out)
+        self.assertNotIn("真源独有", out)
+        self.assertNotIn("DIFF", out)
+
+    def test_16_undeclared_source_only_file_is_still_soft_drift(self):
+        """没在 install.exclude 里写明的真源独有件，照旧是软差异——清单不能被当成万能豁免。"""
+        self.dev_file_family(listed=False)
+        rc, out = self.home.run(FREE)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("真源独有 1 项", out)
+        self.assertIn(f"DIFF ~/{AGENTS.format(n=FREE)}", out)
+
+    def test_17_real_repo_exclusion_lists_are_exactly_the_lead_named_files(self):
+        """仓库里两份 install.exclude 恰好是 LEAD 点名的三份测试件；清单指向的文件都存在，其余自检工具没被顺带排除。"""
+        want = {
+            "novel-chapter-collab": ["scripts/test_install.py"],
+            "skill-edit-sync": ["scripts/test_check_skill_copies.py", "scripts/test_installers.py"],
+        }
+        for skill, files in want.items():
+            d = REPO / "skills" / skill
+            lines = [ln.strip() for ln in (d / "install.exclude").read_text(encoding="utf-8").splitlines()
+                     if ln.strip() and not ln.startswith("#")]
+            self.assertEqual(lines, files, skill)
+            for rel in files:
+                self.assertTrue((d / rel).is_file(), f"{skill}: {rel}")
+            self.assertFalse((d / "scripts" / "test_dispatch_checks.py").exists() and skill == "skill-edit-sync")
+        self.assertTrue((REPO / "skills" / "novel-chapter-collab" / "scripts" / "test_dispatch_checks.py").is_file())
+        self.assertFalse((REPO / "skills" / "novel-chapter-collab" / "install.exclude")
+                         .read_text(encoding="utf-8").count("test_dispatch_checks"), "其余自检工具不得被顺带排除")
+
+
 class UnchangedVerdictsTests(Base):
     def test_10_single_copy_without_pointer_is_the_source(self):
         self.home.skill(TRUTH, FREE, body="only")
