@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+"""check_skill_copies：真源判定与漂移分级的契约测试。
+
+覆盖 LEAD 2026-11-28 终验判词（#51 评论 7224944905）要求的校验器改动，以及改动不得破坏的原有判定：
+
+- 指定真源表 truth_sources.conf：多份副本的 install.sh 都「自述真源且自洽」时以表为准，
+  其余降级为历史副本（列出、不判漂移）；表指定的目录不存在 → rc=2，不退回按自述判定；
+- 安装位照常判定：.agents / .qoder / Local Agent（office-raccoon）运行时位，任一处不同都是漂移；
+- 历史备份区 ~/myProject/_skill-backups/ 剪枝：不判定，目录与文件原样保留，提示行里的路径必须正确；
+- 安装位独有的文件里，只有登记为个人配置的那一个（personal 行）不算漂移；
+  未登记的 *.plist 与其他独有件照旧算硬漂移，登记也只对登记的那个技能生效；
+- 表里没有的技能：两份自洽自述 → AMBIGUOUS（rc=2）、无声明 → UNRESOLVED（rc=2）、单副本 → rc=0，原判定不变。
+
+隔离：每个用例在临时目录里搭一个假 HOME，SKILL_TRUTH_REPO_ROOT 指向假仓库，
+只运行真实的 check_skill_copies.sh，不碰真实安装位。
+"""
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+SCRIPT = HERE / "check_skill_copies.sh"
+REPO = HERE.parent.parent.parent  # gpt-novel 仓库根
+
+TRUTH = "myProject/gpt-novel/skills/{n}"
+OLD_CLAIM = "myProject/collab/{n}"
+AGENTS = ".agents/skills/{n}"
+QODER = ".qoder/skills/{n}"
+RACCOON = "Library/Application Support/office-raccoon/agent/skills/{n}"
+BACKUP = "myProject/_skill-backups/backup-A-20261119/{n}"
+
+DESIG = "dev-collab"      # truth_sources.conf 里登记的技能
+FREE = "duo-skill"        # 表里没有的技能
+
+
+class FakeHome:
+    """临时假 HOME：副本只摆在这里。macOS 的 /var 是软链，先解析成真实路径再交给脚本。"""
+
+    def __init__(self):
+        self.root = Path(tempfile.mkdtemp(prefix="skill-copies-")).resolve()
+
+    def dispose(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def skill(self, pos, name, body="v2", claim=None, files=None):
+        """pos＝位置模板；body＝SKILL.md 正文；claim＝install.sh 自述的真源目录；files＝附带的相对路径文件。"""
+        d = self.root / pos.format(n=name)
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "SKILL.md").write_text(f"---\nname: {name}\n---\n\n{body}\n", encoding="utf-8")
+        if claim:
+            (d / "install.sh").write_text(
+                "#!/usr/bin/env bash\n"
+                f"# {name} 技能安装：真源 {claim}/ → 安装位 ~/.agents/skills/{name}/（同步拷贝）\n"
+                "set -euo pipefail\n", encoding="utf-8")
+        for rel, text in (files or {}).items():
+            f = d / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(text, encoding="utf-8")
+        return d
+
+    def run(self, name, conf=None, repo_root="default", script=SCRIPT):
+        """repo_root="default" → 指向假仓库；repo_root=None → 不设覆盖变量（走脚本自己的仓库定位）。"""
+        env = {k: v for k, v in os.environ.items() if not k.startswith("SKILL_TRUTH_")}
+        env["HOME"] = str(self.root)
+        if repo_root == "default":
+            env["SKILL_TRUTH_REPO_ROOT"] = str(self.root / "myProject/gpt-novel")
+        elif repo_root is not None:
+            env["SKILL_TRUTH_REPO_ROOT"] = str(repo_root)
+        if conf is not None:
+            env["SKILL_TRUTH_SOURCES_CONF"] = str(conf)
+        p = subprocess.run(["bash", str(script), name], env=env,
+                           capture_output=True, text=True, timeout=120)
+        out = p.stdout + p.stderr
+        # rc 可能不变而输出已错（如 home_rel: command not found）——shell 级报错一律算失败
+        if "command not found" in out:
+            raise AssertionError("脚本输出含 shell 级报错：\n" + out)
+        return p.returncode, out
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.home = FakeHome()
+        self.addCleanup(self.home.dispose)
+
+    def migrated_family(self):
+        """三个协作技能的现状缩影：真源在 gpt-novel（无 install.sh），collab 副本自称真源但内容落后，两处安装位对齐。"""
+        self.home.skill(TRUTH, DESIG, body="v2")
+        self.home.skill(OLD_CLAIM, DESIG, body="v1", claim=f"~/{OLD_CLAIM.format(n=DESIG)}")
+        self.home.skill(AGENTS, DESIG, body="v2")
+        self.home.skill(QODER, DESIG, body="v2")
+
+
+class DesignatedTruthTests(Base):
+    def test_1_table_beats_second_self_consistent_claim(self):
+        self.migrated_family()
+        rc, out = self.home.run(DESIG)
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"SOURCE = ~/{TRUTH.format(n=DESIG)}", out)
+        self.assertIn("指定真源", out)
+        self.assertIn(f"历史副本（不判定）~/{OLD_CLAIM.format(n=DESIG)}", out)
+        self.assertNotIn("AMBIGUOUS", out)
+        self.assertNotIn("必须回写", out)
+
+    def test_2_without_table_two_claims_stay_ambiguous(self):
+        self.home.skill(TRUTH, FREE, body="v2", claim=f"~/{TRUTH.format(n=FREE)}")
+        self.home.skill(OLD_CLAIM, FREE, body="v1", claim=f"~/{OLD_CLAIM.format(n=FREE)}")
+        rc, out = self.home.run(FREE)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("AMBIGUOUS", out)
+
+    def test_3_install_positions_are_still_judged_against_table_truth(self):
+        self.migrated_family()
+        self.home.skill(AGENTS, DESIG, body="v0")
+        rc, out = self.home.run(DESIG)
+        self.assertEqual(rc, 1, out)
+        self.assertIn(f"DIFF ~/{AGENTS.format(n=DESIG)}", out)
+        self.assertIn("[内容不同 1 个文件", out)
+        self.assertNotIn(f"DIFF ~/{OLD_CLAIM.format(n=DESIG)}", out)
+
+    def test_4_missing_table_truth_fails_closed(self):
+        """表指定的目录不存在：即使另有一份自洽自述，也不得改判它为真源。"""
+        self.home.skill(OLD_CLAIM, DESIG, body="v1", claim=f"~/{OLD_CLAIM.format(n=DESIG)}")
+        self.home.skill(AGENTS, DESIG, body="v1")
+        rc, out = self.home.run(DESIG)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("指定真源不存在", out)
+        self.assertNotIn("SOURCE =", out)
+
+    def test_5_table_truth_outside_scan_roots_is_picked_up(self):
+        """真源不在已扫的集合里（例如仓库在别处）：按表并入，不因「没扫到」改判。"""
+        self.home.skill(AGENTS, DESIG, body="v2")
+        self.home.skill(QODER, DESIG, body="v2")
+        elsewhere = self.home.root / "elsewhere/repo"
+        (elsewhere / "skills" / DESIG).mkdir(parents=True)
+        (elsewhere / "skills" / DESIG / "SKILL.md").write_text(
+            f"---\nname: {DESIG}\n---\n\nv2\n", encoding="utf-8")
+        env_home = self.home.root
+        env = {k: v for k, v in os.environ.items() if not k.startswith("SKILL_TRUTH_")}
+        env.update(HOME=str(env_home), SKILL_TRUTH_REPO_ROOT=str(elsewhere))
+        p = subprocess.run(["bash", str(SCRIPT), DESIG], env=env,
+                           capture_output=True, text=True, timeout=120)
+        out = p.stdout + p.stderr
+        self.assertEqual(p.returncode, 0, out)
+        self.assertIn("已并入", out)
+        self.assertIn("SOURCE = ", out)
+
+
+    def test_13_copy_run_from_install_position_falls_back_to_repo_location(self):
+        """从安装位副本运行、且 ~/.agents 自己也是 git 仓库时：不得把安装位当成真源，应回落到仓库约定位置。"""
+        self.migrated_family()
+        pos_scripts = self.home.root / ".agents/skills/skill-edit-sync/scripts"
+        pos_scripts.mkdir(parents=True)
+        for f in HERE.iterdir():
+            if f.is_file():
+                shutil.copy2(f, pos_scripts / f.name)
+        subprocess.run(["git", "init", "-q", str(self.home.root / ".agents")], check=True)
+        rc, out = self.home.run(DESIG, repo_root=None, script=pos_scripts / "check_skill_copies.sh")
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"SOURCE = ~/{TRUTH.format(n=DESIG)}", out)
+        self.assertIn(f"ok   ~/{AGENTS.format(n=DESIG)}", out)     # 安装位仍按安装位判定
+
+
+    def test_14_run_inside_repo_needs_no_override(self):
+        """仓库内的那份脚本不设任何覆盖变量也应认得自己的仓库：真源＝本仓库的 skills/dev-collab。"""
+        pos = self.home.root / AGENTS.format(n=DESIG)
+        shutil.copytree(REPO / "skills" / DESIG, pos, ignore=shutil.ignore_patterns("__pycache__"))
+        rc, out = self.home.run(DESIG, repo_root=None)
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"SOURCE = {REPO / 'skills' / DESIG}", out)
+        self.assertIn("指定真源", out)
+
+
+class InstallPositionTests(Base):
+    def test_6_local_agent_runtime_copy_is_judged(self):
+        self.migrated_family()
+        self.home.skill(RACCOON, DESIG, body="v0")
+        rc, out = self.home.run(DESIG)
+        self.assertEqual(rc, 1, out)
+        self.assertIn(f"DIFF ~/{RACCOON.format(n=DESIG)}", out)
+
+    def test_7_history_backup_area_is_pruned_and_left_untouched(self):
+        self.migrated_family()
+        old = self.home.skill(BACKUP, DESIG, body="old", files={"scripts/old.sh": "echo old\n"})
+        before = {f: f.read_bytes() for f in old.rglob("*") if f.is_file()}
+        rc, out = self.home.run(DESIG)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("已剪枝（历史备份区，不参与判定，目录不动）: ~/myProject/_skill-backups", out)
+        self.assertNotIn("backup-A-20261119/dev-collab", out.split("== 漂移 ==")[-1])
+        after = {f: f.read_bytes() for f in old.rglob("*") if f.is_file()}
+        self.assertEqual(after, before)
+
+    def family_with_scripts(self, agents_extra=None):
+        """按真实形态搭：真源与两处安装位都有 scripts/scheduler/；agents_extra 只加在 .agents 那一份。
+        （真源若没有 scripts/，diff 报的是整个目录独有，测不到「逐文件豁免」。）"""
+        common = {"scripts/real.py": "y = 2\n",
+                  "scripts/scheduler/install_wake_scheduler.sh": "echo install\n"}
+        self.home.skill(TRUTH, DESIG, body="v2", files=common)
+        self.home.skill(OLD_CLAIM, DESIG, body="v1", claim=f"~/{OLD_CLAIM.format(n=DESIG)}")
+        self.home.skill(QODER, DESIG, body="v2", files=common)
+        self.home.skill(AGENTS, DESIG, body="v2", files={**common, **(agents_extra or {})})
+
+    PERSONAL = "scripts/scheduler/com.jack.nue-wake-watchdog.plist"   # truth_sources.conf 里登记的那一个
+
+    def test_8_registered_personal_file_is_not_drift(self):
+        self.family_with_scripts({self.PERSONAL: "<plist/>\n"})
+        rc, out = self.home.run(DESIG)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("[安装位个人配置（已登记）", out)
+        self.assertIn(self.PERSONAL, out)
+        self.assertNotIn("安装位独有件", out)
+        self.assertIn("仅已登记的安装位个人配置不同步", out)
+
+    def test_9_unregistered_install_only_file_is_still_hard_drift(self):
+        """登记豁免不得吞掉真正的独有件。"""
+        self.family_with_scripts({self.PERSONAL: "<plist/>\n",
+                                  "scripts/patched_by_hand.py": "x = 1\n"})
+        rc, out = self.home.run(DESIG)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("安装位独有件", out)
+        self.assertIn("scripts/patched_by_hand.py", out)
+        self.assertNotIn("      scripts/patched_by_hand.py\n", out.split("个人配置")[0])
+        self.assertIn("硬漂移", out)
+
+    def test_9a_unregistered_plist_is_still_hard_drift(self):
+        """豁免按文件登记，不按 *.plist 通配：另一个没登记的 plist 必须是硬漂移。"""
+        self.family_with_scripts({"scripts/scheduler/com.other.wake.plist": "<plist/>\n"})
+        rc, out = self.home.run(DESIG)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("安装位独有件", out)
+        self.assertIn("scripts/scheduler/com.other.wake.plist", out)
+        self.assertNotIn("个人配置（已登记）", out)
+
+    def test_9b_registration_only_covers_the_registered_skill(self):
+        """同一路径出现在另一个技能的安装位：没为它登记，就是硬漂移。"""
+        other = "chatgpt-github-connect"      # truth 表里有它，personal 行没有
+        common = {"scripts/scheduler/install_wake_scheduler.sh": "echo install\n"}
+        self.home.skill(TRUTH, other, body="v2", files=common)   # 真源也要有 scripts/scheduler/，diff 才会报到文件一级
+        self.home.skill(AGENTS, other, body="v2", files={**common, self.PERSONAL: "<plist/>\n"})
+        rc, out = self.home.run(other)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("安装位独有件", out)
+        self.assertIn(self.PERSONAL, out)      # 被判成独有件的正是这个文件，不是整个目录
+        self.assertNotIn("个人配置（已登记）", out)
+
+
+class UnchangedVerdictsTests(Base):
+    def test_10_single_copy_without_pointer_is_the_source(self):
+        self.home.skill(TRUTH, FREE, body="only")
+        rc, out = self.home.run(FREE)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("单一物理副本", out)
+
+    def test_11_two_copies_without_declaration_stay_unresolved(self):
+        self.home.skill(TRUTH, FREE, body="v2", files={"install.sh": "#!/usr/bin/env bash\nset -euo pipefail\n"})
+        self.home.skill(AGENTS, FREE, body="v2")
+        rc, out = self.home.run(FREE)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("UNRESOLVED", out)
+
+    def test_12_planner_installer_declares_its_truth(self):
+        """真仓库的 novel-chapter-planner/install.sh 必须带可解析的真源声明，否则校验器对它永远 UNRESOLVED。"""
+        src = REPO / "skills" / "novel-chapter-planner"
+        for rel in ("SKILL.md", "references/card-v2-migration.md", "install.sh"):
+            dst = self.home.root / TRUTH.format(n="novel-chapter-planner") / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes((src / rel).read_bytes())
+        pos = self.home.root / AGENTS.format(n="novel-chapter-planner")
+        for rel in ("SKILL.md", "references/card-v2-migration.md"):
+            f = pos / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes((src / rel).read_bytes())
+        rc, out = self.home.run("novel-chapter-planner")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("SOURCE = ~/myProject/gpt-novel/skills/novel-chapter-planner", out)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

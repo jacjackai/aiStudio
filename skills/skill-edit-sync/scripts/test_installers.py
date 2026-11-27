@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""四个技能安装器的隔离测试：dev-collab、chatgpt-github-connect、chatgpt-web-composer-inject、skill-edit-sync。
+
+LEAD 2026-11-28 审 PR #65 的裁定（#51 评论 7225618937）：
+- 三个协作技能必须有正式安装器，目标只限 .agents 与 .qoder，不新增 Local Agent 运行时位；
+- dev-collab 安装位里的个人配置 scripts/scheduler/com.jack.nue-wake-watchdog.plist 必须保留，
+  安装器清旧件时不得删除；
+- skill-edit-sync 的安装器加 Local Agent 运行时位：运行时根存在则同步并逐文件核验，不存在则跳过、不新建。
+
+每个安装器都验四条：成功路径（载荷逐字节一致、旧件清掉）、拒绝路径（零副作用）、
+只写声明的目标、拷贝悄悄漏件必须被安装器自己的比对抓到。
+
+隔离：假 HOME + 真实 install.sh，不碰真实安装位。
+"""
+import hashlib
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+SKILLS = HERE.parent.parent  # <repo>/skills
+AGENTS = ".agents/skills"
+QODER = ".qoder/skills"
+RACCOON = "Library/Application Support/office-raccoon/agent/skills"
+PERSONAL = "scripts/scheduler/com.jack.nue-wake-watchdog.plist"
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def is_cache(rel):
+    return "__pycache__" in rel or ".pytest_cache" in rel or rel.endswith(".pyc") or rel.endswith(".DS_Store")
+
+
+def payload(skill_dir):
+    """安装器应下发的载荷：技能目录下除 install.sh 与运行期缓存外的全部文件 → 内容。"""
+    out = {}
+    for f in sorted(skill_dir.rglob("*")):
+        if not f.is_file():
+            continue
+        rel = f.relative_to(skill_dir).as_posix()
+        if rel != "install.sh" and not is_cache(rel):
+            out[rel] = f.read_bytes()
+    return out
+
+
+def manifest(root):
+    """目录下全部文件的 相对路径 → SHA-256（拒绝路径用它证明「一个字节都没动」）。"""
+    return {f.relative_to(root).as_posix(): sha(f.read_bytes())
+            for f in sorted(root.rglob("*")) if f.is_file()}
+
+
+class InstallerTestsBase:
+    """通用用例；混入具体安装器的测试类（自身不是 TestCase，不被单独收集）。"""
+    SKILL = None            # 技能目录名
+    RUNTIME_TARGET = False  # 安装器是否声明 Local Agent 运行时位
+
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp(prefix=f"inst-{self.SKILL}-")).resolve()
+        self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
+        self.src = SKILLS / self.SKILL
+        self.install = self.src / "install.sh"
+
+    @property
+    def roots(self):
+        return (AGENTS, QODER, RACCOON) if self.RUNTIME_TARGET else (AGENTS, QODER)
+
+    def stale_positions(self, roots, extra=None):
+        """预置陈旧安装位：旧 SKILL.md、各载荷目录里各一个不该留的旧件；extra＝额外预置的文件。"""
+        top_dirs = sorted({k.split("/")[0] for k in payload(self.src) if "/" in k})
+        for r in roots:
+            d = self.home / r / self.SKILL
+            files = {"SKILL.md": b"STALE\n", "scripts/stale_extra.sh": b"echo stale\n"}
+            for t in top_dirs:
+                files[f"{t}/stale_extra.txt"] = b"stale\n"
+            for rel, text in {**files, **(extra or {})}.items():
+                f = d / rel
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_bytes(text.encode("utf-8") if isinstance(text, str) else text)
+
+    def run_installer(self, install_sh=None, fake_bin=None, drop=None):
+        env = dict(os.environ, HOME=str(self.home))
+        if fake_bin is not None:
+            env["PATH"] = f"{fake_bin}{os.pathsep}{env.get('PATH', '')}"
+            env["FAKE_CP_DROP"] = drop
+        p = subprocess.run(["bash", str(install_sh or self.install)], env=env,
+                           capture_output=True, text=True, timeout=180)
+        out = p.stdout + p.stderr
+        if "command not found" in out:
+            raise AssertionError("安装器输出含 shell 级报错：\n" + out)
+        return p.returncode, out
+
+    def assert_position_has_payload(self, root):
+        d = self.home / root / self.SKILL
+        got = {k: v for k, v in manifest(d).items() if not is_cache(k) and k not in getattr(self, "KEPT", ())}
+        want = {k: sha(v) for k, v in payload(self.src).items() if k not in getattr(self, "KEPT", ())}
+        self.assertEqual(got, want, f"{root}: 安装位载荷与真源不一致")
+
+    def test_1_syncs_declared_positions_and_clears_stale_files(self):
+        self.stale_positions(self.roots)
+        rc, out = self.run_installer()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(out.count("ok  synced →"), len(self.roots), out)
+        for r in self.roots:
+            self.assert_position_has_payload(r)
+            self.assertFalse((self.home / r / self.SKILL / "scripts/stale_extra.sh").exists(), f"{r}: 旧件未被清掉")
+
+    def test_2_refusal_leaves_every_position_untouched(self):
+        """真源缺 frontmatter：必须拒绝，且拒绝路径零副作用（坏真源放在 HOME 之外）。"""
+        self.stale_positions(self.roots)
+        before = manifest(self.home)
+        bad_root = Path(tempfile.mkdtemp(prefix="inst-bad-")).resolve()
+        self.addCleanup(shutil.rmtree, bad_root, ignore_errors=True)
+        bad = bad_root / self.SKILL
+        shutil.copytree(self.src, bad, ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache"))
+        (bad / "SKILL.md").write_text("no frontmatter here\n", encoding="utf-8")
+        rc, out = self.run_installer(bad / "install.sh")
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("FAIL 真源缺 frontmatter", out)
+        self.assertIn("未触碰任何安装位", out)
+        self.assertNotIn("ok  synced →", out)
+        self.assertEqual(manifest(self.home), before, "拒绝路径动了安装位")
+
+    def test_3_writes_only_declared_targets(self):
+        rc, out = self.run_installer()
+        self.assertEqual(rc, 0, out)
+        found = sorted(p.relative_to(self.home).as_posix()
+                       for p in self.home.rglob(self.SKILL) if p.is_dir())
+        self.assertEqual(found, sorted(f"{r}/{self.SKILL}" for r in (AGENTS, QODER)))
+        self.assertEqual(sorted(p.name for p in self.home.iterdir() if p.is_dir()), [".agents", ".qoder"])
+
+    def test_4_post_copy_drift_is_detected(self):
+        """拷贝悄悄漏件（假 cp 删掉复制结果里的一个载荷文件）：安装器自己的比对必须抓到并失败，不得报 ok。"""
+        victim = next(k for k in payload(self.src) if k.startswith("scripts/"))
+        fake_bin = self.home / "fake-bin"
+        fake_bin.mkdir()
+        (fake_bin / "cp").write_text(
+            "#!/bin/bash\n"
+            '/bin/cp "$@"\n'
+            'last="${@: -1}"\n'
+            'find "$last" -type f -name "$FAKE_CP_DROP" -delete 2>/dev/null\n'
+            "exit 0\n", encoding="utf-8")
+        (fake_bin / "cp").chmod(0o755)
+        rc, out = self.run_installer(fake_bin=fake_bin, drop=Path(victim).name)
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("FAIL 漂移 →", out)
+        self.assertNotIn("ok  synced →", out)
+
+
+class RuntimeTargetTests:
+    """声明了 Local Agent 运行时位的安装器：根不存在就跳过、不新建。"""
+
+    def test_r1_absent_runtime_root_is_skipped_not_created(self):
+        self.stale_positions((AGENTS, QODER))
+        rc, out = self.run_installer()
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"skip (absent) → {self.home / RACCOON}", out)
+        self.assertFalse((self.home / "Library").exists(), "运行时根不存在时不得替应用新建内部目录")
+        self.assertEqual(out.count("ok  synced →"), 2, out)
+        for r in (AGENTS, QODER):
+            self.assert_position_has_payload(r)
+
+
+class KeepFileTests:
+    """安装器登记了必须保留的安装位个人配置。"""
+
+    KEPT = (PERSONAL,)
+
+    def test_k1_registered_personal_file_survives_cleanup(self):
+        self.stale_positions(self.roots, extra={PERSONAL: "PERSONAL-SENTINEL\n",
+                                                "scripts/scheduler/stale_extra.sh": "echo stale\n"})
+        rc, out = self.run_installer()
+        self.assertEqual(rc, 0, out)
+        for r in self.roots:
+            d = self.home / r / self.SKILL
+            self.assertEqual((d / PERSONAL).read_text(encoding="utf-8"), "PERSONAL-SENTINEL\n", f"{r}: 个人配置被动了")
+            self.assertFalse((d / "scripts/scheduler/stale_extra.sh").exists(), f"{r}: 同目录的旧件应照常清掉")
+            self.assert_position_has_payload(r)
+        self.assertNotIn(f"清旧件 → {PERSONAL}", out)
+
+
+class SymlinkEntryTests:
+    """本机 ~/.qoder/skills/skill-edit-sync 是指向 .agents 那份的软链：安装器只能换载荷，不能动软链。"""
+
+    def test_s1_symlinked_entry_stays_a_symlink_and_is_aligned(self):
+        (self.home / AGENTS / self.SKILL).mkdir(parents=True)
+        (self.home / QODER).mkdir(parents=True)
+        link = self.home / QODER / self.SKILL
+        os.symlink(f"../../{AGENTS}/{self.SKILL}", link)
+        rc, out = self.run_installer()
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(link.is_symlink(), "软链被替换成了实体目录")
+        self.assertEqual(os.readlink(link), f"../../{AGENTS}/{self.SKILL}")
+        self.assert_position_has_payload(AGENTS)
+
+
+class DevCollabInstallerTests(KeepFileTests, InstallerTestsBase, unittest.TestCase):
+    SKILL = "dev-collab"
+
+
+class GithubConnectInstallerTests(InstallerTestsBase, unittest.TestCase):
+    SKILL = "chatgpt-github-connect"
+
+
+class ComposerInjectInstallerTests(InstallerTestsBase, unittest.TestCase):
+    SKILL = "chatgpt-web-composer-inject"
+
+
+class SkillEditSyncInstallerTests(SymlinkEntryTests, RuntimeTargetTests, InstallerTestsBase, unittest.TestCase):
+    SKILL = "skill-edit-sync"
+    RUNTIME_TARGET = True
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

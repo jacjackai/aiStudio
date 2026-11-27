@@ -1,19 +1,37 @@
 #!/usr/bin/env bash
-# novel-chapter-collab 技能安装：真源 ~/myProject/gpt-novel/skills/novel-chapter-collab/ → 安装位 ~/.agents/skills/novel-chapter-collab/ + ~/.qoder/skills/novel-chapter-collab/（同步拷贝）
+# novel-chapter-collab 技能安装：真源 ~/myProject/gpt-novel/skills/novel-chapter-collab/ → 安装位 ~/.agents/skills/novel-chapter-collab/ + ~/.qoder/skills/novel-chapter-collab/ + Local Agent 运行时 ~/Library/Application Support/office-raccoon/agent/skills/novel-chapter-collab/（同步拷贝；运行时根不存在则跳过，不新建）
 set -euo pipefail
 SRC="$(cd "$(dirname "$0")" && pwd)"; NAME="novel-chapter-collab"
-for DST_ROOT in "$HOME/.agents/skills" "$HOME/.qoder/skills"; do
-  DST="$DST_ROOT/$NAME"; mkdir -p "$DST"
+# Local Agent（商汤小浣熊）实际加载用户技能的目录——其 agent 日志写明 user skills 根在此
+# （2026-11-28 取证；LEAD 裁定纳入安装器，#51 评论 7224944905）。经本安装器写入只是文件级部署，
+# 不等于 Local Agent 内「Install from Local」的官方导入验收（席位运维手册 §7.4）。
+RACCOON_SKILLS="$HOME/Library/Application Support/office-raccoon/agent/skills"
+
+# 先验真源，再动任何安装位：真源不合格就整体拒绝，安装位保持原样
+head -1 "$SRC/SKILL.md" | grep -q '^---$' || { echo "  FAIL 真源缺 frontmatter → $SRC/SKILL.md（未触碰任何安装位）"; exit 1; }
+[ -d "$SRC/scripts" ] && [ -d "$SRC/templates" ] || { echo "  FAIL 真源缺 scripts/ 或 templates/ → $SRC（未触碰任何安装位）"; exit 1; }
+
+sync_to() {  # $1=安装位目录
+  local DST="$1"
+  mkdir -p "$DST"
   cp "$SRC/SKILL.md" "$DST/SKILL.md"
-  rm -rf "$DST/scripts"
-  cp -R "$SRC/scripts" "$DST/"
+  rm -rf "$DST/scripts" "$DST/templates"
+  cp -R "$SRC/scripts" "$SRC/templates" "$DST/"
   rm -rf "$DST/scripts/__pycache__"
-  rm -rf "$DST/templates"
-  cp -R "$SRC/templates" "$DST/"
   chmod +x "$DST"/scripts/*.sh "$DST"/scripts/*.py 2>/dev/null || true
   head -1 "$DST/SKILL.md" | grep -q '^---$' || { echo "  FAIL 缺 frontmatter → $DST"; exit 1; }
-  diff -q "$SRC/SKILL.md" "$DST/SKILL.md" >/dev/null || { echo "  FAIL 漂移 → $DST"; exit 1; }
-  diff -r "$SRC/templates" "$DST/templates" >/dev/null || { echo "  FAIL templates 漂移 → $DST"; exit 1; }
+  # 逐件比对三项：SKILL.md、scripts/、templates/（scripts/ 此前只拷不比）
+  diff -q "$SRC/SKILL.md" "$DST/SKILL.md" >/dev/null || { echo "  FAIL 漂移 → $DST/SKILL.md"; exit 1; }
+  diff -r -x __pycache__ "$SRC/scripts" "$DST/scripts" >/dev/null || { echo "  FAIL 漂移 → $DST/scripts"; exit 1; }
+  diff -r "$SRC/templates" "$DST/templates" >/dev/null || { echo "  FAIL 漂移 → $DST/templates"; exit 1; }
   echo "  ok  synced → $DST"
+}
+
+for DST_ROOT in "$HOME/.agents/skills" "$HOME/.qoder/skills" "$RACCOON_SKILLS"; do
+  # 运行时根不存在＝本机没装 Local Agent：跳过，不替应用新建内部目录
+  if [ "$DST_ROOT" = "$RACCOON_SKILLS" ] && [ ! -d "$DST_ROOT" ]; then
+    echo "  skip (absent) → $DST_ROOT"; continue
+  fi
+  sync_to "$DST_ROOT/$NAME"
 done
 echo "novel-chapter-collab installed（/skills reload 或重启会话后生效）"
