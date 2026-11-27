@@ -368,9 +368,13 @@ printf '%s' "$th" | grep -q '"pressed":"true"' || {
   exit 3; }
 
 # ---- 5 发送前硬校验：正文头 + chip + 思考 ----
-pre="$(read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).find(x => x.offsetParent); const t = Array.from(document.querySelectorAll('button')).find(x => x.offsetParent && x.closest('form') && x.innerText.trim() === '思考'); let txt = ''; if (e) { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { if (!n.parentElement.closest('[contenteditable=false]')) txt += n.textContent; } txt = txt.replace(/\n/g,'').replace(/\s+$/,''); } return JSON.stringify({head_ok: e ? txt.startsWith($(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$want")) : false, len_ok: e ? txt.length === $want_len : false, chip: e ? Array.from(e.querySelectorAll('span,button,a,div')).some(x => x.children.length === 0 && x.textContent.trim() === 'GitHub' && x.closest('[contenteditable=false]')) : false, pressed: t ? t.getAttribute('aria-pressed') : 'GONE'}); })()")"
+pre="$(read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).find(x => x.offsetParent); const t = Array.from(document.querySelectorAll('button')).find(x => x.offsetParent && x.closest('form') && x.innerText.trim() === '思考'); let txt = ''; if (e) { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { if (!n.parentElement.closest('[contenteditable=false]')) txt += n.textContent; } txt = txt.replace(/\n/g,'').replace(/\s+$/,''); } return JSON.stringify({full_ok: e ? txt === $(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$want") : false, len_ok: e ? txt.length === $want_len : false, chip: e ? Array.from(e.querySelectorAll('span,button,a,div')).some(x => x.children.length === 0 && x.textContent.trim() === 'GitHub' && x.closest('[contenteditable=false]')) : false, pressed: t ? t.getAttribute('aria-pressed') : 'GONE'}); })()")"
 echo "PRE-SEND $pre"
-printf '%s' "$pre" | grep -q '"head_ok":true' || { echo "ABORT: 正文开头不符（未发送）"; exit 3; }
+# 2026-11-28 P1（#51 LEAD 返修）：发送前最终校验升级完整正文全等（head16+len 有同前缀同长度异正文竞态）
+# 反例机械证明：txt === $want 为全文全等比较——同前缀同长度但正文不同的草稿 txt ≠ want，
+# full_ok=false → ABORT（未发送），竞态在判定层面被消除；正例（全文逐字相同）才放行。
+printf '%s' "$pre" | grep -q '"full_ok":true' || { echo "ABORT: 正文全文不符（未发送）"; exit 3; }
+printf '%s' "$pre" | grep -q '"len_ok":true' || { echo "ABORT: 正文全长不符（未发送）"; exit 3; }
 printf '%s' "$pre" | grep -q '"len_ok":true' || { echo "ABORT: 正文全长不符（未发送）"; exit 3; }
 printf '%s' "$pre" | grep -q '"chip":true' || { echo "ABORT: 无 GitHub chip（未发送）"; exit 3; }
 printf '%s' "$pre" | grep -q '"pressed":"true"' || { echo "ABORT: 思考未开（未发送）"; exit 3; }
