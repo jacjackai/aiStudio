@@ -242,7 +242,7 @@ composer_ref() { ref 'textbox "询问 ChatGPT"'; }
 # 量测只取可编辑文本：chip 是 contenteditable=false 节点、挂 chip 后编辑器还补一个尾空格，
 # 用 innerText 全长会把它们算进正文（实测 249→256），故 TreeWalker 跳过 ce=false 再 trimEnd。
 composer_state() {
-  read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).find(x => x.offsetParent); if (!e) return JSON.stringify({len:-1,head:''}); const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let s='', n; while ((n = w.nextNode())) { if (!n.parentElement.closest('[contenteditable=false]')) s += n.textContent; } const t = s.replace(/\n/g,'').replace(/\s+$/,''); return JSON.stringify({len: t.length, head: t.slice(0,16)}); })()"
+  read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).find(x => x.offsetParent); if (!e) return JSON.stringify({len:-1,head:''}); const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let s='', n; while ((n = w.nextNode())) { if (!n.parentElement.closest('[contenteditable=false]')) s += n.textContent; } const t = s.replace(/\n/g,'').replace(/\s+$/,''); return JSON.stringify({len: t.length, head: t.slice(0,16), full: t}); })()"
 }
 
 # ---- 1 前置检查：composer 必须为空或已是我们这条消息（--force 才允许清场） ----
@@ -254,8 +254,10 @@ printf 'PRE %s\n' "$st"
 case "$st" in SYNC_DENIED*|RETRIED_FAIL*) echo "ABORT: 拿不到页面（见上）"; exit 4 ;; esac
 clen="$(printf '%s' "$st" | python3 -c 'import json,sys; print(json.load(sys.stdin)["len"])' 2>/dev/null)"
 if [ "${clen:-0}" -gt 1 ]; then
+  # 2026-11-28 P1 加固（#51 LEAD 判词）：head16+len 判据有检查—发送竞态，改完整正文 SHA-256 相等（三处同步）
   has="$(printf '%s' "$st" | python3 -c 'import json,sys
-d=json.load(sys.stdin); print(1 if d["head"]==sys.argv[1] and d["len"]==int(sys.argv[2]) else 0)' "$want" "$want_len" 2>/dev/null)"
+import json,sys,hashlib
+d=json.load(sys.stdin); print(1 if hashlib.sha256(d["full"].encode("utf-8")).hexdigest()==sys.argv[1] else 0)' "$(printf '%s' "$want" | openssl dgst -sha256 -hex | awk '{print $NF}')" 2>/dev/null)"
   if [ "$has" = "1" ]; then
     echo "SKIP_FILL: composer 已是这条消息"
   elif [ "$force" = "1" ]; then
@@ -283,7 +285,8 @@ if [ "${has:-0}" != "1" ]; then
     sleep 1
     st2="$(composer_state)"
     ok="$(printf '%s' "${st2:-页面竞态}" | python3 -c 'import json,sys
-d=json.load(sys.stdin); print(1 if d["head"]==sys.argv[1] and d["len"]==int(sys.argv[2]) else 0)' "$want" "$want_len" 2>/dev/null)"
+import json,sys,hashlib
+d=json.load(sys.stdin); print(1 if hashlib.sha256(d["full"].encode("utf-8")).hexdigest()==sys.argv[1] else 0)' "$(printf '%s' "$want" | openssl dgst -sha256 -hex | awk '{print $NF}')" 2>/dev/null)"
     [ "${ok:-0}" = "1" ] && break
     [ "$round" = "2" ] && break
     # press 必须带 ref 才落地：不带时 Meta+A／Backspace 静默无效（实测）
@@ -327,7 +330,8 @@ PY
     sleep 1
     st2="$(composer_state)"
     ok="$(printf '%s' "${st2:-页面竞态}" | python3 -c 'import json,sys
-d=json.load(sys.stdin); print(1 if d["head"]==sys.argv[1] and d["len"]==int(sys.argv[2]) else 0)' "$want" "$want_len" 2>/dev/null)"
+import json,sys,hashlib
+d=json.load(sys.stdin); print(1 if hashlib.sha256(d["full"].encode("utf-8")).hexdigest()==sys.argv[1] else 0)' "$(printf '%s' "$want" | openssl dgst -sha256 -hex | awk '{print $NF}')" 2>/dev/null)"
     echo "[1-paste] 回读 ${st2}"
     [ "${ok:-0}" = "1" ] || { echo "ABORT: paste fallback 回读不符（未发送）"; exit 3; }
   fi

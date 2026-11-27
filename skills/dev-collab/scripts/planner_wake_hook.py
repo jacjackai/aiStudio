@@ -80,7 +80,7 @@ def active_target_generation(config_path: Path = CONFIG) -> str:
 
 def run_hook(event_json: str, store: WakeEventStore, target_url: str,
              session_factory=None, dry_run: bool = False,
-             nudge_timeout: int = 420, browser: str = "66a21a28",
+             nudge_timeout: int = 1200, browser: str = "66a21a28",
              sandbox: bool = False) -> tuple[int, dict]:
     """Deliver-or-skip one wake. Returns (exit_code, result_dict)."""
     try:
