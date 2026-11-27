@@ -1,0 +1,4 @@
+# novel-chapter-collab：安装器声明不下发的开发件（相对技能根，每行一个）。
+# 仓库与 CI 保留，安装位不放。安装器测试依赖仓库布局，不是运行时功能。
+# 不要按 test_*.py 一刀切：scripts/ 下其余自检工具照常下发（LEAD 2026-11-28 运行时终验）。
+scripts/test_install.py

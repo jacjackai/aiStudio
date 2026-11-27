@@ -26,6 +26,20 @@ AGENTS = ".agents/skills"
 QODER = ".qoder/skills"
 RACCOON = "Library/Application Support/office-raccoon/agent/skills"
 PERSONAL = "scripts/scheduler/com.jack.nue-wake-watchdog.plist"
+# LEAD 2026-11-28 运行时终验（#51 评论 7226130289）：安装器／校验器的测试件依赖仓库布局，不是运行时功能——
+# 仓库与 CI 保留，不下发。逐个写明，不按 test_*.py 一刀切。
+LEAD_NAMED_NOT_INSTALLED = {
+    "skill-edit-sync": ["scripts/test_check_skill_copies.py", "scripts/test_installers.py"],
+}
+
+
+def declared_excludes(skill_dir):
+    """安装器声明的「不下发」清单：技能根下 install.exclude，每行一个相对路径。"""
+    f = skill_dir / "install.exclude"
+    if not f.exists():
+        return []
+    return [ln.strip() for ln in f.read_text(encoding="utf-8").splitlines()
+            if ln.strip() and not ln.startswith("#")]
 
 
 def sha(data):
@@ -43,7 +57,7 @@ def payload(skill_dir):
         if not f.is_file():
             continue
         rel = f.relative_to(skill_dir).as_posix()
-        if rel != "install.sh" and not is_cache(rel):
+        if rel not in ("install.sh", "install.exclude") and not is_cache(rel):
             out[rel] = f.read_bytes()
     return out
 
@@ -96,8 +110,10 @@ class InstallerTestsBase:
 
     def assert_position_has_payload(self, root):
         d = self.home / root / self.SKILL
-        got = {k: v for k, v in manifest(d).items() if not is_cache(k) and k not in getattr(self, "KEPT", ())}
-        want = {k: sha(v) for k, v in payload(self.src).items() if k not in getattr(self, "KEPT", ())}
+        kept = set(getattr(self, "KEPT", ()))
+        not_installed = set(declared_excludes(self.src))
+        got = {k: v for k, v in manifest(d).items() if not is_cache(k) and k not in kept}
+        want = {k: sha(v) for k, v in payload(self.src).items() if k not in kept and k not in not_installed}
         self.assertEqual(got, want, f"{root}: 安装位载荷与真源不一致")
 
     def test_1_syncs_declared_positions_and_clears_stale_files(self):
@@ -183,6 +199,32 @@ class KeepFileTests:
         self.assertNotIn(f"清旧件 → {PERSONAL}", out)
 
 
+class NotInstalledTests:
+    """安装器用 install.exclude 逐个声明不下发的开发件。"""
+
+    def test_n1_declared_dev_files_stay_in_repo_and_leave_the_install_positions(self):
+        expected = LEAD_NAMED_NOT_INSTALLED[self.SKILL]
+        declared = declared_excludes(self.src)
+        self.assertEqual(declared, expected, "install.exclude 必须恰好是 LEAD 点名的那几份，不多不少")
+        for rel in declared:
+            self.assertTrue((self.src / rel).is_file(), f"仓库原件不见了：{rel}")
+        self.stale_positions(self.roots)
+        for root in self.roots:                     # 预置「已装过的测试件」
+            for rel in declared:
+                f = self.home / root / self.SKILL / rel
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text("STALE COPY\n", encoding="utf-8")
+        rc, out = self.run_installer()
+        self.assertEqual(rc, 0, out)
+        for root in self.roots:
+            for rel in declared:
+                self.assertFalse((self.home / root / self.SKILL / rel).exists(), f"{root}: {rel} 被下发到了安装位")
+            self.assertTrue((self.home / root / self.SKILL / "scripts/check_skill_copies.sh").is_file(),
+                            f"{root}: 运行时载荷照常下发")
+        for rel in declared:
+            self.assertTrue((self.src / rel).is_file(), "安装器不得动仓库原件")
+
+
 class SymlinkEntryTests:
     """本机 ~/.qoder/skills/skill-edit-sync 是指向 .agents 那份的软链：安装器只能换载荷，不能动软链。"""
 
@@ -210,7 +252,7 @@ class ComposerInjectInstallerTests(InstallerTestsBase, unittest.TestCase):
     SKILL = "chatgpt-web-composer-inject"
 
 
-class SkillEditSyncInstallerTests(SymlinkEntryTests, RuntimeTargetTests, InstallerTestsBase, unittest.TestCase):
+class SkillEditSyncInstallerTests(NotInstalledTests, SymlinkEntryTests, RuntimeTargetTests, InstallerTestsBase, unittest.TestCase):
     SKILL = "skill-edit-sync"
     RUNTIME_TARGET = True
 

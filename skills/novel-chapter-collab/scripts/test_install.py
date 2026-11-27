@@ -27,6 +27,18 @@ AGENTS = ".agents/skills"
 QODER = ".qoder/skills"
 RACCOON = "Library/Application Support/office-raccoon/agent/skills"
 ROOTS = (AGENTS, QODER, RACCOON)
+# LEAD 2026-11-28 运行时终验（#51 评论 7226130289）：安装器测试依赖仓库布局，不是运行时功能——仓库与 CI 保留，不下发。
+# 只排除逐个写明的文件，不按 test_*.py 一刀切。
+NOT_INSTALLED = ["scripts/test_install.py"]
+
+
+def declared_excludes(skill_dir):
+    """安装器声明的「不下发」清单：技能根下 install.exclude，每行一个相对路径。"""
+    f = skill_dir / "install.exclude"
+    if not f.exists():
+        return []
+    return [ln.strip() for ln in f.read_text(encoding="utf-8").splitlines()
+            if ln.strip() and not ln.startswith("#")]
 
 
 def manifest(root):
@@ -45,8 +57,9 @@ def payload(skill_dir):
         base = skill_dir / sub
         if base.is_dir():
             for f in sorted(base.rglob("*")):
-                if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc":
-                    out[f.relative_to(skill_dir).as_posix()] = f.read_bytes()
+                rel = f.relative_to(skill_dir).as_posix()
+                if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc" and rel not in NOT_INSTALLED:
+                    out[rel] = f.read_bytes()
     return out
 
 
@@ -169,6 +182,26 @@ class InstallerTests(unittest.TestCase):
                 self.assertNotEqual(rc, 0, out)
                 self.assertIn(f"FAIL 漂移 → {self.home / AGENTS / NAME}{item}", out)
                 self.assertNotIn("ok  synced →", out)
+
+
+    def test_7_declared_dev_files_stay_in_repo_and_leave_the_install_positions(self):
+        """install.exclude 逐个写明的开发件：仓库原件仍在、安装位没有（已装的旧副本被安装器清掉）；同目录其他测试件照常下发。"""
+        self.assertEqual(declared_excludes(SKILL), list(NOT_INSTALLED))
+        for rel in NOT_INSTALLED:
+            self.assertTrue((SKILL / rel).is_file(), f"仓库原件不见了：{rel}")
+            self.assertTrue(rel.startswith("scripts/test_"), "这份清单只用来登记安装器测试件")
+        self.stale_positions()                      # 预置的旧件里带上「已装过的测试件」
+        for root in ROOTS:
+            f = self.home / root / NAME / NOT_INSTALLED[0]
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text("STALE COPY\n", encoding="utf-8")
+        rc, out = self.run_installer()
+        self.assertEqual(rc, 0, out)
+        for root in ROOTS:
+            d = self.home / root / NAME
+            self.assertFalse((d / NOT_INSTALLED[0]).exists(), f"{root}: 测试件被下发到了安装位")
+            self.assertTrue((d / "scripts/test_dispatch_checks.py").is_file(), f"{root}: 其余自检工具应照常下发")
+        self.assertTrue((SKILL / NOT_INSTALLED[0]).is_file(), "安装器不得动仓库原件")
 
 
 if __name__ == "__main__":
