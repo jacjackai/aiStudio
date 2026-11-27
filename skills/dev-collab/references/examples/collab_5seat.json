@@ -1,0 +1,76 @@
+{
+  "_comment": "5 方示例：规划 + 独立验收 + 3 异构执行席（本机 CLI / 远程 harness / 独立 CLI 工），多执行席分领具体工作。",
+  "version": 3,
+  "repo": "OWNER/NAME",
+  "repo_path": "/path/to/repo",
+  "plan_label": "qoder-plan",
+  "registry": {"issue": null, "label": "coordination"},
+  "primary_executor": "exec-local",
+  "seats": [
+    {
+      "id": "planner-web",
+      "roles": ["planner"],
+      "kind": "web_model",
+      "vendor": "chatgpt",
+      "address": {"type": "url", "value": "https://<web-llm.example>/c/<session-uuid>"},
+      "session_id": "",
+      "wakeup": {"type": "bsk_composer_inject", "params": {"browser": "<instance-id>"}},
+      "github_access": true,
+      "generation": 1,
+      "status": "unverified",
+      "evidence": []
+    },
+    {
+      "id": "verifier-web",
+      "roles": ["verifier"],
+      "kind": "web_model",
+      "vendor": "qwen",
+      "address": {"type": "url", "value": "https://<web-llm.example>/chat/<session-uuid>"},
+      "session_id": "",
+      "wakeup": {"type": "web_recruit", "params": {"seat": "qwen"}},
+      "github_access": true,
+      "generation": 1,
+      "status": "unverified",
+      "evidence": []
+    },
+    {
+      "id": "exec-local",
+      "roles": ["executor"],
+      "kind": "cli_agent",
+      "vendor": "qoder",
+      "address": {"type": "github_inbox", "value": "issues:plan_label"},
+      "session_id": "<local-session-uuid>",
+      "wakeup": {"type": "github_comment"},
+      "github_access": true,
+      "generation": 1,
+      "status": "unverified",
+      "evidence": []
+    },
+    {
+      "id": "exec-harness",
+      "roles": ["executor"],
+      "kind": "cli_agent",
+      "vendor": "dsh",
+      "address": {"type": "github_inbox", "value": "issues:plan_label"},
+      "session_id": "<dsh-session-uuid>",
+      "wakeup": {"type": "dshctl", "params": {"workspace": "<ws>", "session": "<sid>"}},
+      "github_access": true,
+      "generation": 1,
+      "status": "unverified",
+      "evidence": []
+    },
+    {
+      "id": "exec-cli",
+      "roles": ["executor"],
+      "kind": "cli_agent",
+      "vendor": "coder",
+      "address": {"type": "github_inbox", "value": "issues:plan_label"},
+      "session_id": "",
+      "wakeup": {"type": "hook_command", "params": {"argv": ["coder", "dispatch", "--task", "{task_id}"]}},
+      "github_access": true,
+      "generation": 1,
+      "status": "unverified",
+      "evidence": []
+    }
+  ]
+}

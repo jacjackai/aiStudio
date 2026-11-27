@@ -246,7 +246,7 @@ composer_ref() { ref 'textbox "询问 ChatGPT"'; }
 # 量测只取可编辑文本：chip 是 contenteditable=false 节点、挂 chip 后编辑器还补一个尾空格，
 # 用 innerText 全长会把它们算进正文（实测 249→256），故 TreeWalker 跳过 ce=false 再 trimEnd。
 composer_state() {
-  read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).filter(x => x.offsetParent && x.closest('form')).pop(); if (!e) return JSON.stringify({len:-1,head:''}); const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let s='', n; while ((n = w.nextNode())) { if (!n.parentElement.closest('[contenteditable=false]')) s += n.textContent; } const t = s.replace(/\n/g,'').replace(/\s+$/,''); return JSON.stringify({len: t.length, head: t.slice(0,16)}); })()"
+  read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).filter(x => x.offsetParent && x.closest('form')).pop(); if (!e) return JSON.stringify({len:-1,head:''}); const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let s='', n; while ((n = w.nextNode())) { if (!n.parentElement.closest('[contenteditable=false]')) s += n.textContent; } const t = s.replace(/\n/g,'').replace(/\s+$/,''); return JSON.stringify({len: t.length, head: t.slice(0,16), full: t}); })()"
 }
 
 # ---- 1 前置检查：composer 必须为空或已是我们这条消息（--force 才允许清场） ----
@@ -258,8 +258,10 @@ printf 'PRE %s\n' "$st"
 case "$st" in SYNC_DENIED*|RETRIED_FAIL*) echo "ABORT: 拿不到页面（见上）"; exit 4 ;; esac
 clen="$(printf '%s' "$st" | python3 -c 'import json,sys; print(json.load(sys.stdin)["len"])' 2>/dev/null)"
 if [ "${clen:-0}" -gt 1 ]; then
+  # 2026-11-28 P1 加固（#51 LEAD 判词）：head16+len 判据有检查—发送竞态，改完整正文 SHA-256 相等（三处同步）
   has="$(printf '%s' "$st" | python3 -c 'import json,sys
-d=json.load(sys.stdin); print(1 if d["head"]==sys.argv[1] and d["len"]==int(sys.argv[2]) else 0)' "$want" "$want_len" 2>/dev/null)"
+import json,sys,hashlib
+d=json.load(sys.stdin); print(1 if hashlib.sha256(d["full"].encode("utf-8")).hexdigest()==sys.argv[1] else 0)' "$(printf '%s' "$want" | openssl dgst -sha256 -hex | awk '{print $NF}')" 2>/dev/null)"
   if [ "$has" = "1" ]; then
     echo "SKIP_FILL: composer 已是这条消息"
   elif [ "$force" = "1" ]; then
@@ -287,7 +289,8 @@ if [ "${has:-0}" != "1" ]; then
     sleep 1
     st2="$(composer_state)"
     ok="$(printf '%s' "${st2:-页面竞态}" | python3 -c 'import json,sys
-d=json.load(sys.stdin); print(1 if d["head"]==sys.argv[1] and d["len"]==int(sys.argv[2]) else 0)' "$want" "$want_len" 2>/dev/null)"
+import json,sys,hashlib
+d=json.load(sys.stdin); print(1 if hashlib.sha256(d["full"].encode("utf-8")).hexdigest()==sys.argv[1] else 0)' "$(printf '%s' "$want" | openssl dgst -sha256 -hex | awk '{print $NF}')" 2>/dev/null)"
     [ "${ok:-0}" = "1" ] && break
     [ "$round" = "2" ] && break
     # press 必须带 ref 才落地：不带时 Meta+A／Backspace 静默无效（实测）
@@ -331,7 +334,8 @@ PY
     sleep 1
     st2="$(composer_state)"
     ok="$(printf '%s' "${st2:-页面竞态}" | python3 -c 'import json,sys
-d=json.load(sys.stdin); print(1 if d["head"]==sys.argv[1] and d["len"]==int(sys.argv[2]) else 0)' "$want" "$want_len" 2>/dev/null)"
+import json,sys,hashlib
+d=json.load(sys.stdin); print(1 if hashlib.sha256(d["full"].encode("utf-8")).hexdigest()==sys.argv[1] else 0)' "$(printf '%s' "$want" | openssl dgst -sha256 -hex | awk '{print $NF}')" 2>/dev/null)"
     echo "[1-paste] 回读 ${st2}"
     [ "${ok:-0}" = "1" ] || { echo "ABORT: paste fallback 回读不符（未发送）"; exit 3; }
   fi
@@ -368,9 +372,13 @@ printf '%s' "$th" | grep -q '"pressed":"true"' || {
   exit 3; }
 
 # ---- 5 发送前硬校验：正文头 + chip + 思考 ----
-pre="$(read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).filter(x => x.offsetParent && x.closest('form')).pop(); const t = Array.from(document.querySelectorAll('button')).find(x => x.offsetParent && x.closest('form') && x.innerText.trim() === '思考'); let txt = ''; if (e) { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { if (!n.parentElement.closest('[contenteditable=false]')) txt += n.textContent; } txt = txt.replace(/\n/g,'').replace(/\s+$/,''); } return JSON.stringify({head_ok: e ? txt.startsWith($(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$want")) : false, len_ok: e ? txt.length === $want_len : false, chip: e ? Array.from(e.querySelectorAll('span,button,a,div')).some(x => x.children.length === 0 && x.textContent.trim() === 'GitHub' && x.closest('[contenteditable=false]')) : false, pressed: t ? t.getAttribute('aria-pressed') : 'GONE'}); })()")"
+pre="$(read_js "(() => { const e = Array.from(document.querySelectorAll('.ProseMirror')).filter(x => x.offsetParent && x.closest('form')).pop(); const t = Array.from(document.querySelectorAll('button')).find(x => x.offsetParent && x.closest('form') && x.innerText.trim() === '思考'); let txt = ''; if (e) { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { if (!n.parentElement.closest('[contenteditable=false]')) txt += n.textContent; } txt = txt.replace(/\n/g,'').replace(/\s+$/,''); } return JSON.stringify({full_ok: e ? txt === $(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$want") : false, len_ok: e ? txt.length === $want_len : false, chip: e ? Array.from(e.querySelectorAll('span,button,a,div')).some(x => x.children.length === 0 && x.textContent.trim() === 'GitHub' && x.closest('[contenteditable=false]')) : false, pressed: t ? t.getAttribute('aria-pressed') : 'GONE'}); })()")"
 echo "PRE-SEND $pre"
-printf '%s' "$pre" | grep -q '"head_ok":true' || { echo "ABORT: 正文开头不符（未发送）"; exit 3; }
+# 2026-11-28 P1（#51 LEAD 返修）：发送前最终校验升级完整正文全等（head16+len 有同前缀同长度异正文竞态）
+# 反例机械证明：txt === $want 为全文全等比较——同前缀同长度但正文不同的草稿 txt ≠ want，
+# full_ok=false → ABORT（未发送），竞态在判定层面被消除；正例（全文逐字相同）才放行。
+printf '%s' "$pre" | grep -q '"full_ok":true' || { echo "ABORT: 正文全文不符（未发送）"; exit 3; }
+printf '%s' "$pre" | grep -q '"len_ok":true' || { echo "ABORT: 正文全长不符（未发送）"; exit 3; }
 printf '%s' "$pre" | grep -q '"len_ok":true' || { echo "ABORT: 正文全长不符（未发送）"; exit 3; }
 printf '%s' "$pre" | grep -q '"chip":true' || { echo "ABORT: 无 GitHub chip（未发送）"; exit 3; }
 printf '%s' "$pre" | grep -q '"pressed":"true"' || { echo "ABORT: 思考未开（未发送）"; exit 3; }
