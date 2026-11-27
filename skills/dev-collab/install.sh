@@ -11,7 +11,7 @@ KEEP=(scripts/scheduler/com.jack.nue-wake-watchdog.plist)
 # 先验真源，再动任何安装位：真源不合格就整体拒绝，安装位保持原样
 head -1 "$SRC/SKILL.md" | grep -q '^---$' || { echo "  FAIL 真源缺 frontmatter → $SRC/SKILL.md（未触碰任何安装位）"; exit 1; }
 for item in "${PAYLOAD[@]}"; do
-  if [ ! -e "$SRC/$item" ]; then echo "  FAIL 真源缺 $item → $SRC（未触碰任何安装位）"; exit 1; fi
+  if [ ! -e "$SRC/$item" ]; then echo "  FAIL 真源缺 $item → ${SRC}（未触碰任何安装位）"; exit 1; fi
 done
 
 sync_to() {  # $1=安装位目录

@@ -254,7 +254,7 @@ is_not_installed() {  # $1＝相对技能根目录的路径
   return 1
 }
 
-alarm=0; soft=0; personal_seen=0
+alarm=0; soft=0; personal_seen=0; not_installed_seen=0; dev_seen=""
 for d in "${PHYS[@]}"; do
   [ "$d" = "$SRC" ] && continue
   down=0; for x in "${DOWNGRADED[@]:-}"; do [ "$x" = "$d" ] && down=1; done
@@ -295,6 +295,11 @@ for d in "${PHYS[@]}"; do
       if is_not_installed "$f"; then dev_only="${dev_only}${f}"$'\n'; else real_src="${real_src}${f}"$'\n'; fi
     done <<< "$src_only"
     if [ -n "$dev_only" ]; then
+      not_installed_seen=1
+      while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        case "${dev_seen}" in *"|$f|"*) ;; *) dev_seen="${dev_seen}|$f|" ;; esac
+      done <<< "$dev_only"
       n_dev="$(printf '%s' "$dev_only" | wc -l | tr -d ' ')"
       notes="${notes}    [安装器声明不下发 ${n_dev} 项——开发件，仓库与 CI 保留，安装位不放]"$'\n'
       notes="${notes}$(printf '%s' "$dev_only" | sed 's|^|      |')"$'\n'
@@ -320,8 +325,18 @@ done
 
 if [ $alarm -eq 0 ] && [ $soft -eq 0 ]; then
   echo
-  [ $personal_seen -eq 1 ] && echo "RESULT: 真源唯一、安装位对齐（仅已登记的安装位个人配置不同步，不计漂移）。"
-  [ $personal_seen -eq 0 ] && echo "RESULT: 真源唯一、安装位逐字节对齐 —— 只改 $(home_rel "$SRC")，改完重跑本脚本。"
+  # 只有「一点差异都没有」才叫逐字节对齐；差着个人配置或安装器声明不下发的开发件时，按安装器载荷规则对齐，并如实列出差的是什么
+  if [ $personal_seen -eq 0 ] && [ $not_installed_seen -eq 0 ]; then
+    echo "RESULT: 真源唯一、安装位逐字节对齐 —— 只改 $(home_rel "$SRC")，改完重跑本脚本。"
+  else
+    printf 'RESULT: 真源唯一、安装位按安装器载荷规则对齐 —— '
+    sep=""
+    if [ $personal_seen -eq 1 ]; then printf '已登记的安装位个人配置未同步（不计漂移）'; sep="；"; fi
+    if [ $not_installed_seen -eq 1 ]; then
+      printf '%s安装器声明不下发的开发件未同步：%s' "${sep}" "$(printf '%s' "${dev_seen}" | tr '|' ' ' | sed 's/  */ /g; s/^ //; s/ $//')"
+    fi
+    printf '。只改 %s，改完重跑本脚本。\n' "$(home_rel "$SRC")"
+  fi
   exit 0
 fi
 echo

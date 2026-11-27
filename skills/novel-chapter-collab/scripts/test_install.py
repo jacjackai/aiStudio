@@ -78,10 +78,11 @@ class InstallerTests(unittest.TestCase):
                 f.parent.mkdir(parents=True, exist_ok=True)
                 f.write_text("STALE\n", encoding="utf-8")
 
-    def run_installer(self, install_sh=INSTALL, path_prepend=None):
+    def run_installer(self, install_sh=INSTALL, path_prepend=None, env_extra=None):
         env = dict(os.environ, HOME=str(self.home))
         if path_prepend is not None:
             env["PATH"] = f"{path_prepend}{os.pathsep}{env.get('PATH', '')}"
+        env.update(env_extra or {})
         p = subprocess.run(["bash", str(install_sh)], env=env,
                            capture_output=True, text=True, timeout=120)
         return p.returncode, p.stdout + p.stderr
@@ -202,6 +203,103 @@ class InstallerTests(unittest.TestCase):
             self.assertFalse((d / NOT_INSTALLED[0]).exists(), f"{root}: 测试件被下发到了安装位")
             self.assertTrue((d / "scripts/test_dispatch_checks.py").is_file(), f"{root}: 其余自检工具应照常下发")
         self.assertTrue((SKILL / NOT_INSTALLED[0]).is_file(), "安装器不得动仓库原件")
+
+
+    def source_copy(self, mutate=None):
+        """把真源整份拷到 HOME 之外（可改），用于各种「坏真源」场景；返回副本目录。"""
+        root = Path(tempfile.mkdtemp(prefix="cc-src-")).resolve()
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        d = root / NAME
+        shutil.copytree(SKILL, d, ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache"))
+        if mutate:
+            mutate(d)
+        return d
+
+    def corrupting_cp(self, path_pattern):
+        """假 cp：照常复制，然后把复制结果里匹配 path_pattern 的文件内容改坏——模拟「别处的同名文件被拷坏」。"""
+        fake_bin = self.home / "fake-bin"
+        fake_bin.mkdir()
+        (fake_bin / "cp").write_text(
+            "#!/bin/bash\n"
+            '/bin/cp "$@"\n'
+            'last="${@: -1}"\n'
+            'if [ -d "$last" ]; then\n'
+            '  find "$last" -type f -path "$FAKE_CP_CORRUPT" -exec sh -c \'printf CORRUPTED > "$1"\' _ {} \\; 2>/dev/null\n'
+            "fi\n"
+            "exit 0\n", encoding="utf-8")
+        (fake_bin / "cp").chmod(0o755)
+        return fake_bin
+
+    def test_8_exclusion_matches_the_full_path_not_the_file_name(self):
+        """清单只豁免它写明的那个路径：别处的同名文件照常比对——被拷坏就报漂移（LEAD 审 PR #66 的最小复现）。"""
+        nested = "scripts/sub/test_install.py"
+        self.stale_positions()
+        src = self.source_copy(lambda d: (d / nested).parent.mkdir(parents=True) or (d / nested).write_text("nested\n"))
+        # 正常拷贝：嵌套的同名文件被下发且逐字节一致，清单指定的那个不进安装位
+        rc, out = self.run_installer(src / "install.sh")
+        self.assertEqual(rc, 0, out)
+        pos = self.home / AGENTS / NAME
+        self.assertEqual((pos / nested).read_text(), "nested\n")
+        self.assertFalse((pos / NOT_INSTALLED[0]).exists())
+        # 嵌套的同名文件被拷坏：必须报漂移，且指的是那个嵌套文件
+        shutil.rmtree(self.home)
+        self.home.mkdir()
+        self.stale_positions()
+        rc, out = self.run_installer(src / "install.sh", path_prepend=self.corrupting_cp("*/sub/test_install.py"),
+                                     env_extra={"FAKE_CP_CORRUPT": "*/sub/test_install.py"})
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn(f"FAIL 漂移 → {self.home / AGENTS / NAME / nested}", out)
+        self.assertNotIn("ok  synced →", out)
+
+    def test_9_bad_exclude_entries_are_refused_before_any_position_is_touched(self):
+        """install.exclude 逐项校验：越界、绝对路径、非普通文件、不存在、空白、不在载荷目录内——一律在动安装位之前拒绝。"""
+        def add_file(rel, text="x\n"):
+            def m(d):
+                f = d / rel
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text(text)
+            return m
+        cases = [
+            ("../../outside.txt", "含 .. 路径段", add_file("../outside.txt")),   # 越界路径确实指向一个存在的文件
+            ("/etc/hosts", "绝对路径", None),
+            ("scripts", "不是普通文件", None),
+            ("scripts/link.py", "不是普通文件",
+             lambda d: os.symlink("nudge.sh", d / "scripts/link.py")),
+            ("scripts/nope.py", "文件不存在", None),
+            ("   ", "空路径", None),
+            ("SKILL-extra.md", "不在载荷目录内", add_file("SKILL-extra.md")),
+        ]
+        for entry, why, mutate in cases:
+            with self.subTest(entry=entry):
+                shutil.rmtree(self.home, ignore_errors=True)
+                self.home.mkdir()
+                self.stale_positions()
+                before = manifest(self.home)
+
+                def both(d, mutate=mutate, entry=entry):
+                    if mutate:
+                        mutate(d)
+                    (d / "install.exclude").write_text(
+                        "# 注释\n" + NOT_INSTALLED[0] + "\n" + entry + "\n", encoding="utf-8")
+                src = self.source_copy(both)
+                rc, out = self.run_installer(src / "install.sh")
+                self.assertNotEqual(rc, 0, out)
+                self.assertIn(f"FAIL install.exclude 不合法（{why}）：{entry}", out)
+                self.assertIn("未触碰任何安装位", out)
+                self.assertNotIn("ok  synced →", out)
+                self.assertEqual(manifest(self.home), before, f"{entry!r}: 拒绝路径动了安装位")
+                if entry == "../../outside.txt":
+                    self.assertTrue((src.parent / "outside.txt").is_file(), "越界条目指向的外部文件被动了")
+
+    def test_10_missing_payload_item_is_refused_before_any_position_is_touched(self):
+        self.stale_positions()
+        before = manifest(self.home)
+        src = self.source_copy(lambda d: shutil.rmtree(d / "templates"))
+        rc, out = self.run_installer(src / "install.sh")
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("FAIL 真源缺 templates", out)
+        self.assertIn("未触碰任何安装位", out)
+        self.assertEqual(manifest(self.home), before)
 
 
 if __name__ == "__main__":
