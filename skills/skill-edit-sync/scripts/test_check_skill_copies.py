@@ -6,8 +6,9 @@
 - 指定真源表 truth_sources.conf：多份副本的 install.sh 都「自述真源且自洽」时以表为准，
   其余降级为历史副本（列出、不判漂移）；表指定的目录不存在 → rc=2，不退回按自述判定；
 - 安装位照常判定：.agents / .qoder / Local Agent（office-raccoon）运行时位，任一处不同都是漂移；
-- 历史备份区 ~/myProject/_skill-backups/ 剪枝：不判定，目录与文件原样保留；
-- 安装位独有的 *.plist（本机 launchd 个人配置）不算硬漂移，其他独有件照旧算；
+- 历史备份区 ~/myProject/_skill-backups/ 剪枝：不判定，目录与文件原样保留，提示行里的路径必须正确；
+- 安装位独有的文件里，只有登记为个人配置的那一个（personal 行）不算漂移；
+  未登记的 *.plist 与其他独有件照旧算硬漂移，登记也只对登记的那个技能生效；
 - 表里没有的技能：两份自洽自述 → AMBIGUOUS（rc=2）、无声明 → UNRESOLVED（rc=2）、单副本 → rc=0，原判定不变。
 
 隔离：每个用例在临时目录里搭一个假 HOME，SKILL_TRUTH_REPO_ROOT 指向假仓库，
@@ -72,7 +73,11 @@ class FakeHome:
             env["SKILL_TRUTH_SOURCES_CONF"] = str(conf)
         p = subprocess.run(["bash", str(script), name], env=env,
                            capture_output=True, text=True, timeout=120)
-        return p.returncode, p.stdout + p.stderr
+        out = p.stdout + p.stderr
+        # rc 可能不变而输出已错（如 home_rel: command not found）——shell 级报错一律算失败
+        if "command not found" in out:
+            raise AssertionError("脚本输出含 shell 级报错：\n" + out)
+        return p.returncode, out
 
 
 class Base(unittest.TestCase):
@@ -182,7 +187,7 @@ class InstallPositionTests(Base):
         before = {f: f.read_bytes() for f in old.rglob("*") if f.is_file()}
         rc, out = self.home.run(DESIG)
         self.assertEqual(rc, 0, out)
-        self.assertIn("已剪枝（历史备份区，不参与判定，目录不动）", out)
+        self.assertIn("已剪枝（历史备份区，不参与判定，目录不动）: ~/myProject/_skill-backups", out)
         self.assertNotIn("backup-A-20261119/dev-collab", out.split("== 漂移 ==")[-1])
         after = {f: f.read_bytes() for f in old.rglob("*") if f.is_file()}
         self.assertEqual(after, before)
@@ -197,24 +202,48 @@ class InstallPositionTests(Base):
         self.home.skill(QODER, DESIG, body="v2", files=common)
         self.home.skill(AGENTS, DESIG, body="v2", files={**common, **(agents_extra or {})})
 
-    def test_8_personal_plist_in_install_position_is_not_drift(self):
-        self.family_with_scripts({"scripts/scheduler/com.x.wake.plist": "<plist/>\n"})
+    PERSONAL = "scripts/scheduler/com.jack.nue-wake-watchdog.plist"   # truth_sources.conf 里登记的那一个
+
+    def test_8_registered_personal_file_is_not_drift(self):
+        self.family_with_scripts({self.PERSONAL: "<plist/>\n"})
         rc, out = self.home.run(DESIG)
         self.assertEqual(rc, 0, out)
-        self.assertIn("[安装位个人配置 *.plist", out)
-        self.assertIn("scripts/scheduler/com.x.wake.plist", out)
+        self.assertIn("[安装位个人配置（已登记）", out)
+        self.assertIn(self.PERSONAL, out)
         self.assertNotIn("安装位独有件", out)
-        self.assertIn("仅安装位个人配置 *.plist 不同步", out)
+        self.assertIn("仅已登记的安装位个人配置不同步", out)
 
-    def test_9_other_install_only_files_are_still_hard_drift(self):
-        """plist 豁免不得吞掉真正的独有件。"""
-        self.family_with_scripts({"scripts/scheduler/com.x.wake.plist": "<plist/>\n",
+    def test_9_unregistered_install_only_file_is_still_hard_drift(self):
+        """登记豁免不得吞掉真正的独有件。"""
+        self.family_with_scripts({self.PERSONAL: "<plist/>\n",
                                   "scripts/patched_by_hand.py": "x = 1\n"})
         rc, out = self.home.run(DESIG)
         self.assertEqual(rc, 1, out)
         self.assertIn("安装位独有件", out)
         self.assertIn("scripts/patched_by_hand.py", out)
+        self.assertNotIn("      scripts/patched_by_hand.py\n", out.split("个人配置")[0])
         self.assertIn("硬漂移", out)
+
+    def test_9a_unregistered_plist_is_still_hard_drift(self):
+        """豁免按文件登记，不按 *.plist 通配：另一个没登记的 plist 必须是硬漂移。"""
+        self.family_with_scripts({"scripts/scheduler/com.other.wake.plist": "<plist/>\n"})
+        rc, out = self.home.run(DESIG)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("安装位独有件", out)
+        self.assertIn("scripts/scheduler/com.other.wake.plist", out)
+        self.assertNotIn("个人配置（已登记）", out)
+
+    def test_9b_registration_only_covers_the_registered_skill(self):
+        """同一路径出现在另一个技能的安装位：没为它登记，就是硬漂移。"""
+        other = "chatgpt-github-connect"      # truth 表里有它，personal 行没有
+        common = {"scripts/scheduler/install_wake_scheduler.sh": "echo install\n"}
+        self.home.skill(TRUTH, other, body="v2", files=common)   # 真源也要有 scripts/scheduler/，diff 才会报到文件一级
+        self.home.skill(AGENTS, other, body="v2", files={**common, self.PERSONAL: "<plist/>\n"})
+        rc, out = self.home.run(other)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("安装位独有件", out)
+        self.assertIn(self.PERSONAL, out)      # 被判成独有件的正是这个文件，不是整个目录
+        self.assertNotIn("个人配置（已登记）", out)
 
 
 class UnchangedVerdictsTests(Base):

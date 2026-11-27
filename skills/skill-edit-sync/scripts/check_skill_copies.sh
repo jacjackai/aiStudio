@@ -10,6 +10,17 @@ NAME="${1:-}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
+# 把 $HOME 开头的路径显示成 ~。不能写 ${x/#$HOME/~}：bash 5 会把替换串里的字面 ~ 做成 tilde 展开，
+# Linux（CI）上打出来就是完整路径，而 macOS 的 bash 3.2 不会——两套 bash 输出必须一致。
+# 必须定义在第一次调用（下面的剪枝提示）之前。
+home_rel() {
+  case "$1" in
+    "$HOME")   printf '~' ;;
+    "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;;
+    *)         printf '%s' "$1" ;;
+  esac
+}
+
 # _skill-backups 是历史备份区，不是活动安装位：剪掉不扫、目录原样保留（LEAD 2026-11-28 裁定，#51 评论 7224944905）
 PRUNES=(.git .worktrees .backups _skill-backups node_modules __pycache__ .pytest_cache .venv venv)
 prune_args=()
@@ -55,15 +66,6 @@ if [ ${#ENTRY_PATHS[@]} -eq 0 ]; then
 fi
 
 real_of() { (cd "$1" 2>/dev/null && pwd -P); }
-# 把 $HOME 开头的路径显示成 ~。不能写 ${x/#$HOME/~}：bash 5 会把替换串里的字面 ~ 做成 tilde 展开，
-# Linux（CI）上打出来就是完整路径，而 macOS 的 bash 3.2 不会——两套 bash 输出必须一致。
-home_rel() {
-  case "$1" in
-    "$HOME")   printf '~' ;;
-    "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;;
-    *)         printf '%s' "$1" ;;
-  esac
-}
 ver() { grep -m1 '^version:' "$1/SKILL.md" 2>/dev/null | sed 's/^version:[[:space:]]*//' | tr -d '"'; }
 # diff -rq 的「Only in」有形态两种：基目录下的 `Only in B: name`，与下钻后的 `Only in B/sub: name`。
 # 统一渲染成相对路径 name / sub/name
@@ -89,11 +91,15 @@ src_ptr() {
   printf '%s' "$ptr"
 }
 
-# ---- 指定真源表 truth_sources.conf：多份副本的 install.sh 都「自述真源且与自身路径自洽」时，以表为准 ----
-# 行格式 ` <技能名> <空格> skills/<目录>`（相对 gpt-novel 仓库根），# 开头为注释。
+# ---- 登记表 truth_sources.conf ----
+# 两种行，# 开头为注释：
+#   truth    <技能名> skills/<目录>          指定真源（相对 gpt-novel 仓库根）
+#   personal <技能名> <相对技能根目录的路径>   安装位独有的个人配置：保留、不判定漂移
+# truth：多份副本的 install.sh 都「自述真源且与自身路径自洽」时，以表为准。
 # LEAD 2026-11-28 裁定（#51 评论 7224944905）：dev-collab 等 3 个协作技能的唯一真源是 gpt-novel main/skills/，
 # ~/myProject/collab/ 下的同名副本降级为历史副本——不再并列真源，也不参与漂移判定。
 # 表指定的目录不存在 → rc=2，不退回按自述判定（fail closed）。
+# personal：豁免只给登记过的那个文件，不按扩展名通配——未登记的独有件照旧是硬漂移（LEAD 2026-11-28 审 PR #65）。
 # 环境变量 SKILL_TRUTH_SOURCES_CONF / SKILL_TRUTH_REPO_ROOT 只供测试与「仓库不在约定位置」时覆盖。
 CONF="${SKILL_TRUTH_SOURCES_CONF:-$SCRIPT_DIR/truth_sources.conf}"
 truth_repo_root() {
@@ -108,9 +114,15 @@ truth_repo_root() {
 designated_truth() {  # 打印指定真源的绝对路径；表里没有这个技能则输出空
   [ -r "$CONF" ] || return 0
   local rel
-  rel="$(awk -v n="$NAME" '$1 !~ /^#/ && $1 == n {print $2; exit}' "$CONF")"
+  rel="$(awk -v n="$NAME" '$1 == "truth" && $2 == n {print $3; exit}' "$CONF")"
   [ -n "$rel" ] || return 0
   printf '%s/%s' "$(truth_repo_root)" "${rel#/}"
+}
+is_personal() {  # $1＝相对技能根目录的路径；登记为该技能的个人配置则返回 0
+  local p
+  [ -r "$CONF" ] || return 1
+  while IFS= read -r p; do [ -n "$p" ] && [ "$p" = "$1" ] && return 0; done < <(awk -v n="$NAME" '$1 == "personal" && $2 == n {print $3}' "$CONF")
+  return 1
 }
 
 # ---- 1. 按 realpath 去重：软链入口不算独立副本 ----
@@ -230,7 +242,7 @@ for f in install.sh source-inventory.md archive; do
   [ $n -gt 0 ] && line="${line:+$line / }安装位有($n)"
   [ -n "$line" ] && printf '    %-20s %s\n' "$f:" "$line"
 done
-alarm=0; soft=0; plist_seen=0
+alarm=0; soft=0; personal_seen=0
 for d in "${PHYS[@]}"; do
   [ "$d" = "$SRC" ] && continue
   down=0; for x in "${DOWNGRADED[@]:-}"; do [ "$x" = "$d" ] && down=1; done
@@ -247,14 +259,18 @@ for d in "${PHYS[@]}"; do
     printf '%s\n' "$out" | grep '^Files .* differ$' | sed "s|^Files $SRC/||; s| and .*\$||" | sed 's|^|      改过: |' | head -8
   fi
   if [ -n "$inst_only" ]; then
-    # 安装位独有的 *.plist 是本机 launchd 个人配置：按仓库规矩不入库（P0 hygiene），保留、不判定
-    plist_only="$(printf '%s\n' "$inst_only" | grep -E '\.plist$' || true)"
-    inst_only="$(printf '%s\n' "$inst_only" | grep -v -E '\.plist$' || true)"
-    if [ -n "$plist_only" ]; then
-      plist_seen=1
-      echo "    [安装位个人配置 *.plist——本机 launchd 配置，不入库、不判定、不删]"
-      printf '%s\n' "$plist_only" | sed 's|^|      |' | head -4
+    # 只有登记过的个人配置保留、不判定；其余独有件（包括任何未登记的 plist）照旧是硬漂移
+    personal=""; rest=""
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      if is_personal "$f"; then personal="${personal}${f}"$'\n'; else rest="${rest}${f}"$'\n'; fi
+    done <<< "$inst_only"
+    if [ -n "$personal" ]; then
+      personal_seen=1
+      echo "    [安装位个人配置（已登记）——本机配置，不入库、不判定、不删]"
+      printf '%s\n' "$personal" | sed 's|^|      |'
     fi
+    inst_only="$rest"
   fi
   if [ -n "$inst_only" ]; then
     alarm=1
@@ -272,8 +288,8 @@ done
 
 if [ $alarm -eq 0 ] && [ $soft -eq 0 ]; then
   echo
-  [ $plist_seen -eq 1 ] && echo "RESULT: 真源唯一、安装位对齐（仅安装位个人配置 *.plist 不同步，不计漂移）。"
-  [ $plist_seen -eq 0 ] && echo "RESULT: 真源唯一、安装位逐字节对齐 —— 只改 $(home_rel "$SRC")，改完重跑本脚本。"
+  [ $personal_seen -eq 1 ] && echo "RESULT: 真源唯一、安装位对齐（仅已登记的安装位个人配置不同步，不计漂移）。"
+  [ $personal_seen -eq 0 ] && echo "RESULT: 真源唯一、安装位逐字节对齐 —— 只改 $(home_rel "$SRC")，改完重跑本脚本。"
   exit 0
 fi
 echo
