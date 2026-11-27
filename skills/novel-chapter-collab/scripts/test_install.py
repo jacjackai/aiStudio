@@ -84,8 +84,11 @@ class InstallerTests(unittest.TestCase):
             env["PATH"] = f"{path_prepend}{os.pathsep}{env.get('PATH', '')}"
         env.update(env_extra or {})
         p = subprocess.run(["bash", str(install_sh)], env=env,
-                           capture_output=True, text=True, timeout=120)
-        return p.returncode, p.stdout + p.stderr
+                           capture_output=True, text=True, errors="replace", timeout=120)
+        out = p.stdout + p.stderr
+        if "\ufffd" in out or "unbound variable" in out or "command not found" in out:
+            raise AssertionError("安装器输出含 shell 级报错或乱码：\n" + out)
+        return p.returncode, out
 
     def assert_position_has_payload(self, root):
         d = self.home / root / NAME
@@ -307,6 +310,57 @@ class InstallerTests(unittest.TestCase):
                 if entry == "scripts/linkdir/victim.py":
                     self.assertEqual((src.parent.parent / "outside_dir" / "victim.py").read_text(), "OUTSIDE-VICTIM\n",
                                      "软链目录指向的外部文件被动了")
+
+    def undeletable_rm(self, keep):
+        """假 rm：模拟「声明不下发的那个文件删不掉」——对它的直接删除一律失败；对所在目录的递归删除照常执行，
+        但删完把残留物原样放回（普通文件、目录、悬空软链都这样）。结果＝安装器每一步都顺利，唯独它留下来。"""
+        fake_bin = self.home / "fake-bin"
+        fake_bin.mkdir()
+        (fake_bin / "rm").write_text(
+            "#!/bin/bash\n"
+            'KEEP="${FAKE_RM_KEEP:?}"; STASH="${FAKE_RM_STASH:?}"\n'
+            'for a in "$@"; do case "$a" in *"$KEEP") echo "rm: fake EPERM: $a" >&2; exit 1 ;; esac; done\n'
+            "moved=0\n"
+            'for a in "$@"; do\n'
+            '  case "$a" in */) a="${a%/}" ;; esac\n'
+            '  [ -d "$a" ] || continue\n'
+            '  found="$(find "$a" -name "$KEEP" \\( -type f -o -type d -o -type l \\) 2>/dev/null | head -1)"\n'
+            '  if [ -n "$found" ]; then mkdir -p "$STASH"; mv "$found" "$STASH/keep"; parent="$found"; moved=1; fi\n'
+            "done\n"
+            '/bin/rm "$@"; rc=$?\n'
+            'if [ $moved -eq 1 ]; then mkdir -p "$(dirname "$parent")"; mv "$STASH/keep" "$parent"; fi\n'
+            "exit $rc\n", encoding="utf-8")
+        (fake_bin / "rm").chmod(0o755)
+        return fake_bin
+
+    def test_11_leftover_declared_file_is_never_reported_as_synced(self):
+        """删了不等于删掉了：声明不下发的文件因故仍留在安装位时，安装器必须在「删后确认」这一步明确失败，不得报 ok synced。"""
+        rel = NOT_INSTALLED[0]
+        variants = {
+            "普通文件": lambda f: f.write_text("STALE COPY\n"),
+            "目录": lambda f: f.mkdir(),
+            "悬空软链": lambda f: os.symlink("nowhere", f),
+        }
+        for label, plant in variants.items():
+            with self.subTest(label):
+                shutil.rmtree(self.home, ignore_errors=True)
+                self.home.mkdir()
+                self.stale_positions()
+                target = self.home / AGENTS / NAME / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                plant(target)
+                stash = self.home / "stash"        # 放在 HOME 里：断言「ok 那一行没出现」时不受它干扰
+                rc, out = self.run_installer(path_prepend=self.undeletable_rm(Path(rel).name),
+                                             env_extra={"FAKE_RM_KEEP": Path(rel).name, "FAKE_RM_STASH": str(stash)})
+                self.assertNotEqual(rc, 0, out)
+                self.assertNotIn("ok  synced →", out, f"{label}：安装位留着声明不下发的文件却报了成功")
+                if label == "普通文件":
+                    # 普通文件会被随后的拷贝覆盖、再由删除那一步处理——「删后确认」正是为它设的
+                    self.assertIn(f"FAIL 声明不下发的文件删不掉、仍在安装位 → {target}", out)
+                    self.assertTrue(target.exists(), "夹具失效：残留文件没有留到删除那一步")
+                else:
+                    # 目录或悬空软链占着同一个路径时，安装器更早就失败了（拷贝那一步写不进去）——同样不会报成功
+                    self.assertIn("FAIL", out)
 
     def test_10_missing_payload_item_is_refused_before_any_position_is_touched(self):
         self.stale_positions()

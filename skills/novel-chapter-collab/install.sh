@@ -79,9 +79,13 @@ sync_to() {  # $1=安装位目录
   mkdir -p "$DST"
   cp "$SRC/SKILL.md" "$DST/SKILL.md"
   rm -rf "$DST/scripts" "$DST/templates"
-  cp -R "$SRC/scripts" "$SRC/templates" "$DST/"
+  cp -R "$SRC/scripts" "$SRC/templates" "$DST/" || { echo "  FAIL 拷贝失败 → ${DST}（安装位可能留有占着路径的旧件）"; exit 1; }
   find "$DST/scripts" "$DST/templates" -type d \( -name __pycache__ -o -name .pytest_cache \) -prune -exec rm -rf {} + 2>/dev/null || true
-  for x in "${EXCLUDE[@]:-}"; do rm -f "$DST/$x"; done
+  for x in "${EXCLUDE[@]:-}"; do
+    rm -f "$DST/$x" 2>/dev/null || true
+    # 删了不等于删掉了（权限不足、位置上是目录或软链都会留下）：逐项确认目标路径已不存在，普通文件、目录、悬空软链一并算
+    if [ -e "$DST/$x" ] || [ -L "$DST/$x" ]; then echo "  FAIL 声明不下发的文件删不掉、仍在安装位 → $DST/$x"; exit 1; fi
+  done
   chmod +x "$DST"/scripts/*.sh "$DST"/scripts/*.py 2>/dev/null || true
   if ! head -1 "$DST/SKILL.md" | grep -q '^---$'; then echo "  FAIL 缺 frontmatter → $DST"; exit 1; fi
   if ! cmp -s "$SRC/SKILL.md" "$DST/SKILL.md"; then echo "  FAIL 漂移 → $DST/SKILL.md"; exit 1; fi
