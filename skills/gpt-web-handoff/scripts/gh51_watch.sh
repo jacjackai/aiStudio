@@ -23,7 +23,8 @@
 #   3  gh 连续失败达 --max-fail 次（stderr 首行 GH_UNREACHABLE）——通道断了，交调用方处置
 #   4  用法错误，或基线评论在票中不存在（fail-closed：不猜基线）
 #
-# 席位标记（与 wait_reply.sh --claim 同一约定）：正文首个非空行，去掉 Markdown 标题／引用前缀后以 [tag] 开头。
+# 席位标记（与 wait_reply.sh --claim 同一约定）：正文首个非空行，去掉 Markdown 标题前缀（#～######）后以 [tag] 开头。
+#   引用前缀 > 不剥离：`> [gpt] …` 是引用块里的内容，不取得 LEAD 身份（引用伪造不命中）。
 #   LEAD：tag 为 chatgpt 或 gpt，或以 LEAD 开头且其后不是 ASCII 字母数字（LEAD／LEAD→EXEC／LEAD更正）。
 #   其余一律非 LEAD、静默跳过——含无标记评论与 [EXEC…]/[zcode]/[qoder] 等他席标记。
 set -u
@@ -84,7 +85,9 @@ def seat_tag(body):
         l = line.strip()
         if not l:
             continue
-        l = re.sub(r'^(?:#{1,6}\s*|>\s*)+', '', l)       # Markdown 标题／引用前缀
+        l = re.sub(r'^#{1,6}\s*', '', l)                 # 只剥离 Markdown 标题前缀
+        # 引用前缀 > 不剥离（LEAD 2026-11-28 复核）：`> [gpt] …` 是在引用别人，说话人不是 LEAD——
+        # 引用来的内容不取得发言人身份；带 > 的首行因此匹配不到行首 [tag]，判为无席位标记
         m = re.match(r'^\[([^\]\n]{1,32})\]', l)
         return m.group(1) if m else ''
     return ''

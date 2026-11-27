@@ -360,7 +360,7 @@ bash skills/gpt-web-handoff/scripts/test_gh51_watch.sh
 | # | 脚本契约（LEAD 2026-11-27 P3 复核判词＋事故教训，逐条有测试锁定） |
 |---|---|
 | W1 | 扫描基线之后的**全部**新评论，不是只看末条——LEAD 回帖被他席评论插队时不漏 |
-| W2 | 以**正文首行席位标记**判 LEAD（`[chatgpt]`／`[gpt]`／`[LEAD…]`），不看 GitHub author——双席共用账号，按 author 判会把 EXEC 自帖当成 LEAD |
+| W2 | 以**正文首行席位标记**判 LEAD（`[chatgpt]`／`[gpt]`／`[LEAD…]`），不看 GitHub author——双席共用账号，按 author 判会把 EXEC 自帖当成 LEAD。首行只剥离 Markdown 标题前缀（`#`）；**引用块 `>` 里的标记不算**——引用来的内容不取得发言人身份（LEAD 2026-11-28 复核修正） |
 | W3 | **gh 取不到评论必须报错退出**（rc=3 `GH_UNREACHABLE`），不得静默空转——本地代理一死 gh 连拒，旧看门狗守着永不触发的回复空转了半天 |
 | W4 | 基线评论不在票中即退出（rc=4），不猜基线；`--interval` 须 <300 秒（T5） |
 | W5 | 命中输出首行 `NEW_LEAD_COMMENTS <n> BASE <id> LAST <id>`——处理后以 LAST 为新基线重挂 |

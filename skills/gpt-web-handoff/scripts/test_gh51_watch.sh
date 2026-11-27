@@ -88,10 +88,14 @@ check "3 基线后多条 LEAD：两条都输出，夹在中间的他席评论不
 check_true "3b 多条 LEAD 按出现顺序输出" "c1 应排在 c3 之前" \
       "$(printf '%s' "$out" | python3 -c 'import sys; s=sys.stdin.read(); print(1 if 0 <= s.find("LEAD_COMMENT c1 ") < s.find("LEAD_COMMENT c3 ") else 0)')"
 
-# 4 席位标记的各种首行写法：Markdown 标题前缀／引用前缀／LEAD 变体／gpt
-reset; fx "$T/fixture.json" 'c0|jacjackai|[EXEC→LEAD] 基线' 'c1|jacjackai|# [LEAD→EXEC] 标题前缀' 'c2|jacjackai|> [gpt]｜ 引用前缀' 'c3|jacjackai|## [LEAD更正] 笔误更正'
+# 4 席位标记的各种首行写法：Markdown 标题前缀（可带前导空格）／LEAD 变体／gpt
+reset; fx "$T/fixture.json" 'c0|jacjackai|[EXEC→LEAD] 基线' 'c1|jacjackai|# [LEAD→EXEC] 标题前缀' 'c2|jacjackai|[gpt]｜ 无前缀' 'c3|jacjackai|## [LEAD更正] 笔误更正' 'c4|jacjackai|   ###### [chatgpt]｜DONE 六级标题带前导空格'
 run --once --after c0
-check "4 首行写法：# 标题前缀／> 引用前缀／[LEAD更正]／[gpt] 均识别为 LEAD" 0 "$RUN_RC" "$out" +"NEW_LEAD_COMMENTS 3 BASE c0 LAST c3"
+check "4 首行写法：# 标题前缀／无前缀 [gpt]／[LEAD更正]／带前导空格的六级标题 均识别为 LEAD" 0 "$RUN_RC" "$out" +"NEW_LEAD_COMMENTS 4 BASE c0 LAST c4"
+# 4b 引用块不取得发言人身份（LEAD 2026-11-28 复核：只剥离标题前缀，不剥离 > 引用前缀）
+reset; fx "$T/fixture.json" 'c0|jacjackai|[EXEC→LEAD] 基线' 'c1|jacjackai|> [gpt]｜ 引用块里的 LEAD 内容' 'c2|jacjackai|> > [chatgpt]｜CLAIM 多层引用' 'c3|jacjackai|  > [LEAD→EXEC] 先空格再引用' 'c4|jacjackai|> # [LEAD] 引用里的标题'
+run --once --after c0
+check "4b 引用伪造不命中：> [gpt]／多层引用／带前导空格的引用／引用里的标题 一律不算 LEAD" 1 "$RUN_RC" "$out" +"NONE c4" -"LEAD_COMMENT"
 
 # 5 不算 LEAD 的：标记不在首行／[LEADING]／无标记／他席标记
 reset; fx "$T/fixture.json" 'c0|jacjackai|[EXEC→LEAD] 基线' 'c1|jacjackai|正文里才出现 [chatgpt]｜CLAIM' 'c2|jacjackai|[LEADING] 不是 LEAD' 'c3|jacjackai|没有席位标记的普通评论' 'c4|jacjackai|[qoder]｜CLAIM 写手席'
