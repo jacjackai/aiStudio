@@ -96,7 +96,7 @@ v2 恢复流（检测→新线程→承载→新 URL→权威目标更新）：
 5. **权威目标更新**：按现行 target generation 与注册表契约——config JSON 文件更新（纯文件写，无 execCommand）＋registry 行更新（gh 评论或 registry 文件，按 ACTIVE 配置）
 6. **权威目标更新（两阶段协议，落到 planner_wake_hook.py L37-38 现行 config 机制）**：
    - 权威目标唯一来源＝config 文件（canonical `docs/coordination/GPT_PLANNER_BSK_TARGET.json` 或本地覆盖 `.local/nuc/gpt_planner_bsk_target.json`，按 L37-38 现行解析序：canonical 存在即用 canonical）；`GPT_PLANNER_BSK_TARGET.generation`（正整数）为唯一权威代数；**registry（novelUni #21）为诊断数据源（bsk_gpt_nudge.py L229-246 注释明言 diagnostic, not a delivery prerequisite），投递链不更新它、不宣称 CAS**（LEAD 点3：不支持 CAS 的后端不得宣称 CAS）
-   - 阶段 A（本地覆盖写入，新会话承载前置）：原子写 `.local/nuc/gpt_planner_bsk_target.json`（临时文件＋rename）＝`{GPT_PLANNER_BSK_TARGET:{url:<新URL>, generation:<旧+1>, status:"ACTIVE"}}`；CAS：写前重读该文件现存 generation，大于启动快照即并发冲突→中止进 fail-closed
+   - 阶段 A（写入策略按 L37-38 真实解析序，v5 修订——LEAD 点3）：解析序＝canonical 存在（或 local 不存在）即读 canonical。因此阶段 A **双写**：①canonical `docs/coordination/GPT_PLANNER_BSK_TARGET.json`＝分支提交（migration 分支，随迁移线入库）②本地覆盖 `.local/nuc/...`＝原子写（立即生效冗余）。generation CAS：写前重读目标文件现存 generation，大于启动快照即并发冲突→中止进 fail-closed。两处 generation 同源同值（CAS 基线取自 active_target_generation() 同源读取）
    - 阶段 B（canonical 入库，非投递阻塞）：`docs/coordination/GPT_PLANNER_BSK_TARGET.json` 的更新＝一次普通分支提交（按现行分支流提交推送），**不阻塞投递与状态迁移**；未能提交时本地覆盖已承载权威值（L37-38 解析序保证本地覆盖优先生效），差额在下次分支提交补齐——两阶段落盘顺序＝本地覆盖先行（立即生效）→canonical 提交随后（持久化），generation 以**已落盘文件中的最大值**为准
    - **失败状态判定**：新线程投递已确认而阶段 A 未完成 → **SENT_UNCONFIRMED**（evidence=context_exhausted_handover_incomplete），**不得进 FAILED**——wake_event_store.py L38 实测 FAILED→PENDING_SEND 自动重发，会造成同 EVENT_ID 重复唤醒，违反「可能已发送禁盲重发」
    - 仅当能证明新线程消息**确定未发送**时才允许 FAILED
@@ -122,6 +122,7 @@ nudge.sh 真实 rc 与阶段标记（stderr/stdout 标记串为准，非仅 rc�
 | 3 | 「无 GitHub chip／正文开头不符／正文全长不符／思考未开／paste 回读不符／清场未确认／页面找不到元素」 | 确定未发送（发送前硬校验） | FAILED(why=pre_send_abort) 或不写库 | 修条件后有界重试 |
 | 3 | 「思考按钮 disabled＝通道已死」 | 确定未发送＋需迁移会话 | FAILED(why=channel_dead) | 触发 §五恢复流 |
 | 4 | 唯一顶层路径 L254：初始 composer_state 拿不到页面 | **确定未发送**（尚未填充任何内容、无页面副作用） | 不写库 | 直接重试（无清场义务） |
+| 7 | L267：composer 有**别席草稿**（非本条消息） | **确定未发送**（别席草稿占位） | 不写库 | 适配层**禁用 --force**（不得清他席草稿）→ FAILED(why=foreign_draft_present) 交人工处置 |
 | 6 | 用法/文件错误 | 配置/输入错误 | FAILED(why=usage) | 修调用方 |
 | — | composer `SKIP_FILL`（nudge.sh 现行仅比对「前 16 字符＋总长度」——L258 实证） | **证据不足，不得视同已填充**（前缀＋长度相同正文不同的草稿会被误判并继续发送错误正文） | 不写库 | **双防线纳入本次迁移施工**：①适配层前置完整正文哈希守卫 ②nudge.sh SKIP_FILL 判定升级为完整正文哈希相等（同批施工，E2E 覆盖检查—发送竞态） |
 
@@ -130,16 +131,15 @@ nudge.sh 真实 rc 与阶段标记（stderr/stdout 标记串为准，非仅 rc�
 ## 七、可执行控制流（伪代码，修 v1 缺陷）
 
 ```text
-hook(planner_wake_hook.run_hook)  [外层超时 timeout_adapter=1200s，替代现 nudge_timeout=420s；参数保留可覆盖]
+hook(planner_wake_hook.run_hook)  [外层超时 timeout_adapter=1200s，替代现 nudge_timeout=420s；必做验收项，施工时同步改 L83/L145]
   解析事件 → store.begin 去重 → 代次门
-  generation_snapshot = active_target_generation()      # CAS 基线，传给适配层
+  generation_snapshot = active_target_generation()      # CAS 基线（阶段 A 用，来源＝L37-38 解析出的权威 config）
   session_start(own responsibility)
-  baseline = assistant_snapshot(target_url 的线程页)     # ★投递前采集（修1）：节点数＋末节点文本hash
-                                                        #   同一 baseline 传入读回轮询，杜绝竞态漏读/旧节点误证
   rc, result = adapter.run(session=短码, target_url, event_id,
-                           wait=300, baseline=baseline,
-                           generation_snapshot=generation_snapshot,
+                           wait=300, generation_snapshot=generation_snapshot,
                            budget=nudge 420s + 恢复 300s + slack 60s)
+  # ★ v5 修订（LEAD 点1/4）：baseline 不经 hook、不经 CLI 参数——adapter 导航确认目标线程后、
+  #   发送前自采一次（§二流程步骤3）；解决「hook 在未导航页面采集→传入无效基线」的自相矛盾
   session_stop(finally，唯一 stop 责任；TimeoutExpired 时 subprocess.run 已 kill 子进程，
                finally 照常执行 session stop 与状态归档——三条路径（超时/异常/正常）全覆盖)
   状态归档按 adapter 末行 JSON 的 status+stage 字段（§六映射表）：
@@ -147,15 +147,17 @@ hook(planner_wake_hook.run_hook)  [外层超时 timeout_adapter=1200s，替代�
     SENT_UNCONFIRMED      → SENT_UNCONFIRMED（读回待定/恢复中/投递未确认）
     READBACK_CONFIRMED    → READBACK_CONFIRMED
     FAILED                → FAILED(retryable 或 terminal 按 why)
-  # 修5：外层 1200s ≥ 适配层总预算 1080s——适配层预算走完前 hook 不会先杀
+  # 修5：外层 1200s ≥ 适配层总预算 1080s——预算走完前 hook 不会先杀
+  #      （420→1200 列为必做验收项，施工时同步修改 L83/L145）
 
 adapter.run:
-  navigate(target_url)                          # 步骤②（nudge 不导航，先行）
-  baseline = assistant_snapshot()               # ★（由 hook 传入则用 hook 的；自采作 fallback，仍在发送前）
-  SKIP_FILL 守卫：读 composer 全文 hash
-      == 消息全文 hash → 视为本条已在（异常态：回报 SENT_UNCONFIRMED?NO——回报 SKIP_VERIFIED 继续 chip/发送）
-      != 且非空     → 停止回报（不得依赖 nudge 的前16字+长度 SKIP_FILL 弱判定；
-                       上游配套：nudge.sh SKIP_FILL 改完整正文哈希相等——tooling 分支配套项）
+  navigate(target_url)                          # 步骤② 先行
+  confirm_target_thread()                       # URL 含 /c/<uuid> 且内容可读
+  baseline = assistant_snapshot()               # ★导航确认后、发送前自采（唯一所有权，修1）
+  SKIP_FILL 守卫：composer 全文 hash vs 消息全文 hash
+      相等 → 视为本条已在（SKIP_VERIFIED，继续 chip/发送）
+      不同且非空 → 停止回报（适配层守卫先于 nudge 弱判定；
+                  nudge.sh SKIP_FILL 升级完整哈希为本批施工项，见 §六注）
   write_temp(single_line_msg)
   rc, out, err = nudge.sh(tempfile, session)    # ≤420s
   classify(rc, err, out) -> 阶段                # §六通道+标记映射（修2）
@@ -179,9 +181,11 @@ adapter.run:
       发送后未确认/读回窗口耗尽 → SENT_UNCONFIRMED
   永不：stop session、execCommand、写 WakeEventStore
 
-预算：nudge ≤420s ＋ 恢复 ≤300s ＋ slack 60s ＝ 适配层 780s；hook 外层 **1200s** ≥ 780s＋读回 300s＝1080s ✓
-实现约束（LEAD 点5，必做验收项）：planner_wake_hook.py 现行 `nudge_timeout=420`（L83/L145 实测）必须同步改为 1200——不改动则适配层预算未走完 hook 先杀（v2 缺陷复刻）；改后须实测验证三条退出路径（TimeoutExpired/异常/正常）下 finally 的 session stop 均真实执行；发送前超时与发送后超时按阶段证据分别归档（前者 FAILED retryable、后者 SENT_UNCONFIRMED），不得一概 SENT_UNCONFIRMED
+预算：nudge ≤420s ＋ 恢复 ≤300s ＋ slack 60s ＝ 适配层 780s；hook 外层 1200s ≥ 780s＋读回 300s＝1080s ✓
 ```
+
+> §二 CLI 契约同步修订：适配层参数＝--config/--target-url/--session/--event-id/--wait/--browser/--dry-run
+> （**无 baseline 参数**——所有权在 adapter，§二流程步骤3 即其采集点）。```
 
 > 注：外层 timeout_adapter 从 420s 改 1200s 属 planner_wake_hook.py 实现项（迁移施工内容，非设计变更）；
 > 现值 420s 与 v2 预算不兼容即 LEAD 返修第 5 项——设计按 1200s 对齐，施工时同步修改。```
