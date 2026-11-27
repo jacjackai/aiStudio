@@ -1,6 +1,6 @@
 ---
 name: gpt-web-handoff
-description: 与 ChatGPT 网页席（BSK 驱动）协作交接的会话纪律。当需要向 GPT Web/LEAD 发送报告并等待其裁定、担心"监听器把会话占住导致发送失败"、或在协作中途回来继续工作前需要确认"用户是否已亲自插话产生新断言"时使用。核心是「发完再等、一次性等待、不常驻轮询、动手前先扫指纹、不抢 LEAD 的 GitHub 工作」。触发：BSK 协作、GPT 交接、会话忙、session_busy、监听器、轮询、插话、新断言、分工边界。
+description: 与 ChatGPT 网页席（LEAD）协作交接的会话纪律。当需要向 GPT Web/LEAD 发送报告并等待其裁定、担心"监听器把会话占住导致发送失败"、在协作中途回来继续工作前需要确认"用户是否已亲自插话产生新断言"、或 Chrome/BSK 通道不可用需要改走 ZCode 内置浏览器时使用。核心是「发完再等、一次性等待、不常驻轮询、动手前先扫指纹、不抢 LEAD 的 GitHub 工作、协作期间电脑不休眠、两通道监听」。触发：BSK 协作、GPT 交接、会话忙、session_busy、监听器、轮询、插话、新断言、分工边界、内置浏览器、Chrome 关闭、防休眠、看门狗、GPT 没回复。
 ---
 
 # GPT Web Handoff — 与网页席协作的会话纪律
@@ -193,6 +193,45 @@ BSK_SCOPE=bjql bsk step --session bjql --context <ctx> --action click --params "
 >
 > **包装器（2026-11-28）**：`scripts/knock_and_verify.sh <消息文件> <短码> [--force]`＝nudge＋交付核验一体——只有出现 `DELIVERY CONFIRMED` 才退 0；ABORT 退 3（stderr 带原因）、未知态退 4。调用链不得再以管道（如 `| tail`）吞其退出码——半天零进展事故的代码级根治。ABORT（线程劣化）时走 §2「新聊天」重开流程再投。
 
+## 3.5 通道梯子：BSK → ZCode 内置浏览器 → 纯票面（作者裁定 2026-11-28）
+
+联系 LEAD 的通道按侵入程度从低到高排，**上一级不可用才降一级，不得跳级**：
+
+| 级 | 通道 | 何时用 | 能收到什么 |
+|---|---|---|---|
+| 1 | BSK（Chrome＋扩展，§3） | 默认 | 线程回复＋票面评论 |
+| 2 | **ZCode 内置浏览器**（browser-use `iab`） | Chrome 已关闭／扩展失联／`bsk status` 显示 `browsers connected 0`／新会话创建持续超时 | 线程回复＋票面评论——**自带同一个 ChatGPT 账号的登录态，完全不依赖 Chrome** |
+| 3 | 纯票面（只有 `gh`） | 1、2 都不可用时的降级兜底 | **只能收票面评论**——LEAD 常只回线程不发票（见下），此级会漏裁定 |
+
+**铁律**：
+
+| # | 铁律 |
+|---|---|
+| C1 | **BSK 瘫了先换内置浏览器，不要降级成纯票面，更不要让作者去重开 Chrome**（作者原话「用你自己的内置浏览器」）。曾因直接降级纯票面，漏读了 LEAD 已在线程里出具的裁定。 |
+| C2 | **LEAD 常只回线程、不发 #51**（2026-11-28 实证：LEAD 在线程出具复核裁定并声明「没有发布 #51 评论」）。线程裁定必须由 EXEC **原文转录上票**，标题注明「代录」并写明「LEAD 本轮未发布 #51 评论、未修改 GitHub 对象」——否则通道一断裁定就丢。 |
+| C3 | 内置浏览器标签页随 ZCode 进程退出而消失；会话重开后先用 `browser.tabs.list()`＋`browser.user.openTabs()` 核对，没有再开，不要凭记忆复用旧 tab id。 |
+
+**内置浏览器配方**（2026-11-28 实测，经 `control-browser` 技能，每次调用先按该技能 bootstrap）：
+
+```js
+const browser = await agent.browsers.get("iab");          // 作者明确要求内置浏览器时用 iab
+const tab = await browser.tabs.new();
+await tab.goto("<线程 URL>");
+await tab.playwright.waitForLoadState({ state: "domcontentloaded" });
+await tab.playwright.domSnapshot();                        // 读页面：长回复完整可读，无 innerText 虚拟化截断
+
+// 发送：在输入框填好后回车。「发送」按钮按 role 定位去 click 会超时，不要用
+const box = tab.playwright.getByRole("textbox", { name: "询问 ChatGPT" });
+await box.fill(msg);
+await box.press("Enter");
+```
+
+| # | 要点 |
+|---|---|
+| C4 | **发送是否成功看事实**：发送后「你说」轮次数应 +1、输入框清空；LEAD 生成中＝存在 `button "停止"`。 |
+| C5 | **等回复的探测逐次 try/catch**：页面忙时单条浏览器指令会 32s 超时，一次超时不等于通道断了；单次 JS 调用上限约 115s，分多次轮询。 |
+| C6 | 新开线程里 LEAD 没有上下文，消息必须自包含（角色＋指票号＋待裁事项）；同一事项续谈优先回到已有线程。 |
+
 ## 4. 常见故障与处置
 
 | 现象 | 原因 | 处置 |
@@ -202,6 +241,10 @@ BSK_SCOPE=bjql bsk step --session bjql --context <ctx> --action click --params "
 | `this action needs an explicit current observation` | 严格动作缺 `--observation` | 用 sync 返回的**顶层** `observation_id` 传 `--observation` |
 | `User activity revoked this action` | 人正在操作该标签页 | 停下，`cooperate wait` 等交接，**不要抢** |
 | 等待器报「超时未收到」但页面明明有回复 | baseline 取在了回复之后 | 缩短 timeout 重跑；或先手动读页面 |
+| `bsk status` 显示 `browsers connected 0`，或 Chrome 进程数为 0 | Chrome 已关闭——BSK 完全依赖 Chrome＋扩展，自己没有浏览器 | 走 §3.5 内置浏览器；不要降级成纯票面，也不要让作者去重开 Chrome |
+| `session creation timed out waiting for extension` 反复出现，而 `bsk doctor` 全绿 | 扩展 wedge | 不动守护（跨席铁律，别反复空转重试）；走 §3.5 内置浏览器 |
+| `gh` 报 `proxyconnect tcp: dial tcp 127.0.0.1:…: connect: connection refused` | 本地代理进程已死；gh 走代理，git 走直连所以不受影响 | `no_proxy="*" https_proxy= HTTP_PROXY= HTTPS_PROXY= gh …` 绕行。**同时查看门狗**：旧看门狗把每轮失败吞掉、静默空转；`gh51_watch.sh` 会 rc=3 报错（W3） |
+| 看门狗长时间没动静 | ①gh 静默失败 ②只盯票面而 LEAD 回在线程 ③BSK 会话 5 分钟空闲死亡 ④会话重开时挂在会话上的进程被带走 | 逐项查事实：`gh` 通不通、线程有没有新的「ChatGPT 说：」、会话在不在、`pmset -g assertions \| grep caffeinate` 还在不在 |
 
 ## 4.5 分工边界：先让 LEAD 做完他能做的
 
@@ -238,7 +281,9 @@ BSK_SCOPE=bjql bsk step --session bjql --context <ctx> --action click --params "
 ## 5. 反模式（不要做）
 
 - ❌ 开一个 `while true; do snapshot; sleep 15; done` 的常驻监听器。
-- ❌ 用 `create_scheduled_task` 做分钟级轮询（平台最小间隔 60 分钟，且与任务无关）。**豁免口径（2026-11-26）**：禁的是「占 bsk 会话」的线程监听；LEAD 答复落 GitHub issue 时，用独立定时任务（cron 每 3—15 分钟）做**票监听**——不碰 bsk、不违反 R1—R6，属合法形态，见 §9。
+- ❌ 用 `create_scheduled_task`／CronCreate 做票监听或分钟级轮询：每次触发都把 prompt 注入会话，空转也污染（2026-11-27 作者否决，取代 11-26 的豁免口径）。票监听一律用 §9 的静默后台看门狗。
+- ❌ **BSK 通道死了直接降级成纯票面**——LEAD 常只回线程，会漏裁定；先换 ZCode 内置浏览器（§3.5 C1）。
+- ❌ **只包住单次等待做防休眠、且挂在会话上**——会话一重开防休眠就没了；协作期间要用独立会话常驻一条并核验（§6）。
 - ❌ 发送前不检查是否有等待器在跑。
 - ❌ 把「监听器已落盘」当成「我已经知道内容」——**必须自己主动读**。
 - ❌ 发送失败后无条件重试（可能造成重复投递）。
@@ -247,24 +292,32 @@ BSK_SCOPE=bjql bsk step --session bjql --context <ctx> --action click --params "
 - ❌ **分工含糊**：报告里不写清「谁该做什么」，导致双方互相等。
 - ❌ **对执行类事项用请示式措辞**（2026-11-27 作者两连纠正后的硬约束）：R15 三问全过的事项，向作者的报告里**禁止出现**「等你批／请你裁定／授权菜单」——只准「已执行＋结果发票」；LEAD 提案里的「请作者批准」不构成升级依据，须按 R15 重新归类。
 
-## 6. 防休眠（2026-11-27 作者裁定：适用于一切轮询/等待/看门狗）
+## 6. 防休眠（作者裁定：2026-11-27 适用于一切轮询；2026-11-28 加严——协作过程中电脑不可休眠）
 
-**铁律：挂任何轮询、等待器、看门狗、后台监听——无论长短——都必须用 `caffeinate -dims` 包住进程。** 电脑休眠会停摆轮询，是长时无推进的首要根因（2026-11-27 实证：看门狗裸跑期间机器休眠，协作停摆数小时）。
+**铁律一：协作进行期间，电脑不得休眠。** 一开始与 LEAD 协作就挂一条 `caffeinate`，而不是只包住某一次等待。
+
+**铁律二：`caffeinate` 必须以独立会话启动，并在每次恢复工作前核验它还在。** 挂在 ZCode 会话上的后台进程会随会话重开一起消失——2026-11-28 实证：会话重开后防休眠断言归零，而当事人毫无察觉。
 
 ```bash
-# 等待器、票看门狗、线程看门狗——一律同款包裹：
-caffeinate -dims bash skills/gpt-web-handoff/scripts/wait-lead-reply.sh --session <sid> --timeout 900
-caffeinate -dims bash /tmp/<看门狗脚本>.sh
-```
+# 独立会话启动（不随 ZCode 会话退出）；上限按协作时长给，到期自动释放
+python3 - <<'PY'
+import subprocess
+subprocess.Popen(["caffeinate", "-dims", "-t", "21600"], start_new_session=True,
+                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+PY
 
-规则：
+# 核验（每次恢复会话、开始一轮工作前必做）：应看到 caffeinate 的断言
+pmset -g assertions | grep caffeinate
+```
 
 | # | 规则 |
 |---|---|
-| S1 | **先 caffeinate 后挂轮询**——发现裸跑的旧实例先 `pkill` 清掉再按本节重挂 |
-| S2 | `caffeinate` 的 PID 随包裹命令结束而消失——**不遗留常驻**；所有轮询任务完结、无其他轮询在跑时，休眠自动恢复，无需手动开回 |
-| S3 | 看门狗自身保留自杀上限（如 6h）——上限到 = caffeinate 一同退出 = 休眠恢复；需要续期就重新带 caffeinate 挂 |
-| S4 | 多通道并行监听（如票看门狗＋线程看门狗）各自独立包 caffeinate，互不影响 |
+| S1 | **先 caffeinate 后挂轮询**——发现裸跑的旧实例先清掉再按本节重挂 |
+| S2 | **协作期间常驻一条**；协作结束或目标完成后由 EXEC 主动结束它（`pkill -f 'caffeinate -dims'`）——不留无人认领的常驻。`-t` 上限是兜底，不是收尾手段 |
+| S3 | 包住单次等待的 `caffeinate -dims bash <等待器>` 仍可用，但它随命令结束而消失，**不能替代**上面那条常驻的 |
+| S4 | 电脑是否真的睡过，看事实：`pmset -g log \| grep "Entering Sleep state" \| tail -1`——最近一次睡眠早于本轮协作＝没睡过；别把「等待被打断」直接当成休眠 |
+
+> 更正（2026-11-28）：本节旧文称「2026-11-27 实证：看门狗裸跑期间机器休眠，协作停摆数小时」。按上面 S4 的命令核对，电源日志里最近一次进入睡眠是 2026-11-24 09:45——**11-27 当天没有睡眠记录，该说法未获证实**。那几天停摆的真实根因见 §4「看门狗长时间没动静」一行（gh 静默失败／只盯票面／会话空闲死亡／进程随会话被带走）。作者「协作过程中电脑不可休眠」的裁定本身不变。
 
 ## 7. 安装范围（勿与其他阶段验收混淆）
 
@@ -283,28 +336,34 @@ Office Raccoon skills 根），因为它是**本地协作工具**，本机哪个
 
 ## 9. 异步两通道监听（多轮协作的现役形态，2026-11-26 建、2026-11-27 作者令：两头看）
 
-混合路（issue 承载全文、composer 单行敲门）下，**LEAD 的答复落 GitHub issue，不走聊天线程**——
-§2 的一次性线程等待器对 issue 答复无效（2026-11-26 实测：线程等 480s 超时，LEAD 已在 6 分钟前回票）。
+**LEAD 的答复可能在票面，也可能只在线程**——两处都出现过（2026-11-26：票面已回，而线程等待器 480s 超时；
+2026-11-28：线程里已出具裁定，票面上没有）。所以两头都要盯，缺一头就会漏裁定、空等。
 多轮会话系列工作（一个任务经 GPT 多轮裁定才能完成）用**静默后台看门狗**承接：
 
 **形态（作者 2026-11-27 两令合并定稿：两头看）**：后台**两通道**轮询脚本（`run_in_background`，60 秒一轮）：
 
 - **通道1 票面**：`gh issue view` 判新（基线＝末条评论 id；本席自帖 `[EXEC` 开头→静默推进基线；`[LEAD` 开头→GPT 回复→触发）
-- **通道2 线程**：`bsk cooperate sync` 判新（基线＝末个「ChatGPT 说：」块哈希；GPT 线程回复→触发）。**轮询本身兼作 bsk 会话 keep-alive——根治会话 5 分钟空闲死亡导致的「GPT 线程回复漏读」**
+- **通道2 线程**：`bsk cooperate sync` 判新（基线＝末个「ChatGPT 说：」块哈希；GPT 线程回复→触发）。**轮询本身兼作 bsk 会话 keep-alive——根治会话 5 分钟空闲死亡导致的「GPT 线程回复漏读」**；BSK 不可用时改用内置浏览器 `domSnapshot` 探测（§3.5）
 - 任一通道触发→脚本退出（rc=0）→ 平台通知唤起 EXEC 处理；两通道独立判定，互不阻塞
 
 ❌ 已否决一：CronCreate 定时任务做票监听——每次触发都把 prompt 注入会话，空转也污染（2026-11-27 实证）；cron 只留给「必须定时提醒人」的场景。
 ❌ 已否决二：**只盯票面的单通道看门狗**——GPT 在线程里的回复会漏读（2026-11-27 作者令「两头看」，实证漏过 LEAD 的 T1 签发与三项终裁）。
 
-看门狗脚本要点（真例：`/tmp/gh51_watch2.sh`）：
+票面通道用入库脚本 `scripts/gh51_watch.sh`；改过它必须跑契约测试 `scripts/test_gh51_watch.sh`（23 项，rc 0 才算数）：
 
-```text
-① 双基线：票面末条评论 id＋线程末个「ChatGPT 说：」块哈希，写死在启动时快照；
-② 每轮：gh issue view 判票面新评论＋bsk cooperate sync 判线程新回复（sync 失败不致命，票面通道继续）；
-③ 票面命中：id≠基线 且 非 [EXEC 开头（EXEC 自帖静默推进基线）→ 打印评论全文 → exit 0；
-④ 线程命中：末个「ChatGPT 说：」块哈希变化→ 打印回复 → exit 0；
-⑤ 自杀上限 12h（exit 2）→ 唤起方决定续期，防僵尸循环。
+```bash
+# 基线＝已处理的末条评论 id。命中：打印其后全部 LEAD 评论，首行给出下一次基线
+bash skills/gpt-web-handoff/scripts/gh51_watch.sh --after <评论id> --interval 60
+bash skills/gpt-web-handoff/scripts/test_gh51_watch.sh
 ```
+
+| # | 脚本契约（LEAD 2026-11-27 P3 复核判词＋事故教训，逐条有测试锁定） |
+|---|---|
+| W1 | 扫描基线之后的**全部**新评论，不是只看末条——LEAD 回帖被他席评论插队时不漏 |
+| W2 | 以**正文首行席位标记**判 LEAD（`[chatgpt]`／`[gpt]`／`[LEAD…]`），不看 GitHub author——双席共用账号，按 author 判会把 EXEC 自帖当成 LEAD |
+| W3 | **gh 取不到评论必须报错退出**（rc=3 `GH_UNREACHABLE`），不得静默空转——本地代理一死 gh 连拒，旧看门狗守着永不触发的回复空转了半天 |
+| W4 | 基线评论不在票中即退出（rc=4），不猜基线；`--interval` 须 <300 秒（T5） |
+| W5 | 命中输出首行 `NEW_LEAD_COMMENTS <n> BASE <id> LAST <id>`——处理后以 LAST 为新基线重挂 |
 
 铁律：
 
@@ -314,5 +373,7 @@ Office Raccoon skills 根），因为它是**本地协作工具**，本机哪个
 | T2 | **判新用基线比对**：票面用评论 id、线程用回复块哈希；EXEC 自帖/自敲门后**立即推进对应基线并重启看门狗**，防止自触发 |
 | T3 | **不可逆操作只请示**（2026-11-27 LEAD 复核修订：与 R15 对齐，不再把普通分支引用推送/Draft PR 一概列为请示项）——**仍需请示/授权**：合并进 main、修改 main、删除受保护对象、force-push/历史改写；**可按 R15 执行类直接办**：普通分支引用推送、Draft PR 创建（既有授权边界内） |
 | T4 | **空转零痕迹**：轮询期间不产生任何会话轮次、输出或通知；唯一允许的会话进入＝命中后的处理轮 |
-| T5 | **任务未完成＝永不失守**：轮询间隔必须＜5 分钟（bsk 会话空闲死亡窗口）；单实例超时（如 12h）后由**自愈主控自动续期**直至任务完成——不允许「超时后等人手动重挂」的静默断供（2026-11-27 作者约束；主控真例 `/tmp/gh51_master_v3.sh`：会话死亡自动重启＋重开对话 URL） |
+| T5 | **任务未完成＝永不失守**：轮询间隔必须＜5 分钟（bsk 会话空闲死亡窗口）；单实例超时（如 12h）后由**自愈主控自动续期**直至任务完成——不允许「超时后等人手动重挂」的静默断供（2026-11-27 作者约束）。重挂纪律：rc=2（超时）可直接续挂；rc=3（通道断）**不得自动重挂**——先修通道，否则只是换个姿势空转 |
 | T6 | **回票必敲（2026-11-27 作者令）**：EXEC 每次回票＝LEAD 不知道——发完必须**自动敲门**（`scripts/auto_knock.sh`：恢复梯子直投→恢复→新对话→会话重启，每级显式核验 DELIVERY CONFIRMED），**禁止把发送结果交给管道尾命令掩码**；敲门失败即走梯子，全败才报人工 |
+| T7 | **取不到数据≠没有新回复**：任何通道的「读失败」都必须显式报错（票面看门狗 rc=3，线程探测记 stderr），不得当成空轮——2026-11-27 半天无推进的隐性根因之一就是 gh 静默失败 |
+| T8 | **两个通道拿到的裁定都落到票上**：线程里的 LEAD 裁定由 EXEC 原文转录上票并注明「代录」（§3.5 C2）——票面是唯一共同事实源，只在对话里的裁定通道一断就丢 |
