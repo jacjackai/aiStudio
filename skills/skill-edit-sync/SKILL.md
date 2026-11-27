@@ -118,10 +118,11 @@ echo "<name> installed（重启会话或 /skills reload 后生效）"
 - 脚本 rc=2 时**不给结论**：真源归属是业务判断（通用件→`dshDev/` 或 `~/.agents` 本身；专有件→对应业务项目），需要人拍板后补一份 `install.sh` 固化，别让下一次再猜一遍。
 - 未登记在 `install.sh` 里的第三方安装位（插件市场、`~/.claude/skills` 之类）不在扫描根内；怀疑存在时显式传根目录参数再扫。
 - Local Agent（商汤小浣熊）运行时位 `~/Library/Application Support/office-raccoon/agent/skills/<name>/` **在判定范围内**（2026-11-28 起）：它是实际活动的安装目标，漏掉它，「安装位对齐」就是假结论。经 `install.sh` 写入该位只是文件级部署，不等于 Local Agent 内官方导入的验收（席位运维手册 §7.4）。
-- 不判定、也不动的两类：历史备份区 `~/myProject/_skill-backups/`（剪枝不扫）；安装位独有的 `*.plist`（本机 launchd 个人配置，按仓库规矩不入库）。其他安装位独有件照旧算硬漂移。
+- 不判定、也不动的两类：历史备份区 `~/myProject/_skill-backups/`（剪枝不扫）；**登记过的**安装位个人配置（`scripts/truth_sources.conf` 的 `personal` 行，逐个写全路径，目前只有 dev-collab 的 `scripts/scheduler/com.jack.nue-wake-watchdog.plist`）。豁免不按 `*.plist` 通配，也只对登记的那个技能生效——其他安装位独有件照旧算硬漂移。
 
 ## Resources
 
 - `scripts/check_skill_copies.sh` — 候选枚举 + 真源判定 + 分级漂移报告（内容不同 / 安装位独有件 / 真源独有件）。实测 0.69s，退出码 0/1/2/3 可直接当 gate 用。
-- `scripts/truth_sources.conf` — 指定真源表（见第 0 步第 6 条）。
+- `scripts/truth_sources.conf` — 真源与个人配置登记表：`truth` 行指定真源（见第 0 步第 6 条），`personal` 行登记安装位个人配置。
 - `scripts/test_check_skill_copies.py` — 校验器契约测试（假 HOME，不碰真实安装位），CI 每次运行。
+- `scripts/test_installers.py` — 四个安装器的隔离测试（dev-collab、chatgpt-github-connect、chatgpt-web-composer-inject、skill-edit-sync；假 HOME）。本技能自己的 `install.sh` 会把 ③ Local Agent 运行时位列为目标（根不存在则跳过），见运维手册 §7.2。

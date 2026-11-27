@@ -89,5 +89,8 @@ jobs:
       - name: Run chapter-collab installer tests
         run: python skills/novel-chapter-collab/scripts/test_install.py
 
+      - name: Run skill-edit-sync installer tests (dev-collab, chatgpt-github-connect, chatgpt-web-composer-inject, skill-edit-sync)
+        run: python skills/skill-edit-sync/scripts/test_installers.py
+
       - name: Verify no test is left out of CI
         run: python scripts/check_ci_coverage.py
