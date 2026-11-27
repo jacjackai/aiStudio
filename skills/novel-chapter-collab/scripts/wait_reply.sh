@@ -84,7 +84,7 @@ scan_comments() {  # $1=comments json $2=since；置 HIT_JSON（合格回帖）/
   local raw
   raw="$(printf '%s' "$1" | jq -c --arg t "$2" --arg self "$self_tag" --argjson need "$need" --arg mark "$claim_mark" '
     def seat_tag:
-      (.body | split("\n") | first | ltrimstr(" ") | capture("^\\[(?<tag>[^\\]]{1,24})\\]").tag) // "";
+      (.body | capture("\\[(?<tag>[^\\]\\n]{1,24})\\]").tag) // "";
     [ .[]
       | (seat_tag) as $tag
       | select($tag != "") 
@@ -232,6 +232,18 @@ self_test() {
   fx='[{"id":"q4","user":{"login":"chatgpt"},"created_at":"2026-11-08T13:00:00Z","updated_at":"2026-11-08T13:00:00Z","body":"[chatgpt]｜CLAIM 加固后正例回归"}]'
   HIT_JSON=""; scan_comments "$fx" "$since" || echo "  [FAIL] scan_comments 调用失败(q4)"
   t "10 加固后正例回归命中" "yes" "$([ -n "$HIT_JSON" ] && echo yes || echo no)"
+
+  # —— 11/12：转义正确性由测试断言锁定（2026-11-28 LEAD 质询：双引号展开后 jq 实收值须逐字断言）——
+  want_mark='^\[chatgpt\]｜(CLAIM|DONE)'
+  t "11 展开后 mark 逐字等于单层转义预期" "yes" "$([ "$claim_mark" = "$want_mark" ] && echo yes || echo no)"
+
+  jqhit="$(printf '%s' '[{"body":"[chatgpt]｜CLAIM 测试"}]' | jq -c --arg mark "$claim_mark" '.[0].body | test($mark)' 2>/dev/null)"
+  t "12 展开值对规范 body 的 jq test 为 true" "yes" "$([ "$jqhit" = "true" ] && echo yes || echo no)"
+
+  # 13 非首行但行首出现伪造标记的边界：现行契约＝任意行行首锚定即命中（引用行 > 开头不命中）
+  fx='[{"id":"b1","user":{"login":"other"},"created_at":"2026-11-08T14:00:00Z","updated_at":"2026-11-08T14:00:00Z","body":"第一行无标记\n[chatgpt]｜CLAIM 非首行但行首锚定"}]'
+  HIT_JSON=""; scan_comments "$fx" "$since" || echo "  [FAIL] scan_comments 调用失败(b1)"
+  t "13 非首行行首锚定＝按契约命中" "yes" "$([ -n "$HIT_JSON" ] && echo yes || echo no)"
   issue=""
 
   if [ "$rc" = 0 ]; then echo "SELF-TEST OK"; else echo "SELF-TEST FAIL"; fi
