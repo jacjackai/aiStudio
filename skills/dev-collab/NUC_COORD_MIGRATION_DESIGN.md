@@ -1,8 +1,8 @@
-# NUC-COORD 唤醒投递链迁移设计 v2（P1-C，按 LEAD 复核五点修订）
+# NUC-COORD 唤醒投递链迁移设计 v4（P1-C，v3 复核五点返修稿）
 
-> v3 修订（2026-11-28）：按 LEAD 二轮复核五项返修清单逐项落实（基线时机/rc 通道分类/恢复失败状态/SKIP_FILL 完整校验/预算对齐）；v2 五点修订与 v1 作废部分以本版为准。
+> v3 修订（2026-11-27）：按 LEAD 二轮复核五项返修清单逐项落实（基线时机/rc 通道分类/恢复失败状态/SKIP_FILL 完整校验/预算对齐）；v2 五点修订与 v1 作废部分以本版为准。
 > v2 修订（2026-11-27）：按 LEAD 复核（REVISION REQUIRED）五点逐项落实。
-> 状态：设计稿 v2，待 LEAD 复核；**未获放行不施工**。
+> 状态：设计稿 v4（v3 复核五点返修稿），待 LEAD 复核；**未获放行不施工**。
 
 ## 〇、v1→v2 修订对照
 
@@ -48,11 +48,12 @@ nuc_coord_adapter.py --config <planner_target.json> --target-url <URL>
 内部流程（顺序即控制流）：
 
 1. 读 config（load_target 同源解析），校验 target_url/generation
-2. **导航**：`bsk open <target_url> --session <短码>`（nudge.sh 不导航，此步必须先行）；同步观测确认线程已加载
-3. 构造单行消息（§三映射规则）→ `mktemp` 写入临时文件（0600 权限），记录路径
-4. 调用 `nudge.sh <临时文件> <短码>`，capture rc＋stdout＋stderr
-5. 按 §六映射表判定阶段与状态
-6. **assistant 作用域读回**（§四）——仅当判定为投递已确认
+2. **导航＋确认目标线程加载**：`bsk open <target_url> --session <短码>`（nudge.sh 不导航，此步必须先行）；观测确认 URL 含 /c/<conversation_uuid> 且线程内容可读——v4 修订：baseline 采集必须在导航确认之后
+3. **baseline 采集（adapter 全责，一次性，发送前）**：assistant_snapshot＝`[data-message-author-role="assistant"]` 节点数＋末节点文本 SHA-256——此刻页面已是目标线程页，基线真实有效（v3 缺陷根除：hook 采集时 adapter 尚未导航，页面不保证是目标线程；hook 不再采集/传入 baseline）；自采 fallback 同样只采一次、仍在发送前
+4. 构造单行消息（§三映射规则）→ `mktemp` 写入临时文件（0600 权限），记录路径
+5. 调用 `nudge.sh <临时文件> <短码>`，capture rc＋stdout＋stderr
+6. 按 §六映射表判定阶段与状态
+7. **assistant 作用域读回**（§四）——以步骤 3 的同一 baseline 轮询，仅当判定为投递已确认
 7. `rm -f` 临时文件（finally 保证）
 8. stdout **末行**输出 JSON：`{"status": ..., "event_id": ..., "evidence": ..., "new_target_url": ...?}`（兼容 run_hook 现役末行解析器）
 
@@ -72,8 +73,8 @@ v1 缺陷：`body.innerText.includes(EVENT_ID)` 会被**自己刚投出的用户
 
 v2 读回算法：
 
-1. **投递前基线**：记录 `(assistant_count, last_assistant_text_hash)`——DOM 查询 `[data-message-author-role="assistant"]` 节点数与末节点文本 SHA-256
-2. 投递确认后（rc=0），进入读回窗口（--wait，默认 300s，步进 15s）
+1. **投递前基线（adapter 于导航确认后、发送前采集一次）**：记录 `(assistant_count, last_assistant_text_hash)`——DOM 查询 `[data-message-author-role="assistant"]` 节点数与末节点文本 SHA-256；hook 不采集/不传入（v4 所有权修订：hook 采集时页面未导航，基线无效）
+2. 投递确认后（rc=0），进入读回窗口（--wait，默认 300s，步进 15s），以步骤 1 同一基线比对
 3. 每轮：重新查询 assistant 节点集。**确认条件＝(新增 assistant 节点) ∧ (新增节点文本含 EVENT_ID)**。仅 `document.body.innerText.includes(EVENT_ID)` 不构成确认
 4. 窗口耗尽未命中 → SENT_UNCONFIRMED（unverified）
 
@@ -93,12 +94,13 @@ v2 恢复流（检测→新线程→承载→新 URL→权威目标更新）：
 3. **承载**：单行消息重写临时文件（内容同 §三），重调 `nudge.sh`——投递后 URL 自动变为 `/c/<新id>`（新线程承载本次唤醒）
 4. **捕获新 URL**：`bsk read location.href`
 5. **权威目标更新**：按现行 target generation 与注册表契约——config JSON 文件更新（纯文件写，无 execCommand）＋registry 行更新（gh 评论或 registry 文件，按 ACTIVE 配置）
-6. **权威目标更新（两阶段协议，失败状态安全化）**：
-   - 阶段 A config 写入：原子写（临时文件＋rename）；写入前 CAS——重读当前 generation，与适配层启动时快照不一致即冲突中止
-   - 阶段 B registry 更新：gh 写入（评论或 registry 文件）；带 generation 递增规则（读当前→+1→CAS 复核→写）
-   - **失败状态判定**：新线程投递已确认而任一更新未完成 → **SENT_UNCONFIRMED**（evidence=context_exhausted_handover_incomplete），**不得进 FAILED**——WakeEventStore 实测允许 FAILED→PENDING_SEND 自动重发（wake_event_store.py L38），FAILED 会造成同 EVENT_ID 重复唤醒，违反「可能已发送禁盲重发」
+6. **权威目标更新（两阶段协议，落到 planner_wake_hook.py L37-38 现行 config 机制）**：
+   - 权威目标唯一来源＝config 文件（canonical `docs/coordination/GPT_PLANNER_BSK_TARGET.json` 或本地覆盖 `.local/nuc/gpt_planner_bsk_target.json`，按 L37-38 现行解析序：canonical 存在即用 canonical）；`GPT_PLANNER_BSK_TARGET.generation`（正整数）为唯一权威代数；**registry（novelUni #21）为诊断数据源（bsk_gpt_nudge.py L229-246 注释明言 diagnostic, not a delivery prerequisite），投递链不更新它、不宣称 CAS**（LEAD 点3：不支持 CAS 的后端不得宣称 CAS）
+   - 阶段 A（本地覆盖写入，新会话承载前置）：原子写 `.local/nuc/gpt_planner_bsk_target.json`（临时文件＋rename）＝`{GPT_PLANNER_BSK_TARGET:{url:<新URL>, generation:<旧+1>, status:"ACTIVE"}}`；CAS：写前重读该文件现存 generation，大于启动快照即并发冲突→中止进 fail-closed
+   - 阶段 B（canonical 入库，非投递阻塞）：`docs/coordination/GPT_PLANNER_BSK_TARGET.json` 的更新＝一次普通分支提交（按现行分支流提交推送），**不阻塞投递与状态迁移**；未能提交时本地覆盖已承载权威值（L37-38 解析序保证本地覆盖优先生效），差额在下次分支提交补齐——两阶段落盘顺序＝本地覆盖先行（立即生效）→canonical 提交随后（持久化），generation 以**已落盘文件中的最大值**为准
+   - **失败状态判定**：新线程投递已确认而阶段 A 未完成 → **SENT_UNCONFIRMED**（evidence=context_exhausted_handover_incomplete），**不得进 FAILED**——wake_event_store.py L38 实测 FAILED→PENDING_SEND 自动重发，会造成同 EVENT_ID 重复唤醒，违反「可能已发送禁盲重发」
    - 仅当能证明新线程消息**确定未发送**时才允许 FAILED
-   - 部分成功恢复：config 已写＋registry 失败 → config 写入按 generation CAS 幂等（重跑安全）；下一周期或人工完成 registry 补写，SENT_UNCONFIRMED 保持直至读回或 GAVE_UP
+   - 部分成功恢复：阶段 A 完成（本地覆盖已写，CAS 幂等可重跑）→ 下一周期补阶段 B（canonical 提交幂等）；SENT_UNCONFIRMED 保持直至读回或 GAVE_UP
 7. **有界重试**：全流最多一次；第二次仍失败 → SENT_UNCONFIRMED（不得 FAILED）
 
 ## 六、退出码/阶段→状态映射表（修 v1 缺陷）
@@ -114,13 +116,14 @@ nudge.sh 真实 rc 与阶段标记（stderr/stdout 标记串为准，非仅 rc�
 
 通道与最终退出码纪律（实测 nudge.sh 源）：
 - stdout 与 stderr 由 subprocess capture_output 分开捕获，**先按通道、再按标记串**分类；两类 rc=5 标记互斥且各不出现在对侧通道（已对源核验）
-- act() 内部重试（SYNC_DENIED/RETRIED_FAIL 多轮）后的**最终退出码**才是分类依据：act 内部返回码不外显，脚本最终 exit 由最后到达的阶段决定；适配层不得把内部函数返回码当最终退出码
-- rc=3 子类按 stderr/stdout 标记串区分（硬校验类均为 stdout「ABORT: …（未发送）」；通道死类 stdout 含「通道已死」）
+- **全 exit 位点枚举（v4，逐行实测）**：bash 函数内 `exit` 同样终止整脚本——每个 exit 位点都是最终路径。全表：rc6＝L36/L40/L163/L164/L167（usage/文件缺失/含换行，皆顶层，任何页面交互前）；rc5＝L160（自测未过，**stdout** plain echo，顶层，任何页面交互之前）＋L412（投递未确认，**stderr** `>&2`，发送点击之后轮询期）；rc3＝L235（act 内元素未失）＋L303/L318/L332（清场三处）＋L349（chip）＋L364（通道死）＋L369—L372（发送前硬校验四项）——**全部位于发送点击之前**；rc4＝**唯一顶层路径 L254**（初始 composer_state 的 SYNC_DENIED/RETRIED_FAIL，此时尚未填充任何内容、无页面副作用）；rc7＝L267；rc0＝L374 dry-run／L413 DELIVERY CONFIRMED
+- 内部函数返回值（SYNC_DENIED/RETRIED_FAIL 字符串经 read_js/act 返回给顶层 case）由顶层 handler 决定最终 exit——适配层分类只看**最终 rc＋该 rc 位点的输出通道与标记串**，不猜内部路径
+- 发送点击（L377 click）之后的可能终态**只有两个**：rc0（DELIVERY CONFIRMED）／rc5-stderr（投递未确认）——rc3/rc4 在点击后不可能出现（已对源逐行核验）
 | 3 | 「无 GitHub chip／正文开头不符／正文全长不符／思考未开／paste 回读不符／清场未确认／页面找不到元素」 | 确定未发送（发送前硬校验） | FAILED(why=pre_send_abort) 或不写库 | 修条件后有界重试 |
 | 3 | 「思考按钮 disabled＝通道已死」 | 确定未发送＋需迁移会话 | FAILED(why=channel_dead) | 触发 §五恢复流 |
-| 4 | `SYNC_DENIED`／`RETRIED_FAIL` | 页面态未知，未发送（composer 可能残留草稿） | 不写库（FAILED 可选 why=page_unknown） | 清场后重试 |
+| 4 | 唯一顶层路径 L254：初始 composer_state 拿不到页面 | **确定未发送**（尚未填充任何内容、无页面副作用） | 不写库 | 直接重试（无清场义务） |
 | 6 | 用法/文件错误 | 配置/输入错误 | FAILED(why=usage) | 修调用方 |
-| — | composer `SKIP_FILL`（nudge.sh 仅比对「前 16 字符＋总长度」） | **证据不足，不得视同已填充**（前缀＋长度相同正文不同的草稿会被误判） | 不写库 | 适配层前置完整哈希守卫（见 §七 SKIP_FILL 守卫）；nudge.sh 上游须改完整正文哈希相等（tooling 分支配套项） |
+| — | composer `SKIP_FILL`（nudge.sh 现行仅比对「前 16 字符＋总长度」——L258 实证） | **证据不足，不得视同已填充**（前缀＋长度相同正文不同的草稿会被误判并继续发送错误正文） | 不写库 | **双防线纳入本次迁移施工**：①适配层前置完整正文哈希守卫 ②nudge.sh SKIP_FILL 判定升级为完整正文哈希相等（同批施工，E2E 覆盖检查—发送竞态） |
 
 硬规则：任何「可能已发送」路径 → SENT_UNCONFIRMED 且该 EVENT_ID 禁止盲目重发；「确定未发送」路径方可有界重试。
 
@@ -176,7 +179,8 @@ adapter.run:
       发送后未确认/读回窗口耗尽 → SENT_UNCONFIRMED
   永不：stop session、execCommand、写 WakeEventStore
 
-预算：nudge ≤420s ＋ 恢复 ≤300s ＋ slack 60s ＝ 适配层 780s；hook 外层 1200s ≥ 780s＋读回 300s＝1080s ✓
+预算：nudge ≤420s ＋ 恢复 ≤300s ＋ slack 60s ＝ 适配层 780s；hook 外层 **1200s** ≥ 780s＋读回 300s＝1080s ✓
+实现约束（LEAD 点5，必做验收项）：planner_wake_hook.py 现行 `nudge_timeout=420`（L83/L145 实测）必须同步改为 1200——不改动则适配层预算未走完 hook 先杀（v2 缺陷复刻）；改后须实测验证三条退出路径（TimeoutExpired/异常/正常）下 finally 的 session stop 均真实执行；发送前超时与发送后超时按阶段证据分别归档（前者 FAILED retryable、后者 SENT_UNCONFIRMED），不得一概 SENT_UNCONFIRMED
 ```
 
 > 注：外层 timeout_adapter 从 420s 改 1200s 属 planner_wake_hook.py 实现项（迁移施工内容，非设计变更）；
@@ -204,4 +208,4 @@ adapter.run:
 
 ## 九、明确不做（不变）
 
-不建第二套原生注入；不合并监听器；不删历史文件；不改 WakeEventStore 状态机语义；R15/T3 硬门禁不被本设计覆盖。
+不建第二套原生注入；不合并监听器；不删历史文件；不改 WakeEventStore 状态机语义；R15/T3 硬门禁不被本设计覆盖；不做范围外功能扩张——但 nudge.sh SKIP_FILL 完整正文哈希化**在本次施工范围内**（LEAD 点4：消除检查—发送竞态，E2E 覆盖）。
