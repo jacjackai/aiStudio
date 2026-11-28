@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""四个技能安装器的隔离测试：dev-collab、chatgpt-github-connect、chatgpt-web-composer-inject、skill-edit-sync。
+"""技能安装器的隔离测试：dev-collab、chatgpt-github-connect、chatgpt-web-composer-inject、skill-edit-sync，
+以及 2026-11-29 从安装位收进仓库的四个在用技能（web-committee、web-llm-probe、coder、opencode-worker）。
 
 LEAD 2026-11-28 审 PR #65 的裁定（#51 评论 7225618937）：
 - 三个协作技能必须有正式安装器，目标只限 .agents 与 .qoder，不新增 Local Agent 运行时位；
@@ -438,6 +439,168 @@ class SkillEditSyncInstallerTests(NotInstalledTests, SymlinkEntryTests, RuntimeT
     RUNTIME_TARGET = True
     MISSING_ITEM = "scripts"
     MISSING_MSG = "FAIL 真源缺校验器或登记表"     # 它的预检先查校验器与登记表，提示语与通用项不同
+
+
+# ---- 2026-11-29 从安装位收进仓库的四个在用技能 ----
+# 作者裁定「只要仓库有用就都进来」，LEAD 预审 #51 评论 7242316413。安装器与上面三个同款，两点不同：
+# cp -p 保留可执行位（不给别的文件加 x）、保留项按整相对路径逐文件 cmp。入库内容＝安装位现状逐字节，
+# 所以部署前后安装位不该有任何变化；技能根下不在 PAYLOAD 里的条目（运行产物目录、符号链接）安装器不碰。
+class BroughtInInstallerTests(InstallerTestsBase):
+    """四个收进仓库的技能共用的用例。"""
+
+    def stale_positions(self, roots, extra=None):
+        """预置陈旧安装位：旧 SKILL.md、各载荷顶层目录里各一个不该留的旧件（没有 scripts 目录的技能不预置 scripts/）。"""
+        top_dirs = sorted({k.split("/")[0] for k in payload(self.src) if "/" in k})
+        for r in roots:
+            d = self.home / r / self.SKILL
+            files = {"SKILL.md": b"STALE\n"}
+            for t in top_dirs:
+                files[f"{t}/stale_extra.txt"] = b"stale\n"
+                if t == "scripts":
+                    files["scripts/stale_extra.sh"] = b"echo stale\n"
+            for rel, text in {**files, **(extra or {})}.items():
+                f = d / rel
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_bytes(text.encode("utf-8") if isinstance(text, str) else text)
+
+    def test_4_post_copy_drift_is_detected(self):
+        """拷贝悄悄漏件：安装器自己的比对必须抓到并失败，不得报 ok。没有 scripts/ 目录的技能拿第一份载荷文件当受害者。"""
+        keys = sorted(payload(self.src))
+        victim = next((k for k in keys if k.startswith("scripts/")), keys[0])
+        fake_bin = self.home / "fake-bin"
+        fake_bin.mkdir()
+        (fake_bin / "cp").write_text(
+            "#!/bin/bash\n"
+            '/bin/cp "$@"\n'
+            'last="${@: -1}"\n'
+            'find "$last" -type f -name "$FAKE_CP_DROP" -delete 2>/dev/null\n'
+            "exit 0\n", encoding="utf-8")
+        (fake_bin / "cp").chmod(0o755)
+        rc, out = self.run_installer(fake_bin=fake_bin, drop=Path(victim).name)
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("FAIL", out)
+        self.assertNotIn("ok  synced →", out)
+        if victim == "SKILL.md":                # SKILL.md 被删：由安装位的 frontmatter 检查抓到
+            self.assertIn("FAIL 缺 frontmatter →", out)
+        else:                                   # 其余载荷（目录里的文件、文件型条目）：由逐文件 cmp 抓到
+            self.assertIn(f"FAIL 漂移 → {self.home / AGENTS / self.SKILL / victim}", out)
+
+    def test_5_missing_payload_item_is_refused_before_any_position_is_touched(self):
+        """真源缺一个载荷条目（目录或文件）：在动任何安装位之前拒绝，并给出人能读的提示（不是 shell 报错）。"""
+        self.stale_positions(self.roots)
+        before = manifest(self.home)
+        def drop(d):
+            p = d / self.MISSING_ITEM
+            shutil.rmtree(p) if p.is_dir() else p.unlink()
+        src = self.source_copy(drop)
+        rc, out = self.run_installer(src / "install.sh")
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn(self.MISSING_MSG, out)
+        self.assertIn("未触碰任何安装位", out)
+        self.assertNotIn("unbound variable", out)
+        self.assertEqual(manifest(self.home), before)
+
+    def test_b1_executable_bits_match_truth_at_both_positions(self):
+        rc, out = self.run_installer()
+        self.assertEqual(rc, 0, out)
+        for r in self.roots:
+            for rel in payload(self.src):
+                self.assertEqual(os.access(self.home / r / self.SKILL / rel, os.X_OK), os.access(self.src / rel, os.X_OK),
+                                 f"{r}: {rel} 的可执行位与真源不一致")
+
+    def test_b2_both_positions_are_identical(self):
+        rc, out = self.run_installer()
+        self.assertEqual(rc, 0, out)
+        def strip(root):
+            return {k: v for k, v in manifest(root).items() if not is_cache(k)}
+        self.assertEqual(strip(self.home / AGENTS / self.SKILL), strip(self.home / QODER / self.SKILL))
+
+    def test_b3_extra_executable_bit_is_detected(self):
+        """拷贝后多出可执行位（假 cp 给复制结果加 x）：安装器必须报 FAIL，不得报 ok。"""
+        fake_bin = self.home / "fake-bin"
+        fake_bin.mkdir()
+        (fake_bin / "cp").write_text(
+            "#!/bin/bash\n"
+            '/bin/cp "$@"\n'
+            'last="${@: -1}"\n'
+            'if [ -f "$last" ]; then chmod +x "$last" 2>/dev/null; fi\n'
+            "exit 0\n", encoding="utf-8")
+        (fake_bin / "cp").chmod(0o755)
+        rc, out = self.run_installer(fake_bin=fake_bin)
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("FAIL 多出可执行位 →", out)
+        self.assertNotIn("ok  synced →", out)
+
+    def rewrite_keep(self, d, entry):
+        f = d / "install.sh"
+        lines = f.read_text(encoding="utf-8").split("\n")
+        hit = [i for i, ln in enumerate(lines) if ln.startswith("KEEP=(")]
+        assert len(hit) == 1, hit
+        lines[hit[0]] = f"KEEP=({entry})   # 改坏的保留项"
+        f.write_text("\n".join(lines), encoding="utf-8")
+
+    def test_b5_keep_entry_with_bad_path_is_refused_before_any_position_is_touched(self):
+        """保留项写成了越界路径：在动任何安装位之前拒绝（保留项只用来「不删」，但坏条目不能被默默接受）。"""
+        self.stale_positions(self.roots)
+        before = manifest(self.home)
+        for bad in ("../escape.bak", "/abs/path.bak", "a/../../b.bak"):
+            with self.subTest(entry=bad):
+                src = self.source_copy(lambda d, bad=bad: self.rewrite_keep(d, bad))
+                rc, out = self.run_installer(src / "install.sh")
+                self.assertNotEqual(rc, 0, out)
+                self.assertIn(f"FAIL KEEP 条目不合法 → {bad}", out)
+                self.assertIn("未触碰任何安装位", out)
+                self.assertNotIn("ok  synced →", out)
+                self.assertEqual(manifest(self.home), before, "拒绝路径动了安装位")
+
+
+class WebCommitteeInstallerTests(BroughtInInstallerTests, unittest.TestCase):
+    SKILL = "web-committee"
+    MISSING_ITEM = "scripts"
+    MISSING_MSG = "FAIL 真源缺 scripts"
+    # 安装位上留着的编辑备份：不是载荷、不入库，但清旧件时不得删（truth_sources.conf 与迁移记录里有同样的清单）
+    KEPT = ("scripts/cdp_compat.py.bak_pre_sync", "scripts/web_committee.py.bak_prose_20261001",
+            "scripts/web_committee.py.bak-grokpaywall-20260912-071230")
+
+    def test_b4_kept_files_runtime_dir_and_symlink_are_untouched(self):
+        """安装位上的 .bak 备份、runs/ 运行产物、chrome_profile 符号链接都不是载荷：清旧件时不删、比对时不计、安装后原样还在。"""
+        extra = {k: "KEEP-SENTINEL\n" for k in self.KEPT}
+        extra["runs/web_seeds/keep.json"] = "RUNTIME-SENTINEL\n"
+        self.stale_positions(self.roots, extra=extra)
+        for r in self.roots:
+            os.symlink("/Users/jack/.chrome-profiles/web-committee", self.home / r / self.SKILL / "chrome_profile")
+        rc, out = self.run_installer()
+        self.assertEqual(rc, 0, out)
+        for r in self.roots:
+            d = self.home / r / self.SKILL
+            for k in self.KEPT:
+                self.assertEqual((d / k).read_text(encoding="utf-8"), "KEEP-SENTINEL\n", f"{r}: {k} 被动了")
+            self.assertEqual((d / "runs/web_seeds/keep.json").read_text(encoding="utf-8"), "RUNTIME-SENTINEL\n", f"{r}: runs/ 被动了")
+            self.assertTrue((d / "chrome_profile").is_symlink(), f"{r}: 符号链接被替换或删除")
+            self.assertEqual(os.readlink(d / "chrome_profile"), "/Users/jack/.chrome-profiles/web-committee")
+            self.assertFalse((d / "scripts/stale_extra.sh").exists(), f"{r}: 同目录的旧件应照常清掉")
+        self.assertNotIn("清旧件 → runs", out)
+        self.assertNotIn("清旧件 → chrome_profile", out)
+        for k in self.KEPT:
+            self.assertNotIn(f"清旧件 → {k}", out)
+
+
+class WebLlmProbeInstallerTests(BroughtInInstallerTests, unittest.TestCase):
+    SKILL = "web-llm-probe"
+    MISSING_ITEM = "CHANGELOG.md"
+    MISSING_MSG = "FAIL 真源缺 CHANGELOG.md"
+
+
+class CoderInstallerTests(BroughtInInstallerTests, unittest.TestCase):
+    SKILL = "coder"
+    MISSING_ITEM = "agent"
+    MISSING_MSG = "FAIL 真源缺 agent"
+
+
+class OpencodeWorkerInstallerTests(BroughtInInstallerTests, unittest.TestCase):
+    SKILL = "opencode-worker"
+    MISSING_ITEM = "SKILL.md"                 # 它只有 SKILL.md 这一份载荷：删掉后先被 frontmatter 预检拦下
+    MISSING_MSG = "FAIL 真源缺 frontmatter"
 
 
 if __name__ == "__main__":

@@ -92,14 +92,16 @@ src_ptr() {
 }
 
 # ---- 登记表 truth_sources.conf ----
-# 两种行，# 开头为注释：
-#   truth    <技能名> skills/<目录>          指定真源（相对 gpt-novel 仓库根）
-#   personal <技能名> <相对技能根目录的路径>   安装位独有的个人配置：保留、不判定漂移
+# 三种行，# 开头为注释：
+#   truth    <技能名> skills/<目录>              指定真源（相对 gpt-novel 仓库根）
+#   personal <技能名> <相对技能根目录的路径>       安装位独有的个人配置：保留、不判定漂移
+#   runtime  <技能名> <相对技能根目录的目录>       技能运行时写进安装位的产物目录：保留、不判定、不清理
 # truth：多份副本的 install.sh 都「自述真源且与自身路径自洽」时，以表为准。
 # LEAD 2026-11-28 裁定（#51 评论 7224944905）：dev-collab 等 3 个协作技能的唯一真源是 gpt-novel main/skills/，
 # ~/myProject/collab/ 下的同名副本降级为历史副本——不再并列真源，也不参与漂移判定。
 # 表指定的目录不存在 → rc=2，不退回按自述判定（fail closed）。
 # personal：豁免只给登记过的那个文件，不按扩展名通配——未登记的独有件照旧是硬漂移（LEAD 2026-11-28 审 PR #65）。
+# runtime：整目录豁免，只给登记过的那个目录；目录同时出现在真源里、或行格式不合法 → rc=2（见「漂移」一节开头）。
 # 环境变量 SKILL_TRUTH_SOURCES_CONF / SKILL_TRUTH_REPO_ROOT 只供测试与「仓库不在约定位置」时覆盖。
 CONF="${SKILL_TRUTH_SOURCES_CONF:-$SCRIPT_DIR/truth_sources.conf}"
 truth_repo_root() {
@@ -122,6 +124,23 @@ is_personal() {  # $1＝相对技能根目录的路径；登记为该技能的�
   local p
   [ -r "$CONF" ] || return 1
   while IFS= read -r p; do [ -n "$p" ] && [ "$p" = "$1" ] && return 0; done < <(awk -v n="$NAME" '$1 == "personal" && $2 == n {print $3}' "$CONF")
+  return 1
+}
+runtime_dirs() {  # 打印登记为该技能运行产物目录的相对路径，每行一个。
+  # 行有毛病时打成占位符，交给格式校验报错：缺第三个字段 → <MISSING>；第三个字段后面还跟着非注释的内容
+  # （目录名里带空格，按空白切分会悄悄丢掉后半截）→ 先打目录名，再打 <EXTRA>
+  [ -r "$CONF" ] || return 0
+  awk -v n="$NAME" '$1 == "runtime" && $2 == n {
+    if (NF < 3) { print "<MISSING>"; next }
+    print $3
+    if (NF > 3 && $4 !~ /^#/) print "<EXTRA>" }' "$CONF"
+}
+is_runtime() {  # $1＝相对技能根目录的路径或目录条目名；落在登记的运行产物目录内则返回 0
+  local d
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    case "$1" in "$d"|"$d"/*) return 0 ;; esac
+  done < <(runtime_dirs)
   return 1
 }
 
@@ -253,8 +272,30 @@ is_not_installed() {  # $1＝相对技能根目录的路径
   for p in "${NOT_INSTALLED[@]:-}"; do if [ "$p" = "$1" ]; then return 0; fi; done
   return 1
 }
+# 登记的运行产物目录（runtime 行）：先验格式——须是技能根下的规范相对目录：不以 / 开头、不带尾斜杠、
+# 不含 .. 与 . 路径段、无空格；再验它不在真源里——运行产物目录不能又是真源载荷。
+# 两条不满足都 rc=2（fail closed：不带着无法解释的豁免往下判）。
+RUNTIME_BAD=""
+while IFS= read -r d; do
+  [ -n "$d" ] || continue
+  case "$d" in
+    '<MISSING>'|'<EXTRA>'|/*|*/|..|../*|*/..|*/../*|.|./*|*/.|*/./*|*//*|*' '*|*"$'\t'"*) RUNTIME_BAD="${RUNTIME_BAD}    ${d}"$'\n' ;;
+  esac
+done < <(runtime_dirs)
+if [ -n "$RUNTIME_BAD" ]; then
+  echo "  runtime 行不合法（须是技能根下的规范相对目录：不以 / 开头、不带尾斜杠、不含 .. 与 . 路径段、无空格；行尾注释须以 # 开头；缺目录参数的行不生效）："
+  printf '%s' "$RUNTIME_BAD"
+  exit 2
+fi
+while IFS= read -r d; do
+  [ -n "$d" ] || continue
+  if [ -e "$SRC/$d" ]; then
+    echo "  runtime 行不合法：${d} 同时出现在真源里——运行产物目录不能又是真源载荷"
+    exit 2
+  fi
+done < <(runtime_dirs)
 
-alarm=0; soft=0; personal_seen=0; not_installed_seen=0; dev_seen=""
+alarm=0; soft=0; personal_seen=0; not_installed_seen=0; runtime_seen=0; dev_seen=""
 for d in "${PHYS[@]}"; do
   [ "$d" = "$SRC" ] && continue
   down=0; for x in "${DOWNGRADED[@]:-}"; do [ "$x" = "$d" ] && down=1; done
@@ -280,16 +321,30 @@ for d in "${PHYS[@]}"; do
     notes="${notes}$(printf '%s\n' "$out" | grep '^Files .* differ$' | sed "s|^Files $SRC/||; s| and .*\$||" | sed 's|^|      改过: |' | head -8)"$'\n'
   fi
   if [ -n "$inst_only" ]; then
-    # 只有登记过的个人配置保留、不判定；其余独有件（包括任何未登记的 plist）照旧是硬漂移
-    personal=""; rest=""
+    # 只有登记过的个人配置与登记过的运行产物目录保留、不判定；其余独有件（包括任何未登记的 plist）照旧是硬漂移
+    personal=""; runtime=""; rest=""
     while IFS= read -r f; do
       [ -n "$f" ] || continue
-      if is_personal "$f"; then personal="${personal}${f}"$'\n'; else rest="${rest}${f}"$'\n'; fi
+      if is_personal "$f"; then personal="${personal}${f}"$'\n'
+      elif is_runtime "$f"; then runtime="${runtime}${f}"$'\n'
+      else rest="${rest}${f}"$'\n'; fi
     done <<< "$inst_only"
     if [ -n "$personal" ]; then
       personal_seen=1
       notes="${notes}    [安装位个人配置（已登记）——本机配置，不入库、不判定、不删]"$'\n'
       notes="${notes}$(printf '%s' "$personal" | sed 's|^|      |')"$'\n'
+    fi
+    if [ -n "$runtime" ]; then
+      runtime_seen=1
+      notes="${notes}    [运行产物目录（已登记）——技能运行时写进安装位，不入库、不判定、不清理]"$'\n'
+      while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        if [ -d "$d/$f" ]; then
+          notes="${notes}      ${f}/（$(find "$d/$f" -type f 2>/dev/null | wc -l | tr -d ' ') 个文件）"$'\n'
+        else
+          notes="${notes}      ${f}"$'\n'
+        fi
+      done <<< "$runtime"
     fi
     if [ -n "$rest" ]; then
       pos_alarm=1
@@ -322,25 +377,27 @@ for d in "${PHYS[@]}"; do
     fi
   fi
   if [ $pos_alarm -eq 0 ] && [ $pos_soft -eq 0 ]; then
-    # 只差已登记的个人配置或安装器声明不下发的开发件：安装位与真源对齐
-    printf '  ok   %s\n' "$(home_rel "$d")"
+  # 只差已登记的个人配置、已登记的运行产物目录或安装器声明不下发的开发件：安装位与真源对齐
+  printf '  ok   %s\n' "$(home_rel "$d")"
   else
-    printf '  DIFF %s\n' "$(home_rel "$d")"
-    if [ $pos_alarm -eq 1 ]; then alarm=1; fi
-    if [ $pos_soft -eq 1 ]; then soft=1; fi
+  printf '  DIFF %s\n' "$(home_rel "$d")"
+  if [ $pos_alarm -eq 1 ]; then alarm=1; fi
+  if [ $pos_soft -eq 1 ]; then soft=1; fi
   fi
   printf '%s' "$notes"
 done
 
 if [ $alarm -eq 0 ] && [ $soft -eq 0 ]; then
   echo
-  # 只有「一点差异都没有」才叫逐字节对齐；差着个人配置或安装器声明不下发的开发件时，按安装器载荷规则对齐，并如实列出差的是什么
-  if [ $personal_seen -eq 0 ] && [ $not_installed_seen -eq 0 ]; then
+  # 只有「一点差异都没有」才叫逐字节对齐；差着个人配置、运行产物或安装器声明不下发的开发件时，
+  # 按安装器载荷规则对齐，并如实列出差的是什么
+  if [ $personal_seen -eq 0 ] && [ $not_installed_seen -eq 0 ] && [ $runtime_seen -eq 0 ]; then
     echo "RESULT: 真源唯一、安装位逐字节对齐 —— 只改 $(home_rel "$SRC")，改完重跑本脚本。"
   else
     printf 'RESULT: 真源唯一、安装位按安装器载荷规则对齐 —— '
     sep=""
     if [ $personal_seen -eq 1 ]; then printf '已登记的安装位个人配置未同步（不计漂移）'; sep="；"; fi
+    if [ $runtime_seen -eq 1 ]; then printf '%s已登记的运行产物目录不判定' "${sep}"; sep="；"; fi
     if [ $not_installed_seen -eq 1 ]; then
       printf '%s安装器声明不下发的开发件未同步：%s' "${sep}" "$(printf '%s' "${dev_seen}" | tr '|' ' ' | sed 's/  */ /g; s/^ //; s/ $//')"
     fi

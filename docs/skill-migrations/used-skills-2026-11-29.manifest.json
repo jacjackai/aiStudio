@@ -1,0 +1,275 @@
+{
+ "captured_at": "2026-11-29T00:37:46+08:00",
+ "source_root": "~/.agents/skills",
+ "skills": {
+  "web-committee": {
+   "source": "~/.agents/skills/web-committee",
+   "file_count": 7,
+   "total_bytes": 139082,
+   "files": [
+    {
+     "path": "SKILL.md",
+     "bytes": 23259,
+     "sha256": "6d4334ee2bcd1ef6407f7d87cb01f11d2dce24b4b32753e46103727c9df5d698",
+     "mode": "0644"
+    },
+    {
+     "path": "scripts/cdp_compat.py",
+     "bytes": 14657,
+     "sha256": "3822054d4fec5b897cad3fbb312ecab2dbfb17022e77271187b91fba81563cd2",
+     "mode": "0644"
+    },
+    {
+     "path": "scripts/web_committee.py",
+     "bytes": 95847,
+     "sha256": "52fc68cfa5ffd4e58f6a26a5ca1c9fe024d6515a7e29ca815f7cd8e534518f19",
+     "mode": "0644"
+    },
+    {
+     "path": "scripts/web_committee_criteria/A.md",
+     "bytes": 904,
+     "sha256": "c08e70fdef725cb26f585d5997e370c16652d7fe9674fb5b068e5cf37373a53a",
+     "mode": "0644"
+    },
+    {
+     "path": "scripts/web_committee_criteria/E.md",
+     "bytes": 1486,
+     "sha256": "7f4e95895b9b8e2bd15c27f5eb5f96fd9a9c1071375bd779808762f0b89a682b",
+     "mode": "0644"
+    },
+    {
+     "path": "scripts/web_committee_criteria/SEED.md",
+     "bytes": 1057,
+     "sha256": "5593e62cd13cc7946940e02509b94f96d9518ad718aed986280f4db5dcba5c97",
+     "mode": "0644"
+    },
+    {
+     "path": "scripts/web_committee_criteria/roles.json",
+     "bytes": 1872,
+     "sha256": "2c5afb482cbb0d07eee053dfdb9a4db8d5708b33cc722bc791ed23d4e4244847",
+     "mode": "0644"
+    }
+   ],
+   "excluded": [
+    {
+     "path": "runs/web_seeds/chatgpt_DESIGN_pitboss_plan_fail.png",
+     "bytes": 15773,
+     "reason": "技能运行产物（2026-09-12/13 的评审输出）"
+    },
+    {
+     "path": "runs/web_seeds/deepseek_BIZ_腾讯企点策划方案_简报.json",
+     "bytes": 5287,
+     "reason": "技能运行产物（2026-09-12/13 的评审输出）"
+    },
+    {
+     "path": "runs/web_seeds/deepseek_BIZ_腾讯企点策划方案_简报.raw.txt",
+     "bytes": 5050,
+     "reason": "技能运行产物（2026-09-12/13 的评审输出）"
+    },
+    {
+     "path": "runs/web_seeds/deepseek_BIZ_腾讯企点策划方案_简报_fail.png",
+     "bytes": 386055,
+     "reason": "技能运行产物（2026-09-12/13 的评审输出）"
+    },
+    {
+     "path": "runs/web_seeds/deepseek_DESIGN_pitboss_plan_fail.png",
+     "bytes": 399944,
+     "reason": "技能运行产物（2026-09-12/13 的评审输出）"
+    },
+    {
+     "path": "runs/web_seeds/glm_BIZ_腾讯企点策划方案_简报.json",
+     "bytes": 286,
+     "reason": "技能运行产物（2026-09-12/13 的评审输出）"
+    },
+    {
+     "path": "runs/web_seeds/glm_BIZ_腾讯企点策划方案_简报.raw.txt",
+     "bytes": 4622,
+     "reason": "技能运行产物（2026-09-12/13 的评审输出）"
+    },
+    {
+     "path": "runs/web_seeds/glm_DESIGN_pitboss_plan.json",
+     "bytes": 286,
+     "reason": "技能运行产物（2026-09-12/13 的评审输出）"
+    },
+    {
+     "path": "runs/web_seeds/glm_DESIGN_pitboss_plan.raw.txt",
+     "bytes": 4463,
+     "reason": "技能运行产物（2026-09-12/13 的评审输出）"
+    },
+    {
+     "path": "runs/web_seeds/grok_DESIGN_pitboss_plan.json",
+     "bytes": 288,
+     "reason": "技能运行产物（2026-09-12/13 的评审输出）"
+    },
+    {
+     "path": "runs/web_seeds/grok_DESIGN_pitboss_plan.raw.txt",
+     "bytes": 2864,
+     "reason": "技能运行产物（2026-09-12/13 的评审输出）"
+    },
+    {
+     "path": "runs/web_seeds/web_seed_ledger.jsonl",
+     "bytes": 3410,
+     "reason": "技能运行产物（2026-09-12/13 的评审输出）"
+    },
+    {
+     "path": "scripts/__pycache__/cdp_compat.cpython-313.pyc",
+     "bytes": 23075,
+     "reason": "Python 运行期缓存"
+    },
+    {
+     "path": "scripts/__pycache__/web_committee.cpython-313.pyc",
+     "bytes": 114197,
+     "reason": "Python 运行期缓存"
+    },
+    {
+     "path": "scripts/cdp_compat.py.bak_pre_sync",
+     "bytes": 14567,
+     "reason": "编辑备份文件"
+    },
+    {
+     "path": "scripts/web_committee.py.bak-grokpaywall-20260912-071230",
+     "bytes": 80092,
+     "reason": "编辑备份文件"
+    },
+    {
+     "path": "scripts/web_committee.py.bak_prose_20261001",
+     "bytes": 95291,
+     "reason": "编辑备份文件"
+    },
+    {
+     "path": "chrome_profile",
+     "bytes": null,
+     "reason": "符号链接，指向本机 Chrome 配置目录，不随技能入库"
+    }
+   ],
+   "symlinks": [
+    {
+     "path": "chrome_profile",
+     "target": "/Users/jack/.chrome-profiles/web-committee",
+     "action": "不随技能入库（指向本机 Chrome 配置目录）；安装位上原样保留，安装器不触碰"
+    }
+   ],
+   "mismatch_vs_source": [],
+   "mode_mismatch_vs_source": [],
+   "notes": [
+    "第一次卫生检查只扫了普通文件，漏掉这个目录项符号链接；复制后按 find -type l 复查时发现并移除。"
+   ]
+  },
+  "web-llm-probe": {
+   "source": "~/.agents/skills/web-llm-probe",
+   "file_count": 2,
+   "total_bytes": 45857,
+   "files": [
+    {
+     "path": "CHANGELOG.md",
+     "bytes": 3466,
+     "sha256": "c3e797331bb1d313ed07b7e8f6a603e1667b23ebdd4bbfa3b01f782a3d1d6829",
+     "mode": "0644"
+    },
+    {
+     "path": "SKILL.md",
+     "bytes": 42391,
+     "sha256": "7720fd234a82c45f4c29146e01ae3847b2cbdec83a1ae911027d6a9b3fd72840",
+     "mode": "0600"
+    }
+   ],
+   "excluded": [],
+   "symlinks": [],
+   "mismatch_vs_source": [],
+   "mode_mismatch_vs_source": []
+  },
+  "coder": {
+   "source": "~/.agents/skills/coder",
+   "file_count": 2,
+   "total_bytes": 12345,
+   "files": [
+    {
+     "path": "SKILL.md",
+     "bytes": 2555,
+     "sha256": "73d01fa1007d1e69aae0cdf5d35d8e60a224d5ba818ac47f5d123e05af36194c",
+     "mode": "0644"
+    },
+    {
+     "path": "agent/coder.py",
+     "bytes": 9790,
+     "sha256": "147ec794b5cd8eb783d0adf7832343965b3a3b2a35fc8554fcdd596a766a34cf",
+     "mode": "0644"
+    }
+   ],
+   "excluded": [
+    {
+     "path": "agent/__pycache__/yx_agent.cpython-313.pyc",
+     "bytes": 14454,
+     "reason": "Python 运行期缓存"
+    }
+   ],
+   "symlinks": [],
+   "mismatch_vs_source": [],
+   "mode_mismatch_vs_source": []
+  },
+  "opencode-worker": {
+   "source": "~/.agents/skills/opencode-worker",
+   "file_count": 1,
+   "total_bytes": 6792,
+   "files": [
+    {
+     "path": "SKILL.md",
+     "bytes": 6792,
+     "sha256": "8c634409735c7dcdc7714418b76854cf22a0ecc7096d75d1e54f63b0becc8520",
+     "mode": "0600"
+    }
+   ],
+   "excluded": [],
+   "symlinks": [],
+   "mismatch_vs_source": [],
+   "mode_mismatch_vs_source": [],
+   "notes": [
+    "~/myProject/humanResource/API/scripts/opencode_worker/SKILL.md 是 287 字节的旧存根（2026-09-16），不在任何 git 仓库里，内容与安装位不同；不是真源。"
+   ]
+  }
+ },
+ "not_migrated": [
+  {
+   "skill": "web-recruit",
+   "reason": "核验发现它有 git 真源：~/myProject/humanResource/Web/code（仓库 ~/myProject/humanResource/Web，42 个文件受跟踪，最后提交 2026-11-06，工作区干净，无远端）。安装位是它发布的旧快照（与真源相比 5 个脚本内容不同、少 34 个文件）。与 dsh-control 同类：真源在别的仓库，不往 gpt-novel 再搬一份。",
+   "how_found": "安装位上旧 install.sh 自述「真源 humanResource/Web/code/」，skills/skill-edit-sync/scripts/check_skill_copies.sh web-recruit 顺指针解析出来。此前按目录名搜索漏掉（真源目录名不叫 web-recruit）。",
+   "role_for_repo": "dev-collab 的外部前置（transport_manual 委托 web_worker.py --seat 与席位配置）",
+   "install_position_snapshot": {
+    "captured_file_count": 22,
+    "captured_total_bytes": 987776,
+    "excluded": [
+     "install.sh",
+     "scripts/__pycache__/peak_gate.cpython-313.pyc",
+     "scripts/__pycache__/seat_exam.cpython-313.pyc",
+     "scripts/__pycache__/selector_patrol.cpython-313.pyc",
+     "scripts/__pycache__/wait_adapt.cpython-313.pyc",
+     "scripts/__pycache__/web_worker.cpython-313.pyc",
+     "tests/"
+    ],
+    "empty_dirs": [
+     {
+      "path": "tests",
+      "action": "来源里的空目录；git 不跟踪空目录，不入库；安装位上原样保留，安装器不触碰"
+     }
+    ]
+   }
+  },
+  {
+   "skill": "cli-seat-bus",
+   "reason": "真源在 ~/myProject/collab 仓库（AGENTS.md 与 COLLAB.md 写明），仓库在用但不搬。"
+  },
+  {
+   "skill": "dsh-control",
+   "reason": "真源在 ~/myProject/dshDev 仓库（其 SKILL.md 自述主干仓库），dev-collab 的 wake_seats.py 运行时从安装位加载 dshctl.py，属外部前置。"
+  },
+  {
+   "skill": "pit-boss",
+   "reason": "真源在 ~/myProject/dshDev 仓库；仓库只在注释里当措辞示例提到它。"
+  },
+  {
+   "skill": "keynote-automation",
+   "reason": "真源在 aiKeyNote 仓库；仓库只在 skill-edit-sync 里当措辞示例提到它。"
+  }
+ ],
+ "scope_note": "判据＝仓库的操作文本（AGENTS.md、COLLAB.md、skills 下的 SKILL.md 与脚本、docs/seat-ops-handbook.md）把技能当工具或依赖引用。按此判据被引用且无 git 真源的候选共 5 个，其中 web-recruit 经校验器核验改判为有真源，最终入库 4 个。"
+}
