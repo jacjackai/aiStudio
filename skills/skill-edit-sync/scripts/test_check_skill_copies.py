@@ -10,6 +10,8 @@
 - 安装位独有的文件里，只有登记为个人配置的那一个（personal 行）不算漂移；
   未登记的 *.plist 与其他独有件照旧算硬漂移，登记也只对登记的那个技能生效；
 - 表里没有的技能：两份自洽自述 → AMBIGUOUS（rc=2）、无声明 → UNRESOLVED（rc=2）、单副本 → rc=0，原判定不变。
+- runtime 行（2026-11-29）：登记过的运行产物目录保留、不判定；目录同时在真源里或行格式不合法 → rc=2；
+  没登记的照旧是硬漂移，登记也只对登记的那个技能生效。
 
 隔离：每个用例在临时目录里搭一个假 HOME，SKILL_TRUTH_REPO_ROOT 指向假仓库，
 只运行真实的 check_skill_copies.sh，不碰真实安装位。
@@ -364,6 +366,114 @@ class UnchangedVerdictsTests(Base):
         rc, out = self.home.run("novel-chapter-planner")
         self.assertEqual(rc, 0, out)
         self.assertIn("SOURCE = ~/myProject/gpt-novel/skills/novel-chapter-planner", out)
+
+
+class RuntimeDirTests(Base):
+    """runtime 行（2026-11-29，随四个在用技能入库）：技能运行时写进安装位的产物目录——保留、不判定、不清理。
+    目录同时在真源里、或行格式不合法 → rc=2；没登记的运行产物目录照旧是硬漂移（豁免只给登记过的那个目录、那个技能）。"""
+
+    SK = "runner-skill"          # 真仓库登记表里没有的技能名，专为 runtime 行搭夹具
+    COMMON = {"scripts/real.py": "y = 2\n"}
+    RUNS = {"runs/web_seeds/a.json": "{}\n", "runs/ledger.jsonl": "{}\n"}
+
+    def conf(self, *lines):
+        f = self.home.root / "truth_sources.conf"
+        f.write_text(f"truth {self.SK} skills/{self.SK}\n" + "".join(x + "\n" if x else "\n" for x in lines),
+                     encoding="utf-8")
+        return f
+
+    def family(self, truth_extra=None):
+        """真源与 .agents 安装位对齐，安装位上多出 runs/ 运行产物。"""
+        self.home.skill(TRUTH, self.SK, body="v2", files={**self.COMMON, **(truth_extra or {})})
+        self.home.skill(AGENTS, self.SK, body="v2", files={**self.COMMON, **self.RUNS})
+
+    def summary(self, out):
+        return [l for l in out.splitlines() if l.startswith("RESULT")][0]
+
+    def test_r1_registered_runtime_dir_is_not_drift(self):
+        self.family()
+        rc, out = self.home.run(self.SK, conf=self.conf(f"runtime {self.SK} runs"))
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"ok   ~/{AGENTS.format(n=self.SK)}", out)
+        self.assertIn("[运行产物目录（已登记）", out)
+        self.assertIn("runs/（2 个文件）", out)
+        self.assertNotIn("安装位独有件", out)
+        self.assertIn("按安装器载荷规则对齐", self.summary(out))
+        self.assertIn("已登记的运行产物目录不判定", self.summary(out))
+        self.assertNotIn("逐字节对齐", self.summary(out))     # 差着运行产物，就不是逐字节对齐
+
+    def test_r2_unregistered_runtime_dir_is_still_hard_drift(self):
+        """豁免不得吞掉真正的独有件：没登记 runtime 时，安装位独有的 runs/ 照旧是硬漂移。"""
+        self.family()
+        rc, out = self.home.run(self.SK, conf=self.conf())
+        self.assertEqual(rc, 1, out)
+        self.assertIn(f"DIFF ~/{AGENTS.format(n=self.SK)}", out)
+        self.assertIn("安装位独有件", out)
+        self.assertIn("runs", out)
+        self.assertNotIn("运行产物目录（已登记）", out)
+        self.assertIn("硬漂移", out)
+
+    def test_r3_runtime_dir_in_truth_is_refused(self):
+        """运行产物目录不能又是真源载荷：fail closed，rc=2，不带着说不清的豁免往下判。"""
+        self.family(truth_extra={"runs/web_seeds/a.json": "{}\n"})
+        rc, out = self.home.run(self.SK, conf=self.conf(f"runtime {self.SK} runs"))
+        self.assertEqual(rc, 2, out)
+        self.assertIn("runtime 行不合法：runs 同时出现在真源里", out)
+        self.assertNotIn("RESULT:", out)
+
+    def test_r4_malformed_runtime_lines_are_refused(self):
+        self.family()
+        for entry, shown in [("/abs/runs", "/abs/runs"), ("runs/", "runs/"), ("../x", "../x"), ("a/../b", "a/../b"),
+                             ("./runs", "./runs"), ("a/./b", "a/./b"), ("a//b", "a//b"), ("a b", "a"), ("", "<MISSING>")]:
+            with self.subTest(entry=entry):
+                rc, out = self.home.run(self.SK, conf=self.conf(f"runtime {self.SK} {entry}".rstrip()))
+                self.assertEqual(rc, 2, out)
+                self.assertIn("runtime 行不合法（须是技能根下的规范相对目录", out)
+                if entry == "a b":                  # 目录名带空格：按空白切出的前半截本身是合法目录名，不报它；报的是「后面还跟着内容」
+                    self.assertIn("    <EXTRA>\n", out)
+                else:
+                    self.assertIn(f"    {shown}\n", out)
+                self.assertNotIn("RESULT:", out)
+
+    def test_r6_trailing_comment_on_runtime_line_is_fine(self):
+        """行尾注释（以 # 开头）是允许的写法：不算多余内容。"""
+        self.family()
+        rc, out = self.home.run(self.SK, conf=self.conf(f"runtime {self.SK} runs   # 评审输出目录"))
+        self.assertEqual(rc, 0, out)
+        self.assertIn("运行产物目录（已登记）", out)
+
+    def test_r5_registration_only_covers_the_registered_skill(self):
+        """同名的运行产物目录出现在另一个技能的安装位：没为它登记，就是硬漂移。"""
+        other = "other-skill"
+        self.home.skill(TRUTH, other, body="v2", files=self.COMMON)
+        self.home.skill(AGENTS, other, body="v2", files={**self.COMMON, "runs/x.json": "{}\n"})
+        conf = self.home.root / "truth_sources.conf"
+        conf.write_text(f"truth {other} skills/{other}\nruntime {self.SK} runs\n", encoding="utf-8")
+        rc, out = self.home.run(other, conf=conf)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("安装位独有件", out)
+        self.assertNotIn("运行产物目录（已登记）", out)
+
+    def test_r6_real_registry_entries_are_well_formed_and_consistent_with_truth(self):
+        """真仓库登记表：runtime 与 personal 条目格式规范；运行产物目录与登记的符号链接都不在真源里；
+        2026-11-29 入库的四个技能都指定了真源，且真源目录带 SKILL.md 与仓库同款安装器。"""
+        lines = [ln.split() for ln in (REPO / "skills/skill-edit-sync/scripts/truth_sources.conf")
+                 .read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")]
+        self.assertEqual([l for l in lines if l[0] == "runtime"], [["runtime", "web-committee", "runs"]])
+        for _, skill, d in (l for l in lines if l[0] == "runtime"):
+            self.assertFalse(d.startswith("/") or d.endswith("/") or "//" in d)
+            self.assertNotIn("..", d.split("/"))
+            self.assertNotIn(".", d.split("/"))
+            self.assertFalse((REPO / "skills" / skill / d).exists(), f"真源里不能有运行产物目录 {skill}/{d}")
+        self.assertIn(["personal", "web-committee", "chrome_profile"], lines)
+        self.assertFalse(os.path.lexists(REPO / "skills/web-committee/chrome_profile"), "指向本机配置的符号链接不得入库")
+        for skill in ("web-committee", "web-llm-probe", "coder", "opencode-worker"):
+            self.assertIn(["truth", skill, f"skills/{skill}"], lines)
+            self.assertTrue((REPO / "skills" / skill / "SKILL.md").is_file(), skill)
+            self.assertTrue((REPO / "skills" / skill / "install.sh").is_file(), skill)
+        # 真仓库里没有 web-recruit：它有别的 git 真源，不入库（迁移记录里写了原因）
+        self.assertNotIn("web-recruit", [l[1] for l in lines if l[0] == "truth"])
+        self.assertFalse((REPO / "skills/web-recruit").exists())
 
 
 if __name__ == "__main__":

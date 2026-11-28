@@ -34,7 +34,8 @@ bash ~/.agents/skills/skill-edit-sync/scripts/check_skill_copies.sh <skill-name>
 3. 安装位**也可能带一份 `install.sh`**（keynote-automation 明确写了「安装位也要自带，避免残留旧版死副本」），所以「有 install.sh」不等于真源，必须做第 1 条的包含性自洽校验。
 4. 真源目录名可能与技能名不同（`web-recruit` 的真源是 `dshDev/webRecruit`）。按名搜不到时，脚本会解析指针再定位；解析不到会打 `UNRESOLVED`，此时**先问归属再动手**。
 5. 只有一份物理副本、且没有指针指向他处 → 无处漂移，改它就是改真源。
-6. **指定真源表优先于自述**（2026-11-28 LEAD 裁定，#51 评论 7224944905）：`scripts/truth_sources.conf` 登记的技能（dev-collab、chatgpt-github-connect、chatgpt-web-composer-inject）以 `gpt-novel/skills/<name>/` 为唯一真源，`~/myProject/collab/` 下的同名副本降级为**历史副本**——仍列出，但不参与漂移判定、不要回填它。表指定的目录不存在 → rc=2，不退回按自述判定。增补登记只认已有 LEAD/作者裁定的技能，不凭印象登记。
+6. **指定真源表优先于自述**（2026-11-28 LEAD 裁定，#51 评论 7224944905）：`scripts/truth_sources.conf` 登记的技能（dev-collab、chatgpt-github-connect、chatgpt-web-composer-inject，以及 2026-11-29 从安装位收进仓库的 web-committee、web-llm-probe、coder、opencode-worker）以 `gpt-novel/skills/<name>/` 为唯一真源，别处的同名副本（如 `~/myProject/collab/` 下那几份）降级为**历史副本**——仍列出，但不参与漂移判定、不要回填它。表指定的目录不存在 → rc=2，不退回按自述判定。增补登记须有 LEAD/作者裁定的出处并写在条目旁，不凭印象登记。
+7. **判「某技能有没有真源」先跑校验器，别按目录名搜**（2026-11-29 教训）：安装位上旧 `install.sh` 的自述会把真源指到一个名字完全不同的目录（web-recruit → `~/myProject/humanResource/Web/code`，是个 git 仓库）。`check_skill_copies.sh <name>` 的「指针解析」一行就是干这个的；按目录名搜会漏。
 
 ## 第 1 步·读现状与判新旧（漂移未清零前不要编辑）
 
@@ -118,12 +119,13 @@ echo "<name> installed（重启会话或 /skills reload 后生效）"
 - 脚本 rc=2 时**不给结论**：真源归属是业务判断（通用件→`dshDev/` 或 `~/.agents` 本身；专有件→对应业务项目），需要人拍板后补一份 `install.sh` 固化，别让下一次再猜一遍。
 - 未登记在 `install.sh` 里的第三方安装位（插件市场、`~/.claude/skills` 之类）不在扫描根内；怀疑存在时显式传根目录参数再扫。
 - Local Agent（商汤小浣熊）运行时位 `~/Library/Application Support/office-raccoon/agent/skills/<name>/` **在判定范围内**（2026-11-28 起）：它是实际活动的安装目标，漏掉它，「安装位对齐」就是假结论。经 `install.sh` 写入该位只是文件级部署，不等于 Local Agent 内官方导入的验收（席位运维手册 §7.4）。
-- 不判定、也不动的两类：历史备份区 `~/myProject/_skill-backups/`（剪枝不扫）；**登记过的**安装位个人配置（`scripts/truth_sources.conf` 的 `personal` 行，逐个写全路径，目前只有 dev-collab 的 `scripts/scheduler/com.jack.nue-wake-watchdog.plist`）。豁免不按 `*.plist` 通配，也只对登记的那个技能生效——其他安装位独有件照旧算硬漂移。
+- 不判定、也不动的三类：历史备份区 `~/myProject/_skill-backups/`（剪枝不扫）；**登记过的**安装位个人配置（`scripts/truth_sources.conf` 的 `personal` 行，逐个写全路径：dev-collab 的 `scripts/scheduler/com.jack.nue-wake-watchdog.plist`、web-committee 的 `chrome_profile` 符号链接）；**登记过的**运行产物目录（`runtime` 行，整目录豁免：目前只有 web-committee 的 `runs/`——它的脚本按设计把评审输出写进自己所在的目录）。个人配置的豁免不按 `*.plist` 通配，也只对登记的那个技能生效——其他安装位独有件照旧算硬漂移；运行产物目录同理，没登记的照旧硬漂移，目录同时出现在真源里或行格式不合法 → rc=2。
+- 从安装位收进仓库的技能（2026-11-29）：入库内容＝安装位现状逐字节，安装器只把 `PAYLOAD` 里的条目写下去，技能根下别的条目（运行产物目录、符号链接）不写、不删、不比对；用 `cp -p` 保留可执行位，不给别的文件加执行位；保留项按整相对路径逐文件比对。来源、逐文件 SHA-256、排除项与外部前置见 `docs/skill-migrations/used-skills-2026-11-29.md`。
 - 安装器声明不下发的开发件不算「真源独有」：真源技能根下的 `install.exclude`，每行一个相对路径。它只用来登记依赖仓库布局的测试件，**逐个写明，不按 `test_*.py` 一刀切**（`scripts/` 下其余自检工具照常下发）；没写明的真源独有件照旧是软差异。校验器只读清单文件，不执行安装器。（LEAD 2026-11-28 运行时终验，#51 评论 7226130289）
 
 ## Resources
 
 - `scripts/check_skill_copies.sh` — 候选枚举 + 真源判定 + 分级漂移报告（内容不同 / 安装位独有件 / 真源独有件）。实测 0.69s，退出码 0/1/2/3 可直接当 gate 用。
-- `scripts/truth_sources.conf` — 真源与个人配置登记表：`truth` 行指定真源（见第 0 步第 6 条），`personal` 行登记安装位个人配置。
+- `scripts/truth_sources.conf` — 真源、个人配置与运行产物目录的登记表：`truth` 行指定真源（见第 0 步第 6 条），`personal` 行登记安装位个人配置（逐文件），`runtime` 行登记技能运行时写进安装位的产物目录（整目录）。
 - `scripts/test_check_skill_copies.py` — 校验器契约测试（假 HOME，不碰真实安装位），CI 每次运行。
 - `scripts/test_installers.py` — 四个安装器的隔离测试（dev-collab、chatgpt-github-connect、chatgpt-web-composer-inject、skill-edit-sync；假 HOME）。本技能自己的 `install.sh` 会把 ③ Local Agent 运行时位列为目标（根不存在则跳过），见运维手册 §7.2。
