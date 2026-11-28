@@ -20,6 +20,14 @@
 //   R5 每个自动链接节点的文字必须等于它登记的 href，且是 http(s) URL；出现别的不可编辑装饰节点 → UNCERTAIN。
 //   R6 innerText 只允许在「自动链接节点的文字」之前多出恰好一个换行；其余任何差异都必须失败。
 //   只有 R1–R6 全过才 ok；归一化后的正文恒等于 want。
+//
+// 思考模式（作者令：发消息前必须开着）。页面上有两个同名输入框，隐藏表单那一份的开关常是「按下但禁用」，
+// 读它等于读错。规则（T1–T5，缺一即停发）：
+//   T1 唯一定位可见 composer；只从它所属的 form 里找文本为「思考」的开关。
+//   T2 该开关必须恰好一个、可见、未禁用；aria-pressed="true" 才算开着。
+//   T3 关着时只点这一个开关（turnThinkingOn），随后重新读取，确认确实为 true——不以「点击成功」为准。
+//   T4 切换开关可能改动编辑器（§10.1 记过挂 chip 会复位开关），所以切换后必须重新做正文校验。
+//   T5 最终核对发生在「正文已填入且校验通过之后、按 Enter 之前」；更早时点的核对不算数。
 
 function fail(reason, detail) {
   return { ok: false, reason, detail: detail === undefined ? null : detail };
@@ -39,9 +47,18 @@ function readComposerDom() {
   if (visible.length !== 1) return null;
   const el = visible[0];
   const form = el.closest("form");
-  const thinkBtn = form
-    ? Array.from(form.querySelectorAll("button")).find((b) => (b.innerText || "").trim() === "思考")
-    : null;
+  const shown = (node) => node.offsetParent !== null && node.getBoundingClientRect().width > 0;
+  const thinkBtns = form
+    ? Array.from(form.querySelectorAll("button")).filter((b) => (b.innerText || "").trim() === "思考")
+    : [];
+  // 开关必须恰好一个；多于一个如实报 ambiguous，不替调用方挑一个
+  const thinkBtn = thinkBtns.length === 1 ? thinkBtns[0] : null;
+  let thinking = null;
+  if (thinkBtn) {
+    thinking = { count: 1, visible: shown(thinkBtn), pressed: thinkBtn.getAttribute("aria-pressed"), disabled: thinkBtn.disabled === true };
+  } else if (thinkBtns.length > 1) {
+    thinking = { count: thinkBtns.length, ambiguous: true };
+  }
   const blocks = Array.from(el.children);
   const segments = [];
   const walk = (node) => {
@@ -75,10 +92,26 @@ function readComposerDom() {
     textContent: el.textContent || "",
     innerText: el.innerText || "",
     segments,
-    thinking: thinkBtn
-      ? { pressed: thinkBtn.getAttribute("aria-pressed"), disabled: thinkBtn.disabled === true }
-      : null,
+    thinking,
   };
+}
+
+// 页面内执行的自包含函数：把「可见 composer 所属表单里」唯一、可见、未禁用的思考开关打开（已开着就不动）。
+// 只负责点击并如实返回；调用方必须重新读取（readComposerDom）确认 aria-pressed 为 true，再复核正文。
+function turnThinkingOn() {
+  const shown = (node) => node.offsetParent !== null && node.getBoundingClientRect().width > 0;
+  const all = Array.from(document.querySelectorAll('[contenteditable="true"][aria-label="询问 ChatGPT"]'));
+  const visible = all.filter(shown);
+  if (visible.length !== 1) return { ok: false, reason: "UNCERTAIN_NO_COMPOSER", clicked: 0 };
+  const form = visible[0].closest("form");
+  const btns = (form ? Array.from(form.querySelectorAll("button")) : []).filter((b) => (b.innerText || "").trim() === "思考");
+  if (btns.length !== 1) return { ok: false, reason: "UNCERTAIN_TOGGLE_NOT_UNIQUE", clicked: 0, count: btns.length };
+  const btn = btns[0];
+  if (!shown(btn)) return { ok: false, reason: "UNCERTAIN_TOGGLE_HIDDEN", clicked: 0 };
+  if (btn.disabled) return { ok: false, reason: "UNCERTAIN_TOGGLE_DISABLED", clicked: 0 };
+  if (btn.getAttribute("aria-pressed") === "true") return { ok: true, clicked: 0, alreadyOn: true };
+  btn.click();
+  return { ok: true, clicked: 1 };
 }
 
 // want：要发送的单行原文；dom：readComposerDom() 的返回；innerText：同一时刻读到的 innerText（缺省用 dom.innerText）
@@ -124,9 +157,11 @@ function verifyComposer(want, dom, innerText) {
   return { ok: true, normalized: rebuilt, removedNewlines: removedAt.length, removedAt };
 }
 
-// 思考模式（作者令：发消息前必须开着）。读的是「可见 composer 所在表单」里的开关——隐藏表单那一份不作数。
+// 思考模式（作者令：发消息前必须开着）。只认「可见 composer 所在表单里」恰好一个、可见、未禁用、已按下的开关——
+// 隐藏表单那一份不作数；找不到、不唯一、不可见、禁用，一律 false（T1–T2）。
 function thinkingOn(dom) {
-  return !!(dom && dom.thinking && dom.thinking.pressed === "true" && dom.thinking.disabled === false);
+  const t = dom && dom.thinking;
+  return !!(t && t.count === 1 && t.visible === true && t.pressed === "true" && t.disabled === false && !t.ambiguous);
 }
 
 // 等读数稳定：连续两次（序列化后）相同才返回；maxReads 次内没稳定 → null（按不确定处理，不放行）
@@ -143,4 +178,4 @@ async function readUntilStable(read, options) {
   return null;
 }
 
-module.exports = { readComposerDom, verifyComposer, thinkingOn, readUntilStable };
+module.exports = { readComposerDom, verifyComposer, thinkingOn, readUntilStable, turnThinkingOn };

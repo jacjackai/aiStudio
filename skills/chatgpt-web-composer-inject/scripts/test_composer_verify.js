@@ -113,10 +113,18 @@ test("7 空编辑器：只有 want 也为空时才算一致", () => {
   assert.equal(verifyComposer("x", empty, "\n").reason, "CONTENT_BREAK");
 });
 
-test("8 思考模式：只认可见 composer 所在表单里、未禁用且已按下的开关", () => {
-  assert.equal(thinkingOn({ thinking: { pressed: "true", disabled: false } }), true);
-  assert.equal(thinkingOn({ thinking: { pressed: "false", disabled: false } }), false);
-  assert.equal(thinkingOn({ thinking: { pressed: "true", disabled: true } }), false);   // 隐藏表单那一份常是「按下但禁用」
+test("8 思考模式：只认可见 composer 所在表单里唯一、可见、未禁用且已按下的开关", () => {
+  const on = { thinking: { count: 1, visible: true, pressed: "true", disabled: false } };
+  assert.equal(thinkingOn(on), true);
+  const off = (patch) => thinkingOn({ thinking: Object.assign({}, on.thinking, patch) });
+  assert.equal(off({ pressed: "false" }), false);      // 关着
+  assert.equal(off({ disabled: true }), false);        // 禁用（隐藏表单那一份常是「按下但禁用」）
+  assert.equal(off({ visible: false }), false);        // 开关自己不可见
+  assert.equal(off({ count: 2, ambiguous: true }), false);   // 不唯一
+  assert.equal(off({ count: 0 }), false);
+  delete ({}).x;
+  const noCount = { thinking: { visible: true, pressed: "true", disabled: false } };
+  assert.equal(thinkingOn(noCount), false);            // 旧形状（没有 count）不再被接受
   assert.equal(thinkingOn({ thinking: null }), false);
   assert.equal(thinkingOn(null), false);
 });
@@ -150,8 +158,16 @@ function fakeElement(tag, attrs, childNodes, extra) {
   return node;
 }
 const fakeText = (nodeValue) => ({ nodeType: 3, nodeValue });
-function fakeThinking(pressed, disabled) {
-  return fakeElement("button", { "aria-pressed": pressed }, [fakeText("思考")], { innerText: "思考", disabled: !!disabled });
+const CLICKS = [];   // 每个用例自行清空；记录被点击的按钮对象
+function fakeThinking(pressed, disabled, opts) {
+  const o = opts || {};
+  const btn = fakeElement("button", { "aria-pressed": pressed }, [fakeText("思考")], {
+    innerText: "思考", disabled: !!disabled,
+    offsetParent: o.hidden ? null : {},
+    getBoundingClientRect: () => ({ width: o.zeroWidth ? 0 : 84, height: 36 }),
+  });
+  btn.click = () => { CLICKS.push(btn); if (o.onClick) o.onClick(btn); };
+  return btn;
 }
 function fakeComposer(paragraphs, opts) {
   const o = opts || {};
@@ -176,15 +192,22 @@ function withDocument(composers, fn) {
   try { return fn(); } finally { if (prev === undefined) delete global.document; else global.document = prev; }
 }
 const readerSrc = require("node:fs").readFileSync(require.resolve("./composer_verify.js"), "utf8");
-const readerBody = readerSrc.slice(readerSrc.indexOf("function readComposerDom()"), readerSrc.indexOf("// want：要发送的单行原文"));
+const readerBody = readerSrc.slice(readerSrc.indexOf("function readComposerDom()"), readerSrc.indexOf("function turnThinkingOn()"));
 const readComposerDom = new Function(readerBody + "\nreturn readComposerDom;")();
+const toggleBody = readerSrc.slice(readerSrc.indexOf("function turnThinkingOn()"), readerSrc.indexOf("// want：要发送的单行原文"));
+const turnThinkingOn = new Function(toggleBody + "\nreturn turnThinkingOn;")();
 
-test("10 页面内读取函数是自包含的（不引用模块作用域，可被序列化到页面执行）", () => {
+test("10 两个页面内函数都是自包含的（不引用模块作用域，可被序列化到页面执行）", () => {
   assert.ok(readerBody.length > 0);
-  for (const name of ["verifyComposer", "thinkingOn", "readUntilStable", "module", "require", "fail("]) {
-    assert.equal(readerBody.includes(name), false, "readComposerDom 引用了模块作用域：" + name);
+  assert.ok(toggleBody.length > 0);
+  for (const [name, body] of [["readComposerDom", readerBody], ["turnThinkingOn", toggleBody]]) {
+    for (const sym of ["verifyComposer", "thinkingOn", "readUntilStable", "turnThinkingOn", "module", "require", "fail("]) {
+      if (sym === name) continue;
+      assert.equal(body.includes(sym), false, name + " 引用了模块作用域：" + sym);
+    }
   }
   assert.equal(typeof readComposerDom, "function");
+  assert.equal(typeof turnThinkingOn, "function");
 });
 
 test("11 读取函数选的是可见的那一个输入框，不是隐藏表单那一份", () => {
@@ -199,7 +222,7 @@ test("11 读取函数选的是可见的那一个输入框，不是隐藏表单�
   assert.equal(domRead.blockCount, 1);
   assert.equal(domRead.textContent, ONE);
   // 思考开关取自可见输入框所在的表单（关着），而不是隐藏表单那一份（开着但禁用）
-  assert.deepEqual(domRead.thinking, { pressed: "false", disabled: false });
+  assert.deepEqual(domRead.thinking, { count: 1, visible: true, pressed: "false", disabled: false });
   assert.equal(thinkingOn(domRead), false);
   // 自动链接里的图标组件不下钻、不算正文
   assert.equal(domRead.segments.some((s) => s.kind === "widget"), false);
@@ -230,4 +253,74 @@ test("13 读取函数如实报告多段、占位换行、别的装饰节点", ()
   // 表单里找不到思考按钮：如实返回 null，不猜
   const noBtn = withDocument([fakeComposer([para(fakeText("x"))], { innerText: "x", buttons: [] })], () => readComposerDom());
   assert.equal(noBtn.thinking, null);
+});
+
+test("14 开关不唯一／不可见／禁用：读取函数如实报告，thinkingOn 为 false；可见表单没有开关时不拿隐藏表单那一份顶替", () => {
+  const hiddenBtn = fakeThinking("true", true, { hidden: true });
+  const mk = (buttons, innerText) => [fakeComposer([para(fakeText("甲"))], { innerText: innerText || "甲", buttons }),
+                                      fakeComposer([para(fakeText("隐藏"))], { hidden: true, innerText: "隐藏", buttons: [hiddenBtn] })];
+  // 可见表单里有两个「思考」按钮 → ambiguous
+  const two = withDocument(mk([fakeThinking("true"), fakeThinking("false")]), () => readComposerDom());
+  assert.deepEqual(two.thinking, { count: 2, ambiguous: true });
+  assert.equal(thinkingOn(two), false);
+  // 可见表单里的那个按钮自己不可见（按下也不算）
+  const invisible = withDocument(mk([fakeThinking("true", false, { hidden: true })]), () => readComposerDom());
+  assert.deepEqual(invisible.thinking, { count: 1, visible: false, pressed: "true", disabled: false });
+  assert.equal(thinkingOn(invisible), false);
+  // 按下但禁用 → 不算开
+  const dis = withDocument(mk([fakeThinking("true", true)]), () => readComposerDom());
+  assert.equal(thinkingOn(dis), false);
+  // 可见表单没有开关：返回 null，而不是隐藏表单里那个「按下但禁用」的
+  const none = withDocument(mk([]), () => readComposerDom());
+  assert.equal(none.thinking, null);
+  assert.equal(thinkingOn(none), false);
+});
+
+test("15 turnThinkingOn：隐藏表单「按下但禁用」、可见表单关闭时——只点可见那一个，且只点一次", () => {
+  CLICKS.length = 0;
+  const hiddenBtn = fakeThinking("true", true, { hidden: true });
+  let visiblePressed = "false";
+  const visibleBtn = fakeThinking("false", false, { onClick: () => { visiblePressed = "true"; visibleBtn.attrs["aria-pressed"] = "true"; } });
+  // 隐藏表单那一份排在 DOM 前面（与真实页面一致：querySelector 先取到它）
+  const composers = [fakeComposer([para(fakeText("隐藏"))], { hidden: true, innerText: "隐藏", buttons: [hiddenBtn] }),
+                     fakeComposer([para(fakeText("甲"))], { innerText: "甲", buttons: [visibleBtn] })];
+  const before = withDocument(composers, () => readComposerDom());
+  assert.equal(thinkingOn(before), false);                       // 没有误读隐藏开关
+  const r = withDocument(composers, () => turnThinkingOn());
+  assert.deepEqual(r, { ok: true, clicked: 1 });
+  assert.deepEqual(CLICKS, [visibleBtn]);                        // 点的是可见那一个，隐藏的那个从未被点
+  const after = withDocument(composers, () => readComposerDom());
+  assert.equal(thinkingOn(after), true);                         // 重新读取确认确实开了
+  assert.deepEqual(after.segments, before.segments);             // 正文没变
+});
+
+test("16 turnThinkingOn：已开着不动；不唯一／禁用／不可见／找不到可见 composer——不点，如实返回原因", () => {
+  CLICKS.length = 0;
+  const run = (buttons, composers) => withDocument(composers || [fakeComposer([para(fakeText("x"))], { innerText: "x", buttons })], () => turnThinkingOn());
+  assert.deepEqual(run([fakeThinking("true", false)]), { ok: true, clicked: 0, alreadyOn: true });
+  assert.deepEqual(run([fakeThinking("true"), fakeThinking("false")]), { ok: false, reason: "UNCERTAIN_TOGGLE_NOT_UNIQUE", clicked: 0, count: 2 });
+  assert.deepEqual(run([fakeThinking("false", true)]), { ok: false, reason: "UNCERTAIN_TOGGLE_DISABLED", clicked: 0 });
+  assert.deepEqual(run([fakeThinking("false", false, { hidden: true })]), { ok: false, reason: "UNCERTAIN_TOGGLE_HIDDEN", clicked: 0 });
+  assert.deepEqual(run([]), { ok: false, reason: "UNCERTAIN_TOGGLE_NOT_UNIQUE", clicked: 0, count: 0 });
+  assert.deepEqual(run([fakeThinking("false")], [fakeComposer([para(fakeText("a"))], { innerText: "a" }), fakeComposer([para(fakeText("b"))], { innerText: "b" })]),
+                   { ok: false, reason: "UNCERTAIN_NO_COMPOSER", clicked: 0 });
+  assert.deepEqual(run([fakeThinking("false")], [fakeComposer([para(fakeText("c"))], { innerText: "c", hidden: true })]),
+                   { ok: false, reason: "UNCERTAIN_NO_COMPOSER", clicked: 0 });
+  assert.equal(CLICKS.length, 0);                                 // 以上情形一个都没点
+});
+
+test("17 切换开关改动了正文时：调用方按 T4 复核会失败（模拟开关把编辑器内容复位）", () => {
+  CLICKS.length = 0;
+  const btn = fakeThinking("false", false);
+  // 模拟：点击开关后可见 composer 的内容被清空
+  btn.click = () => { CLICKS.push(btn); btn.attrs["aria-pressed"] = "true"; composer.childNodes[0].childNodes = [fakeElement("br", { class: "ProseMirror-trailingBreak" }, [])]; };
+  const composer = fakeComposer([para(fakeText("正文"))], { innerText: "正文", buttons: [btn] });
+  const want = "正文";
+  const before = withDocument([composer], () => readComposerDom());
+  assert.equal(verifyComposer(want, before, before.innerText).ok, true);
+  assert.equal(thinkingOn(before), false);
+  withDocument([composer], () => turnThinkingOn());
+  const after = withDocument([composer], () => readComposerDom());
+  assert.equal(thinkingOn(after), true);
+  assert.equal(verifyComposer(want, after, after.innerText).reason, "CONTENT_BREAK");   // T4：正文变了就不能发
 });
