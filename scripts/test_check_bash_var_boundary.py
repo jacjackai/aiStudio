@@ -185,6 +185,23 @@ class HeredocTests(unittest.TestCase):
         text = "cat <<'E" + "\n" + "O'~" + "\n" + 'echo "$x：y"' + "\n"
         self.assertEqual(lines(text), [(1, "<<'E⏎O'~", cb.UNSUPPORTED), (3, "x", "：")])
 
+    def test_50_backslash_newline_inside_a_double_quoted_delimiter_is_removed(self):
+        # LEAD 第三轮阻塞：cat <<"EO⏎F" 的定界符是 EOF（双引号里的反斜杠换行被去掉）。正文在 EOF 行结束，后面的代码照常检查
+        text = ('after=V; cat <<"EO\\' + "\n" + 'F"' + "\n" + "'$x：1'" + "\n" + "EOF" + "\n"
+                + 'echo "after=$after：x"' + "\n")
+        self.assertEqual(lines(text), [(5, "after", "：")])
+        # 双引号里反斜杠只在 " \ $ ` 之前是转义；别的字符前原样保留
+        text = ("cat <<\"EO\\QF\"" + "\n" + "'$x：1'" + "\n" + "EO\\QF" + "\n" + 'echo "$y：z"' + "\n")
+        self.assertEqual(lines(text), [(4, "y", "：")])
+        text = ("cat <<\"E\\\"OF\"" + "\n" + "'$x：1'" + "\n" + "E\"OF" + "\n" + 'echo "$y：z"' + "\n")
+        self.assertEqual(lines(text), [(4, "y", "：")])
+        # 单引号里反斜杠是字面量：定界符里带着反斜杠和换行，永远等不到，正文一直到文件末尾（与 bash 一致）
+        text = ("cat <<'EO\\" + "\n" + "F'" + "\n" + "'$x：1'" + "\n" + "EOF" + "\n" + 'echo "$y：z"' + "\n")
+        self.assertEqual(lines(text), [])
+        # 不加引号的定界符里出现反斜杠：认不出就报错
+        self.assertEqual(lines("cat <<EO\\\nF\n"), [(1, "<<EO\\", cb.UNSUPPORTED)])
+        self.assertEqual(lines("cat <<EO\\F\n"), [(1, "<<EO\\F", cb.UNSUPPORTED)])
+
     def test_23_escaped_dollar_inside_unquoted_heredoc_is_not_an_expansion(self):
         text = "cat <<EOF" + "\n" + 'a\\$x：b' + "\n" + "EOF" + "\n"
         self.assertEqual(lines(text), [])
@@ -375,6 +392,19 @@ class RealBashTests(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertIn("：ok", out)
         self.assertNotIn("V", out)
+
+    def test_51_real_bash_backslash_newline_inside_a_double_quoted_delimiter_is_removed(self):
+        bash = self._bash32()
+        if not bash:
+            self.skipTest("不是 bash 3.2，缺陷不显现")
+        text = ("after=V; cat <<\"EO\\" + "\n" + "F\"" + "\n" + "'$x：1'" + "\n" + "EOF" + "\n"
+                + 'echo "good=${after}：x"' + "\n" + 'echo "bad=$after：x"' + "\n")
+        rc, out = self._run(bash, text)
+        self.assertEqual(rc, 0)
+        got = out.split("\n")
+        self.assertEqual(got[0], "'$x：1'")          # 定界符加了引号：正文原样
+        self.assertEqual(got[1], "good=V：x")        # 正文在 EOF 行结束，下一行是普通代码
+        self.assertNotIn("bad=V：x", got[2])         # $after： 丢值
 
     def test_31_real_bash_numeric_delimiter_body_is_expanded(self):
         bash = self._bash32()
