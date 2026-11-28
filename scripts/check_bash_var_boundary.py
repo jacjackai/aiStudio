@@ -6,19 +6,23 @@
 macOS 自带的是 bash 3.2。在 UTF-8 locale 下（本机默认 en_US.UTF-8），它会把紧跟在
 `$name` 后面的多字节字符并进变量名：
 
-    rc=V; echo "状态 rc=$rc：完成"        # 打出「状态 rc=完成」——值和后面的文字一起没了
+    rc=V; echo "状态 rc=$rc：完成"        # 打出「状态 rc=<乱码>完成」——值和后面的文字一起没了
     rc=V; set -u; echo "rc=$rc：完成"    # 直接崩：rc<ef>: unbound variable
 
 2026-11-28 实测，仓库里 20 处中招，其中包括小说生产流水线的提示行：
 `[COMMITTED] 章 N ↔ 真实 commit <哈希>` 的哈希、监听脚本告警里的 issue 编号与返回码都会丢。
 CI 跑在 Linux 的新版 bash 上，这个缺陷不会显现——所以只能靠静态检查拦。
 
-## 判定规则
+## 判定规则（按 bash 的真实行为；每条都在本机 bash 3.2 上实测过）
 
 - 范围：仓库内已入库的全部 `*.sh`（含各技能的 `install.sh`）；本机未入库的临时文件不算。
-- 只看命名变量 `$name`；`$1`、`$?`、`$@` 这类特殊参数不受影响，不报。
-- `${name}` 不报；整行注释、行尾注释、单引号内（awk 程序等字面量）不报。
-- 其余位置（双引号内或裸露）只要 `$name` 的下一个字符不是 ASCII，一律报。
+- 只看命名变量 `$name`；`$1`、`$?`、`$@` 这类特殊参数不受影响，不报。`${name}` 不报。
+- 普通代码里：整行注释、行尾注释、**单引号内**（awk 程序等字面量）不报；双引号内与裸露处要报。
+- **反斜杠续行**：`$name` 后面是 `\\`＋换行时，bash 会先把这一对去掉再展开——等价于紧跟，要报。
+  单引号内的反斜杠是字面量，不算续行；行尾两个反斜杠是转义的反斜杠，也不算。
+- **here-document 正文**（定界符未加引号时）：单引号是字面量、`#` 开头的行不是注释、续行照样拼接，
+  正文里的 `$name` 一律要报。定界符加了引号（`<<'EOF'`）时正文不展开，不报。
+- `<<<` 是 here-string，不是 here-document。
 
 ## 用法
 
@@ -36,57 +40,110 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 NAME = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)")
+HEREDOC_START = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv"}
 EXTS = (".sh",)
 
 
-def _strip_comment(line: str, in_single: bool, in_double: bool) -> str:
-    """去掉行尾注释：引号外、前面是空白的 #。整行注释由调用方先判。"""
-    s, d = in_single, in_double
-    i = 0
-    while i < len(line):
-        c = line[i]
-        if c == "\\" and not s:
-            i += 2
-            continue
-        if c == "'" and not d:
-            s = not s
-        elif c == '"' and not s:
-            d = not d
-        elif c == "#" and not s and not d and (i == 0 or line[i - 1] in " \t"):
-            return line[:i]
-        i += 1
-    return line
+def _next_char(text, pos):
+    """自 pos 起跳过反斜杠续行后的下一个字符；到文本末尾返回 None。只在单引号外调用。"""
+    n = len(text)
+    while pos + 1 < n and text[pos] == "\\" and text[pos + 1] == "\n":
+        pos += 2
+    return text[pos] if pos < n else None
 
 
-def find_violations(text: str, rel: str = "<text>"):
-    """返回 [(行号, 变量名, 紧跟的字符)]。引号状态跨行累计（awk 程序常写成多行单引号）。"""
+def find_violations(text: str):
+    """返回 [(行号, 变量名, 紧跟的字符)]；行号取 `$name` 所在的物理行。"""
     out = []
-    in_single = in_double = False
-    for no, raw in enumerate(text.split("\n"), 1):
-        line = _strip_comment(raw, in_single, in_double)
-        s, d = in_single, in_double
-        i = 0
-        while i < len(line):
-            c = line[i]
-            if c == "\\" and not s:
+    n = len(text)
+    i, line = 0, 1
+    in_s = in_d = False      # 单引号／双引号状态（只在普通代码里有意义）
+    prev_ws = True           # 上一个字符是空白或行首（用于识别注释）
+    pending = []             # 同一条命令行上排队的 here-document：[(定界符, 是否展开, 是否 <<-)]
+    body = None              # 当前所在的 here-document：(定界符, 是否展开, 是否 <<-)
+    bol = None               # 正文里当前物理行的起点；None 表示这一行是续行、不是行首
+
+    while i < n:
+        if body is not None:
+            delim, expand, dash = body
+            if bol is not None:
+                # 行首：这一物理行是不是定界符行
+                eol = text.find("\n", bol)
+                eol = n if eol < 0 else eol
+                physical = text[bol:eol]
+                if (physical.lstrip("\t") if dash else physical) == delim:
+                    body = pending.pop(0) if pending else None
+                    i, bol = eol, None
+                    continue
+            c = text[i]
+            if c == "\\" and i + 1 < n:
+                if text[i + 1] == "\n":
+                    line += 1
+                    bol = None          # 续行：下一物理行不是行首
                 i += 2
                 continue
-            if c == "'" and not d:
-                s = not s
-            elif c == '"' and not s:
-                d = not d
-            elif c == "$" and not s:
-                m = NAME.match(line, i)
+            if c == "\n":
+                line += 1
+                i += 1
+                bol = i
+                continue
+            if expand and c == "$":
+                m = NAME.match(text, i)
                 if m:
-                    end = m.end()
-                    if end < len(line) and ord(line[end]) > 127:
-                        out.append((no, m.group(1), line[end]))
-                    i = end
+                    nxt = _next_char(text, m.end())
+                    if nxt is not None and ord(nxt) > 127:
+                        out.append((line, m.group(1), nxt))
+                    i = m.end()
                     continue
             i += 1
-        in_single, in_double = s, d
-    return [(no, name, ch) for no, name, ch in out]
+            continue
+
+        # ---- 普通代码 ----
+        c = text[i]
+        if c == "\\" and not in_s:
+            if i + 1 < n and text[i + 1] == "\n":
+                line += 1               # 续行：逻辑上仍是同一行
+            i += 2
+            prev_ws = False
+            continue
+        if c == "\n":
+            if pending and not in_s:
+                body = pending.pop(0)
+                bol = i + 1
+            line += 1
+            i += 1
+            prev_ws = True
+            continue
+        if c == "'" and not in_d:
+            in_s = not in_s
+        elif c == '"' and not in_s:
+            in_d = not in_d
+        elif c == "#" and not in_s and not in_d and prev_ws:
+            j = text.find("\n", i)
+            i = n if j < 0 else j       # 注释到行尾；注释里的反斜杠不构成续行
+            continue
+        # `<<` 且前后都不是 `<`：`<<<` 是 here-string，从它的第二个 `<` 看也像 `<<`，要排除
+        elif (c == "<" and not in_s and not in_d and text.startswith("<<", i)
+              and text[i + 2:i + 3] != "<" and (i == 0 or text[i - 1] != "<")):
+            m = HEREDOC_START.match(text, i)
+            if m:
+                pending.append((m.group(2), m.group(1) == "", "-" in m.group(0)[:3]))
+                i = m.end()
+                prev_ws = False
+                continue
+        elif c == "$" and not in_s:
+            m = NAME.match(text, i)
+            if m:
+                nxt = _next_char(text, m.end())
+                if nxt is not None and ord(nxt) > 127:
+                    out.append((line, m.group(1), nxt))
+                i = m.end()
+                prev_ws = False
+                continue
+        prev_ws = c in " \t"
+        i += 1
+    return out
 
 
 def list_shell_files(root: Path):
@@ -108,8 +165,7 @@ def list_shell_files(root: Path):
 def scan_tree(root: Path):
     found = []
     for p in list_shell_files(root):
-        hits = find_violations(p.read_text(encoding="utf-8", errors="replace"), str(p))
-        for no, name, ch in hits:
+        for no, name, ch in find_violations(p.read_text(encoding="utf-8", errors="replace")):
             found.append((str(p.relative_to(root)), no, name, ch))
     return found
 
