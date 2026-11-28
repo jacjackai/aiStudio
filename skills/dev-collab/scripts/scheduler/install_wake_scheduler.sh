@@ -79,7 +79,7 @@ canary_gate() {
     log "  [REFUSE] 评论 $cid 非 CHATGPT_PLANNER 发出"
     exit 1
   }
-  log "  [PASS] 规划席同意已机验（评论 $cid）"
+  log "  [PASS] 规划席同意已机验（评论 ${cid}）"
 }
 
 # P0-2：一次性 canary plist（RunAtLoad=true、无 StartInterval、指向隔离 canary、独立 Label）

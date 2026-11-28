@@ -206,7 +206,7 @@ PYEOF
     ts=$(think_state "$sid")
   fi
   if [ "$ts" != "ON" ]; then
-    echo "  ! 思考不可用（$ts）"; return 1
+    echo "  ! 思考不可用（${ts}）"; return 1
   fi
   echo "  思考=ON"
 

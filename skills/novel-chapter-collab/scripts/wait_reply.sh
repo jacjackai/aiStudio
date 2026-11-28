@@ -142,7 +142,7 @@ do_reknock() {
   printf '%s\n' "$out" | tail -2 >&2
   [ "$tmp" = 1 ] && rm -f "$msgfile"
   if [ "$rc" != "0" ]; then
-    echo "REKNOCK_FAIL rc=$rc：补敲未确认送达——通道异常，需席位/人工重建通道（session start＋导航）或手敲后重挂监听" >&2
+    echo "REKNOCK_FAIL rc=${rc}：补敲未确认送达——通道异常，需席位/人工重建通道（session start＋导航）或手敲后重挂监听" >&2
     exit 5
   fi
   knocks=$((knocks + 1))
@@ -314,7 +314,7 @@ if [ "$reknock_on" = 1 ] && [ -n "$bsess" ]; then
   run_probe
   echo "PROBE $PROBE_LAST" >&2
   if [ "$P_ALIVE" = "true" ] && [ "$P_GEN" = "false" ] && [ "$knocks" -ge 1 ]; then
-    echo "ALERT issue=#$issue：补敲 ${knocks} 次且送达确认后仍无合格承接，通道活着但写手席不在生成——判定卡死，需席位/人工介入" >&2
+    echo "ALERT issue=#${issue}：补敲 ${knocks} 次且送达确认后仍无合格承接，通道活着但写手席不在生成——判定卡死，需席位/人工介入" >&2
     exit 5
   fi
 fi

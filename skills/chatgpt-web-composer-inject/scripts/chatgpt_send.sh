@@ -97,7 +97,7 @@ for i in 1 2 3 4 5 6 7 8 9 10; do
 done
 if [ "$VIS" != "1" ]; then
   echo "$RES"
-  err "可见 composer 数量=$VIS（预期 1）。页面未加载完 / 非会话页 / UI 改版。刷新或核对 URL（SKILL.md §3）。"
+  err "可见 composer 数量=${VIS}（预期 1）。页面未加载完 / 非会话页 / UI 改版。刷新或核对 URL（SKILL.md §3）。"
   exit 5
 fi
 echo '{"step":"composer_ready","visible":1}'
@@ -109,7 +109,7 @@ if [ "$KEEP_DRAFT" -eq 0 ]; then
   L=$(inner "$RES" 'd.get("len", -1)')
   if [ "$L" != "0" ]; then
     echo "$RES"
-    err "清空草稿失败（len=$L）。若草稿是有效载荷，用 --keep-draft 重跑。"
+    err "清空草稿失败（len=${L}）。若草稿是有效载荷，用 --keep-draft 重跑。"
     exit 5
   fi
   echo '{"step":"cleared","len":0}'
@@ -179,7 +179,7 @@ if [ "$SEND" -eq 1 ]; then
       exit 4 ;;
     no_send_button|visible_*)
       echo "$RES"
-      err "页面状态异常：$REASON（SKILL.md §6/§10）"
+      err "页面状态异常：${REASON}（SKILL.md §6/§10）"
       exit 5 ;;
     *)
       echo "$RES"

@@ -164,7 +164,7 @@ _start)
   NN="$2"; NN=$(printf '%02d' $((10#$NN)))
   ensure_dirs
   CUR=$(stage_of "$NN")
-  if [ "$CUR" != "none" ]; then echo "章 $NN 已在台账（stage=$CUR）"; exit 1; fi
+  if [ "$CUR" != "none" ]; then echo "章 $NN 已在台账（stage=${CUR}）"; exit 1; fi
   # 2026-11-17：派工前规划依赖闸。缺 registry / card metadata / 完整依赖声明均 fail-closed。
   CARD_PATH="$ROOT/$PROJ/$CFG_CARD_DIR/$(card_path "$NN")"
   PLANNING_STATE="$LEDGER/planning_state.json"
@@ -241,7 +241,7 @@ _resume)
       append_event "$NN" resume_review "{\"comment\":$DC,\"from\":\"$CUR\"}"; project_ledger
       exit 0
     fi
-    echo "[resume] 章 $NN stage=$CUR 收到新交付评论 $DC（≠ 当前 ${DC_CUR:-无}）——重新提取（旧验收/签字随之失效）"
+    echo "[resume] 章 $NN stage=$CUR 收到新交付评论 ${DC}（≠ 当前 ${DC_CUR:-无}）——重新提取（旧验收/签字随之失效）"
   fi
   # WAIT_DISPATCH|EXTRACT（含上述新交付评论落下来的重新提取）走提取
   # P0-1：提取前校验评论属于本票且章号=NN（GitHub API + 标题双重绑定）
@@ -292,7 +292,7 @@ _check)
   [ -n "$DC" ] || DC=$(st "$NN" dispatch_comment | tr -d '"')
   [ -z "$DC" ] || [ "$DC" = "0" ] && { echo "章 $NN 无交付评论 id"; exit 1; }
   CUR=$(stage_of "$NN")
-  case "$CUR" in WAIT_REVIEW|WAIT_VERDICT|GATE_PASS) ;; *) echo "章 $NN stage=$CUR——check 须在语义验收阶段后"; exit 1;; esac
+  case "$CUR" in WAIT_REVIEW|WAIT_VERDICT|GATE_PASS) ;; *) echo "章 $NN stage=${CUR}——check 须在语义验收阶段后"; exit 1;; esac
   # P1 #45：正文审查记录必须在 acceptance_check 之前验证；
   # acceptance_check 自身会写事件，因此该校验失败必须保持 events/ledger 零变化。
   BODY_PATH="$ROOT/$PROJ/$CFG_MS/$(chapter_path "$NN")"
@@ -336,17 +336,17 @@ committed)
 _committed)
   NN="$2"; NN=$(printf '%02d' $((10#$NN)))
   G=$(stage_of "$NN")
-  case "$G" in WAIT_VERDICT|GATE_PASS) ;; *) echo "章 $NN stage=$G——须先过闸"; exit 1;; esac
+  case "$G" in WAIT_VERDICT|GATE_PASS) ;; *) echo "章 $NN stage=${G}——须先过闸"; exit 1;; esac
   HEAD=$(git -C "$ROOT" rev-parse HEAD)
   HEADB=$(git -C "$ROOT" show "HEAD:$PROJ/$CFG_MS/$(chapter_path "$NN")" 2>/dev/null | git -C "$ROOT" hash-object --stdin)
   LB=$(st "$NN" body_blob | tr -d '"')
   [ "$HEADB" = "$LB" ] || { echo "拒绝：HEAD 章 blob ≠ 验收绑定 blob——先重新验收"; exit 1; }
   # GPT 第四轮：committed 须同时校验 最近验收＝PASS 且 run 与 gate 一致（非 PASS/过期验收不得提交）
   LV=$(st "$NN" last_verdict | tr -d '"'); LRI=$(st "$NN" last_run_id | tr -d '"'); GRI=$(st "$NN" gate_run_id | tr -d '"')
-  [ "$LV" = "PASS" ] || { echo "拒绝：最近验收 verdict=$LV（须 PASS）——先重过闸"; exit 1; }
-  [ -n "$LRI" ] && [ "$LRI" = "$GRI" ] || { echo "拒绝：last_run $LRI ≠ gate_run $GRI（签字与最近验收不同 run）——先重过闸"; exit 1; }
+  [ "$LV" = "PASS" ] || { echo "拒绝：最近验收 verdict=${LV}（须 PASS）——先重过闸"; exit 1; }
+  [ -n "$LRI" ] && [ "$LRI" = "$GRI" ] || { echo "拒绝：last_run $LRI ≠ gate_run ${GRI}（签字与最近验收不同 run）——先重过闸"; exit 1; }
   append_event "$NN" committed "{\"head\":\"$HEAD\",\"body_blob\":\"$HEADB\"}"; project_ledger
-  echo "[COMMITTED] 章 $NN ↔ 真实 commit $HEAD（blob 一致）。"
+  echo "[COMMITTED] 章 $NN ↔ 真实 commit ${HEAD}（blob 一致）。"
   ;;
 
 rebuild) with_lock "$0" _rebuild ;;
