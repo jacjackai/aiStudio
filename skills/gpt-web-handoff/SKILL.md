@@ -218,7 +218,8 @@ const browser = await agent.browsers.get("iab");          // 作者明确要求�
 const tab = await browser.tabs.new();
 await tab.goto("<线程 URL>");
 await tab.playwright.waitForLoadState({ state: "domcontentloaded" });
-await tab.playwright.domSnapshot();                        // 读页面：长回复完整可读，无 innerText 虚拟化截断
+await tab.playwright.domSnapshot();                        // 读页面：长回复完整可读，无 innerText 虚拟化截断；
+                                                          // 线程很长以后这一句会稳定超时——改用下面 C8 的轻量读取
 
 // 发送：在输入框填好后回车。「发送」按钮按 role 定位去 click 会超时，不要用
 const box = tab.playwright.getByRole("textbox", { name: "询问 ChatGPT" });
@@ -231,6 +232,9 @@ await box.press("Enter");
 | C4 | **发送是否成功看事实**：发送后「你说」轮次数应 +1、输入框清空；LEAD 生成中＝存在 `button "停止"`。 |
 | C5 | **等回复的探测逐次 try/catch**：页面忙时单条浏览器指令会 32s 超时，一次超时不等于通道断了；单次 JS 调用上限约 115s，分多次轮询。 |
 | C6 | 新开线程里 LEAD 没有上下文，消息必须自包含（角色＋指票号＋待裁事项）；同一事项续谈优先回到已有线程。 |
+| C7 | **线程上下文用尽时在原标签页续接**（2026-11-28 实测）：页面出现横幅「聊天上下文已用完」，旁边是「新聊天」「升级至 Go」两个按钮。点**横幅里**那个「新聊天」（不是侧栏那个）——它会带着本线程的摘要开一个新对话，首行显示「接续自 <旧线程名>」。`locator.click()` 在这个页面上会超时（也不接受 `timeout` 参数），改在页面内点：`tab.evaluate` 里取「不在 `nav` 内、文本恰为『新聊天』」的按钮调用 `.click()`，取到的不是恰好一个就不点。新对话的 URL 会变（发出第一条消息前后各变一次），继续用同一个 tab，每一步先 `tab.url()` 核对；代录注释写新 URL 并注明由哪个线程续接。 |
+| C8 | **长线程里 `domSnapshot()` 会稳定超时**（线程一长，整页快照 32s 回不来）——这不是通道断了。读状态改用 `tab.evaluate` 轻量读取：是否在生成＝有无 `button[aria-label*="停止"]`；读最后一条回复＝`document.body.innerText` 里最后一个「ChatGPT 说：」之后的内容。 |
+| C9 | 页面文本偶有乱码字符（U+FFFD）：代录时按上下文还原，并在代录说明里写明还原了什么。新对话只有自动摘要，第一条消息按 C6 写自包含，并写明「接续自线程 X（上下文已用完）」。 |
 
 ## 4. 常见故障与处置
 
@@ -244,6 +248,7 @@ await box.press("Enter");
 | `bsk status` 显示 `browsers connected 0`，或 Chrome 进程数为 0 | Chrome 已关闭——BSK 完全依赖 Chrome＋扩展，自己没有浏览器 | 走 §3.5 内置浏览器；不要降级成纯票面，也不要让作者去重开 Chrome |
 | `session creation timed out waiting for extension` 反复出现，而 `bsk doctor` 全绿 | 扩展 wedge | 不动守护（跨席铁律，别反复空转重试）；走 §3.5 内置浏览器 |
 | `gh` 报 `proxyconnect tcp: dial tcp 127.0.0.1:…: connect: connection refused` | 本地代理进程已死；gh 走代理，git 走直连所以不受影响 | `no_proxy="*" https_proxy= HTTP_PROXY= HTTPS_PROXY= gh …` 绕行。**同时查看门狗**：旧看门狗把每轮失败吞掉、静默空转；`gh51_watch.sh` 会 rc=3 报错（W3） |
+| 页面出现横幅「聊天上下文已用完」 | 线程上下文耗尽，本线程里无法再继续 | 按 §3.5 C7 在原标签页续接（点横幅里的「新聊天」），在新对话里按 C6/C9 发自包含的消息；不要另开 bsk 会话或窗口 |
 | 看门狗长时间没动静 | ①gh 静默失败 ②只盯票面而 LEAD 回在线程 ③BSK 会话 5 分钟空闲死亡 ④会话重开时挂在会话上的进程被带走 | 逐项查事实：`gh` 通不通、线程有没有新的「ChatGPT 说：」、会话在不在、`pmset -g assertions \| grep caffeinate` 还在不在 |
 
 ## 4.5 分工边界：先让 LEAD 做完他能做的
