@@ -101,5 +101,8 @@ jobs:
       - name: Run bash variable boundary checker tests
         run: python scripts/test_check_bash_var_boundary.py
 
+      - name: Audit bash variable boundary gate against bash's own parser
+        run: python scripts/audit_bash_var_boundary_diff.py
+
       - name: Verify no test is left out of CI
         run: python scripts/check_ci_coverage.py

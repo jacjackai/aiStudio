@@ -49,6 +49,13 @@ class DetectorTests(unittest.TestCase):
     def test_6_comments_are_ignored(self):
         self.assertEqual(lines('# echo "状态 rc=$rc：完成"\n'), [])
         self.assertEqual(lines('rc=V  # 说明：rc=$rc：完成\n'), [])
+        # 词中间的 # 不是注释
+        self.assertEqual(lines("echo a#b $x：c\n"), [(1, "x", "：")])
+        self.assertEqual(lines("echo \"a\"#b $x：c\n"), [(1, "x", "：")])
+        # 操作符 ; & | ( ) 之后紧跟的 # 是注释（bash 实测）；} 之后的不算
+        self.assertEqual(lines("(echo a)#b $x：c\n"), [])
+        self.assertEqual(lines("echo a |#b $x：c\n"), [])
+        self.assertEqual(lines("f() { echo a; }#b $x：c\n"), [(1, "x", "：")])
 
     def test_7_single_quoted_literals_are_ignored(self):
         self.assertEqual(lines("awk 'BEGIN{print \"$x）\"}'\n"), [])
@@ -128,6 +135,56 @@ class HeredocTests(unittest.TestCase):
         self.assertEqual(lines("cat <<< 'EOF'\necho \"$y：\"\n"), [(2, "y", "：")])
 
 
+    def test_25_quoted_delimiter_backslash_newline_is_not_a_continuation(self):
+        # 定界符加了引号：正文里的反斜杠换行是字面量，下一行就是结束符；后面的代码照常检查
+        text = "after=V; cat <<'EOF'" + "\n" + "literal\\" + "\n" + "EOF" + "\n" + 'echo "after=$after：x"' + "\n"
+        self.assertEqual(lines(text), [(4, "after", "：")])
+
+    def test_25b_quoted_delimiter_body_is_never_reported_even_with_dangerous_text(self):
+        text = "cat <<'EOF'" + "\n" + "a\\" + "\n" + "b $q： $r\\" + "\n" + "EOF" + "\n" + 'echo "$y：z"' + "\n"
+        self.assertEqual(lines(text), [(5, "y", "：")])
+
+    def test_26_numeric_delimiter_body_is_expanded(self):
+        self.assertEqual(lines("x=V; cat <<1" + "\n" + "'$x：'" + "\n" + "1" + "\n"), [(2, "x", "：")])
+
+    def test_27_other_legal_delimiters(self):
+        # 带连字符的定界符：未加引号，正文展开
+        self.assertEqual(lines("x=V; cat <<EOF-1" + "\n" + "'$x：'" + "\n" + "EOF-1" + "\n"), [(2, "x", "：")])
+        # 一部分加引号：正文不展开；正文结束后恢复代码检查
+        self.assertEqual(lines('x=V; cat <<E"O"F' + "\n" + "'$x：'" + "\n" + "EOF" + "\n" + 'echo "$y：z"' + "\n"),
+                         [(4, "y", "：")])
+        # 加引号的定界符里可以有空格
+        self.assertEqual(lines("cat <<'a b'" + "\n" + "'$x：'" + "\n" + "a b" + "\n" + 'echo "$y：z"' + "\n"),
+                         [(4, "y", "：")])
+        # 定界符后面还可以跟别的参数：cat <<A /dev/null —— 定界符是 A，正文照样展开
+        self.assertEqual(lines("x=V; cat <<A /dev/null" + "\n" + "'$x：'" + "\n" + "A" + "\n"), [(2, "x", "：")])
+
+    def test_28_unquoted_delimiter_continuation_swallows_the_delimiter_line(self):
+        # 未加引号：正文行尾的反斜杠把下一行拼进来，那一行就不再是结束符（与 bash 实测一致）
+        text = "cat <<EOF" + "\n" + "literal\\" + "\n" + "EOF" + "\n" + "'$q：'" + "\n"
+        self.assertEqual(lines(text), [(4, "q", "：")])
+
+    def test_29_unrecognisable_heredoc_delimiters_are_reported_not_skipped(self):
+        for text, snip in [("cat <<$D" + "\n" + "'$x：'" + "\n" + "ZZ" + "\n", "<<$D"),
+                           ("cat <<EOF$X" + "\n" + "'$x：'" + "\n", "<<EOF$X"),
+                           ("cat <<\\" + "\n" + "'$x：'" + "\n", "<<\\"),
+                           ("cat <<`echo A`" + "\n" + "'$x：'" + "\n", "<<`echo"),
+                           ("cat <<A~B" + "\n" + "'$x：'" + "\n", "<<A~B"),
+                           ("cat <<" + "\n" + "'$x：'" + "\n", "<<"),
+                           ('cat <<E"$X"F' + "\n" + "'$x：'" + "\n", '<<E"$X"F')]:
+            with self.subTest(snippet=snip):
+                self.assertEqual(lines(text), [(1, snip, cb.UNSUPPORTED)])
+        # 定界符里的引号没闭合：既报定界符无法识别，也报引号没闭合
+        for text, snip, quote in [("cat <<'EOF" + "\n" + "body" + "\n", "<<'EOF", "单引号没有闭合"),
+                                  ('cat <<"EOF' + "\n" + "body" + "\n", '<<"EOF', "双引号没有闭合")]:
+            with self.subTest(snippet=snip):
+                self.assertEqual(lines(text), [(1, snip, cb.UNSUPPORTED), (1, quote, cb.UNSUPPORTED)])
+
+    def test_29b_line_numbers_survive_a_delimiter_word_that_spans_lines(self):
+        # 引号串里有换行：定界符 word 跨行。认不出时照常报错，报错记在 `<<` 所在行，之后的行号不乱
+        text = "cat <<'E" + "\n" + "O'~" + "\n" + 'echo "$x：y"' + "\n"
+        self.assertEqual(lines(text), [(1, "<<'E⏎O'~", cb.UNSUPPORTED), (3, "x", "：")])
+
     def test_23_escaped_dollar_inside_unquoted_heredoc_is_not_an_expansion(self):
         text = "cat <<EOF" + "\n" + 'a\\$x：b' + "\n" + "EOF" + "\n"
         self.assertEqual(lines(text), [])
@@ -135,6 +192,89 @@ class HeredocTests(unittest.TestCase):
     def test_24_here_string_at_start_of_line_and_mid_line_are_both_not_heredocs(self):
         self.assertEqual(lines("<<< 'EOF'\necho \"$y：\"\n"), [(2, "y", "：")])
         self.assertEqual(lines("true; cat <<< 'EOF'\necho \"$y：\"\n"), [(2, "y", "：")])
+
+
+class ContextTests(unittest.TestCase):
+    def test_32_body_starts_after_the_newline_that_ends_the_command_not_inside_a_multiline_single_quoted_word(self):
+        # 命令里的单引号串跨行：引号里的 $x 是字面量；正文从这一行结束之后才开始
+        text = "cat <<EOF 'a" + "\n" + "$x：b'" + "\n" + "EOF" + "\n" + 'echo "$y：z"' + "\n"
+        self.assertEqual(lines(text), [(4, "y", "：")])
+
+    def test_33_body_starts_after_the_newline_that_ends_the_command_not_inside_a_multiline_double_quoted_word(self):
+        # 双引号串同理：bash 把 "a⏎b" 当成一个跨行的词，第 2 行还是命令的一部分（单引号里的 $x 不展开）
+        text = "cat <<EOF \"a" + "\n" + "b\" '$x：c'" + "\n" + "EOF" + "\n" + 'echo "$y：z"' + "\n"
+        self.assertEqual(lines(text), [(4, "y", "：")])
+
+    def test_34_arithmetic_context_is_not_a_heredoc(self):
+        # $(( … << … )) 里的 << 是左移：后面的代码照常检查（单引号里的 $q 是字面量，不报）
+        self.assertEqual(lines("n=$(( 1 << 2 ))" + "\n" + "echo '$q：literal'" + "\n"), [])
+        self.assertEqual(lines("n=$(( 1 << 2 ))" + "\n" + 'echo "n=$n：ok"' + "\n"), [(2, "n", "：")])
+        # 内层括号配平：内层的 ) 不结束算术上下文
+        self.assertEqual(lines("n=$(( f(1) + 2 << 3 ))" + "\n" + "echo '$q：literal'" + "\n"), [])
+        self.assertEqual(lines("n=$(( f((1)) + (2 << 3) ))" + "\n" + "echo '$q：literal'" + "\n"), [])
+        # 参数展开的默认值里带一个落单的 )：不结束算术上下文
+        self.assertEqual(lines("n=$(( ${x:-')'} + 1 << 2 ))" + "\n" + "echo '$q：literal'" + "\n"), [])
+        # 算术命令，跟在 if / while 后面
+        text = ("if (( n << 1 )); then" + "\n" + "  echo '$q：literal'" + "\n" + "fi" + "\n"
+                + "while (( n >> 1 )); do echo '$r：lit'; done" + "\n" + 'echo "$y：z"' + "\n")
+        self.assertEqual(lines(text), [(5, "y", "：")])
+        # 算术表达式里的 $name 不按本规则检查
+        self.assertEqual(lines("n=$(( $x：1 ))" + "\n"), [])
+        # 算术上下文里的换行不开始 here-document 正文；上下文结束后 here-document 照常识别
+        text = ("n=$(( 1 +" + "\n" + "2 << 3 ))" + "\n" + "cat <<'EOF'" + "\n" + "'$q：1'" + "\n" + "EOF" + "\n"
+                + 'echo "$y：z"' + "\n")
+        self.assertEqual(lines(text), [(6, "y", "：")])
+        # 算术上下文里的反斜杠续行照常计行号
+        self.assertEqual(lines("n=$(( 1 + \\\n 2 << 3 ))" + "\n" + 'echo "$y：z"' + "\n"), [(3, "y", "：")])
+
+    def test_37_unclosed_quote_or_arithmetic_context_is_reported(self):
+        # 认不出就报错：到文件末尾引号或 (( 还没闭合，后面的内容闸门没法可靠解析
+        self.assertEqual(lines("echo 'abc" + "\n" + 'echo "$x：b"' + "\n"), [(1, "单引号没有闭合", cb.UNSUPPORTED)])
+        self.assertEqual(lines('echo "abc' + "\n" + "echo ok" + "\n"), [(1, "双引号没有闭合", cb.UNSUPPORTED)])
+        self.assertEqual(lines("n=$(( 1 +" + "\n" + 'echo "$x：b"' + "\n"), [(1, "(( 没有闭合", cb.UNSUPPORTED)])
+        # 行号记在开引号所在的行；闭合了就不报
+        self.assertEqual(lines("echo ok" + "\n" + "echo 'abc" + "\n"), [(2, "单引号没有闭合", cb.UNSUPPORTED)])
+        self.assertEqual(lines("echo 'a'b\"c\"" + "\n" + "n=$(( 1 + 2 ))" + "\n"), [])
+        # 引号里的 (( 不是算术上下文
+        self.assertEqual(lines('echo "(( 1" $q：x' + "\n"), [(1, "q", "：")])
+
+    def test_38_command_substitution_is_its_own_context(self):
+        # 双引号里的 $( … )：里面是一层新的上下文——引号各自配对，here-document 照常识别
+        # （nudge.sh 的 paste_js="$(python3 - "$msg" <<'PY' … )" 就是这个形状：正文里的引号和 (( 都不算代码）
+        text = ('x=V; body="$(cat <<\'PY\'' + "\n"
+                + 'print("(() => { const e = x.closest(\'form\') })()")  # 正文里的 $q：x 不展开' + "\n"
+                + "PY" + "\n" + ')"' + "\n" + 'echo "bad=$body：ok"' + "\n")
+        self.assertEqual(lines(text), [(5, "body", "：")])
+        # 未加引号的定界符：正文照样展开
+        text = ('n=$( (cat <<EOF' + "\n" + "'$x：1'" + "\n" + "EOF" + "\n" + ") )" + "\n"
+                + 'echo "$y：z"' + "\n")
+        self.assertEqual(lines(text), [(2, "x", "："), (5, "y", "：")])
+        # 命令替换里的引号与外层无关；括号配平之后才回到外层
+        self.assertEqual(lines('p="$(ref \'button "思考"$\')"' + "\n" + 'echo "$y：z"' + "\n"), [(2, "y", "：")])
+        self.assertEqual(lines('ROOT="${X:-$(cd "$(dirname "$0")" && pwd)}"' + "\n" + 'echo "$y：z"' + "\n"),
+                         [(2, "y", "：")])
+        self.assertEqual(lines("echo \"$(echo \"$x：a\")\"" + "\n" + 'echo "$y：z"' + "\n"), [(1, "x", "："), (2, "y", "：")])
+        self.assertEqual(lines('x="$( f(1); cat <<\'PY\'' + "\n" + "'$y：1'" + "\n" + "PY" + "\n" + ')"' + "\n"), [])
+        # 上下文里的引号之内出现的 ) 不算闭合：闭合之后才回到外层
+        self.assertEqual(lines("x=\"$(echo \"a)b\")\" '$q：lit'" + "\n"), [])
+        self.assertEqual(lines("x=$(echo 'a)b') \"$q：lit\"" + "\n"), [(1, "q", "：")])
+        self.assertEqual(lines('x="$(echo "a)b")"' + "\n" + 'echo "$y：z"' + "\n"), [(2, "y", "：")])
+
+    def test_39_double_paren_is_arithmetic_only_at_command_position(self):
+        self.assertEqual(lines("x=1; (( x << 1 )); echo \"$y：z\"\n"), [(1, "y", "：")])
+        self.assertEqual(lines("f() (( 1 )); echo '$q：lit'; echo \"$y：z\"\n"), [(1, "y", "：")])
+        text = ("! (( 0 )) && echo '$q：lit'" + "\n" + "for (( i=0; i<3; i++ )); do echo '$r：lit'; done" + "\n"
+                + 'echo "$y：z"' + "\n")
+        self.assertEqual(lines(text), [(3, "y", "：")])
+        # 不在命令位置的 (( 不是算术命令（如 [[ ]] 里的通配模式）：里面的内容照常检查
+        self.assertEqual(lines("[[ $x == @((a)|b) ]]" + "\n" + 'echo "$y：z"' + "\n"), [(2, "y", "：")])
+
+    def test_40_unclosed_command_substitution_is_reported(self):
+        # 外层的双引号和里面的 $( 都没闭合：两处都报
+        self.assertEqual(lines('echo "$(cat file' + "\n" + 'echo "$y：z"' + "\n"),
+                         [(2, "y", "："), (1, "双引号没有闭合", cb.UNSUPPORTED), (1, "$( 没有闭合", cb.UNSUPPORTED)])
+        self.assertEqual(lines("echo \"$(cat <<'PY'" + "\n" + "body" + "\n"),
+                         [(1, "双引号没有闭合", cb.UNSUPPORTED), (1, "$( 没有闭合", cb.UNSUPPORTED)])
 
 
 class RealBashTests(unittest.TestCase):
@@ -184,6 +324,70 @@ class RealBashTests(unittest.TestCase):
         self.assertNotIn("V", out_hd)
 
 
+    def test_30_real_bash_quoted_delimiter_ends_at_the_next_line_and_the_code_after_loses_the_value(self):
+        bash = self._bash32()
+        if not bash:
+            self.skipTest("不是 bash 3.2，缺陷不显现")
+        rc, out = self._run(bash, "after=V; cat <<'EOF'" + "\n" + "literal\\" + "\n" + "EOF" + "\n" + 'echo "after=$after：x"' + "\n")
+        self.assertEqual(rc, 0)
+        self.assertIn("literal\\", out)       # 反斜杠是字面量，heredoc 在下一行结束
+        self.assertNotIn("after=V", out)      # 之后的 echo 照常执行，值丢了
+
+    def test_35_real_bash_arithmetic_shift_is_not_a_heredoc(self):
+        bash = self._bash32()
+        if not bash:
+            self.skipTest("不是 bash 3.2，缺陷不显现")
+        # 上一行的 $(( 1 << 2 )) 不是 here-document：否则这一行 echo 会被吞进正文
+        rc_good, out_good = self._run(bash, 'x=V; n=$(( 1 << 2 )); echo "n=${n}：ok"')
+        rc_bad, out_bad = self._run(bash, 'x=V; n=$(( 1 << 2 )); echo "n=$n：ok"')
+        self.assertEqual((rc_good, out_good.strip()), (0, "n=4：ok"))
+        self.assertNotIn("4：ok", out_bad)
+        rc, out = self._run(bash, "x=V" + "\n" + "n=$(( 1 << 2 ))" + "\n" + "echo '$q：literal'" + "\n")
+        self.assertEqual((rc, out.strip()), (0, "$q：literal"))      # 单引号原样输出，说明这行是普通代码
+        # 算术命令同理
+        rc, out = self._run(bash, "n=3" + "\n" + "if (( n << 1 )); then echo '$q：literal'; fi" + "\n")
+        self.assertEqual((rc, out.strip()), (0, "$q：literal"))
+
+    def test_36_real_bash_multiline_double_quoted_word_does_not_end_the_command(self):
+        bash = self._bash32()
+        if not bash:
+            self.skipTest("不是 bash 3.2，缺陷不显现")
+        # "a⏎b" 是一个跨行的词：第 2 行仍是命令的一部分，单引号里的 $x 不展开；正文从第 3 行起
+        text = ("x=V; printf '[%s]\\n' <<EOF \"a" + "\n" + "b\" '$x：c'" + "\n" + "EOF" + "\n")
+        rc, out = self._run(bash, text)
+        self.assertEqual((rc, out.split()), (0, ["[a", "b]", "[$x：c]"]))
+
+    def test_41_real_bash_heredoc_inside_command_substitution_inside_double_quotes(self):
+        bash = self._bash32()
+        if not bash:
+            self.skipTest("不是 bash 3.2，缺陷不显现")
+        # body="$(cat <<'PY' … PY)"：定界符加了引号，正文原样；下一行的 $body： 才是丢值的地方
+        text = ("x=V" + "\n" + 'body="$(cat <<\'PY\'' + "\n" + "'$x：1'" + "\n" + "PY" + "\n" + ')"' + "\n"
+                + 'echo "good=${body}：ok"' + "\n" + 'echo "bad=$body：ok"' + "\n")
+        rc, out = self._run(bash, text)
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.split("\n")[0], "good='$x：1'：ok")
+        self.assertNotIn("bad='$x：1'", out.split("\n")[1])
+        # 未加引号的定界符：正文照样展开
+        text = ("x=V" + "\n" + 'n=$( (cat <<EOF' + "\n" + "'$x：1'" + "\n" + "EOF" + "\n" + ") )" + "\n"
+                + 'echo "n=${n}：ok"' + "\n")
+        rc, out = self._run(bash, text)
+        self.assertEqual(rc, 0)
+        self.assertIn("：ok", out)
+        self.assertNotIn("V", out)
+
+    def test_31_real_bash_numeric_delimiter_body_is_expanded(self):
+        bash = self._bash32()
+        if not bash:
+            self.skipTest("不是 bash 3.2，缺陷不显现")
+        rc, out = self._run(bash, "x=V; cat <<1" + "\n" + "'$x：'" + "\n" + "1" + "\n")
+        self.assertEqual(rc, 0)
+        self.assertNotIn("V", out)
+        # 定界符后面还可以跟别的参数：cat <<A /dev/null —— 正文照样展开
+        rc, out = self._run(bash, "x=V; cat <<A /dev/null" + "\n" + "'$x：'" + "\n" + "A" + "\n")
+        self.assertEqual((rc, out.count("V")), (0, 0))
+
+
 class RepoAndCliTests(unittest.TestCase):
     def _tmp(self):
         tmp = Path(tempfile.mkdtemp(prefix="bash-boundary-")).resolve()
@@ -208,6 +412,45 @@ class RepoAndCliTests(unittest.TestCase):
         r = self._cli(tmp)
         self.assertEqual(r.returncode, 0)
         self.assertIn("[PASS]", r.stdout)
+
+    def test_11b_cli_fails_on_an_unrecognisable_heredoc_with_its_own_message(self):
+        tmp = self._tmp()
+        (tmp / "h.sh").write_text('cat <<$D' + "\n" + "body" + "\n" + "D" + "\n", encoding="utf-8")
+        r = self._cli(tmp)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("无法识别", r.stdout)
+        self.assertIn("h.sh:1  <<$D", r.stdout)
+
+    def test_42_audit_oracle_judges_the_known_constructs_correctly(self):
+        # 差分审计（audit_bash_var_boundary_diff.py）的裁判自检：换了一台机器、换了 bash 版本，裁判也得先证明自己判得准
+        r = subprocess.run([sys.executable, str(REPO / "scripts" / "audit_bash_var_boundary_diff.py"), "--selfcheck"],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_43_audit_catches_a_gate_that_reports_nothing(self):
+        # 差分审计要双向成立：真闸门在小样本上零不一致；换成一个什么都不报的假闸门，必须抓出来
+        sys.path.insert(0, str(REPO / "scripts"))
+        import audit_bash_var_boundary_diff as audit
+        tmp = self._tmp()
+        (tmp / "s.sh").write_text("x=V\ncat <<'PY'\n'$q：1'\nPY\necho \"a=$x：b\"\n", encoding="utf-8")
+        res = audit.audit(tmp / "s.sh")
+        self.assertEqual((res["n"], res["diff"]), (5, []))
+
+        class Blind:
+            UNSUPPORTED = cb.UNSUPPORTED
+
+            @staticmethod
+            def find_violations(text):
+                return []
+
+        real, audit.cb = audit.cb, Blind
+        try:
+            res = audit.audit(tmp / "s.sh")
+        finally:
+            audit.cb = real
+        # 第 1、2、5 行之前是会展开的位置，假闸门一处都没报
+        self.assertEqual(sorted(d[0] for d in res["diff"]), [1, 2, 5])
+        self.assertTrue(all(d[2] == [] for d in res["diff"]))
 
     def test_11_scans_install_sh_too(self):
         tmp = self._tmp()
