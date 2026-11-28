@@ -293,6 +293,53 @@ class ContextTests(unittest.TestCase):
         self.assertEqual(lines("echo \"$(cat <<'PY'" + "\n" + "body" + "\n"),
                          [(1, "双引号没有闭合", cb.UNSUPPORTED), (1, "$( 没有闭合", cb.UNSUPPORTED)])
 
+    def test_44_expanding_body_honours_command_substitution_and_backticks_on_the_same_line(self):
+        # 会展开的正文里，$( … ) 与反引号之内按代码解析：单引号是字面量，双引号照常展开
+        text = ("x=V" + "\n" + "cat <<EOF" + "\n" + "a $(echo '$x：y') b" + "\n" + 'c $(echo "$x：z") d' + "\n"
+                + "EOF" + "\n")
+        self.assertEqual(lines(text), [(4, "x", "：")])
+        text = "cat <<EOF" + "\n" + "a `echo '$x：y'` b" + "\n" + "c `echo $x：z` d" + "\n" + "EOF" + "\n"
+        self.assertEqual(lines(text), [(3, "x", "：")])
+        # 正文里 ${…} 之内的引号不保护，$'…' 也不是 ANSI-C 引号：都照样展开
+        self.assertEqual(lines("cat <<EOF" + "\n" + "${u:-'$x：y'} $'$x：z'" + "\n" + "EOF" + "\n"),
+                         [(2, "x", "："), (2, "x", "：")])
+
+    def test_45_in_body_a_command_substitution_cannot_span_lines(self):
+        # bash 一个物理行一个物理行地读正文：一行之内开的 $( … )／反引号跨行就是错的；中间那行照样可以是定界符
+        mark = "$( … ) 或反引号开在 here-document 的一行之内、却跨到了行外"
+        for mid in ["a $(echo hi", "a `echo hi"]:
+            text = "cat <<EOF" + "\n" + mid + "\n" + "EOF" + "\n" + 'echo "$y：z"' + "\n"
+            self.assertEqual(lines(text), [(2, mark, cb.UNSUPPORTED), (4, "y", "：")])
+        # 正文一行之内、命令替换里的 here-document：bash 里它的正文是空的，不当成待开始的正文
+        # （外层正文结束之后是普通代码：单引号里的 $q： 是字面量。若误把它当成另一段正文，这里就会报）
+        self.assertEqual(lines("cat <<EOF" + "\n" + "a $(cat <<PY) b" + "\n" + "EOF" + "\n" + 'echo "$y：z"' + "\n"),
+                         [(4, "y", "：")])
+        self.assertEqual(lines("cat <<EOF" + "\n" + "a $(cat <<PY) b" + "\n" + "EOF" + "\n" + "echo '$q：lit'" + "\n"), [])
+        # 它跨到行外（bash 其实支持）或带引号正文里的同一行：前者本检查不解析、照实报错；后者是字面量
+        text = "cat <<EOF" + "\n" + "a $(cat <<PY" + "\n" + "inner" + "\n" + "PY" + "\n" + ") b" + "\n" + "EOF" + "\n"
+        self.assertEqual(lines(text), [(2, mark, cb.UNSUPPORTED)])
+        self.assertEqual(lines("cat <<'EOF'" + "\n" + "a $(cat <<PY) b" + "\n" + "EOF" + "\n"), [])
+
+    def test_46_ansi_c_quoting_is_one_literal_word(self):
+        # 代码里的 $'…'：整体是字面量，里面的反斜杠转义下一个字符；双引号里的 $' 不是 ANSI-C 引号
+        self.assertEqual(lines("echo $'a\\'b' \"$y：z\"" + "\n"), [(1, "y", "：")])
+        self.assertEqual(lines("echo $'a\\'b $x：y'" + "\n"), [])
+        self.assertEqual(lines("echo $'a\nb' \"$y：z\"\n"), [(2, "y", "：")])
+        self.assertEqual(lines("echo \"$'a\\'b'\" $y：z" + "\n"), [(1, "y", "：")])
+        self.assertEqual(lines("echo $'abc" + "\n"), [(1, "单引号没有闭合", cb.UNSUPPORTED)])
+
+    def test_47_backticks_are_a_context_of_their_own(self):
+        self.assertEqual(lines("echo `echo '$x：y'` \"$y：z\"" + "\n"), [(1, "y", "：")])
+        self.assertEqual(lines("echo \"a`echo $x：y`b\"" + "\n"), [(1, "x", "：")])
+        self.assertEqual(lines("echo `echo \"a\"` '$x：y'" + "\n"), [])
+        self.assertEqual(lines("echo `echo hi" + "\n"), [(1, "反引号没有闭合", cb.UNSUPPORTED)])
+        # 到文件末尾每一层没闭合的都报（外层和里层的双引号各一个，没回到最外层的 $( 各一个）
+        self.assertEqual(lines("echo \"$(echo \"$(a)" + "\n"),
+                         [(1, "双引号没有闭合", cb.UNSUPPORTED), (1, "双引号没有闭合", cb.UNSUPPORTED), (1, "$( 没有闭合", cb.UNSUPPORTED)])
+        # 正文没等到定界符不算错；包着它的 $( 和双引号照样各报一个
+        self.assertEqual(lines("echo \"$(cat <<'PY'" + "\n" + "body" + "\n" + "echo \"$y：z\"" + "\n"),
+                         [(1, "双引号没有闭合", cb.UNSUPPORTED), (1, "$( 没有闭合", cb.UNSUPPORTED)])
+
 
 class RealBashTests(unittest.TestCase):
     def _bash32(self):
@@ -393,6 +440,35 @@ class RealBashTests(unittest.TestCase):
         self.assertIn("：ok", out)
         self.assertNotIn("V", out)
 
+    def test_48_real_bash_expanding_body_honours_quotes_inside_command_substitution(self):
+        bash = self._bash32()
+        if not bash:
+            self.skipTest("不是 bash 3.2，缺陷不显现")
+        text = ("x=V" + "\n" + "cat <<EOF" + "\n" + "a $(echo '$x：y') b" + "\n" + 'c $(echo "$x：z") d' + "\n"
+                + "e ${u:-'$x：w'} $'$x：v'" + "\n" + "EOF" + "\n")
+        rc, out = self._run(bash, text)
+        self.assertEqual(rc, 0)
+        got = out.split("\n")
+        self.assertEqual(got[0], "a $x：y b")     # $( … ) 里的单引号：字面量
+        self.assertNotIn("V", got[1])              # 双引号：丢值
+        self.assertNotIn("V", got[2])              # ${…} 里的单引号不保护、$'…' 不是 ANSI-C 引号：丢值
+
+    def test_49_real_bash_ansi_c_quoting_backticks_and_braces_in_code(self):
+        bash = self._bash32()
+        if not bash:
+            self.skipTest("不是 bash 3.2，缺陷不显现")
+        rc, out = self._run(bash, "x=V" + "\n" + "echo $'a\\'b' '$x：y'" + "\n" + 'echo `echo "$x：z"`' + "\n")
+        self.assertEqual(rc, 0)
+        got = out.split("\n")
+        self.assertEqual(got[0], "a'b $x：y")      # $'…\'…' 是一个词；单引号里不展开
+        self.assertNotIn("V", got[1])              # 反引号里的双引号：照常展开，丢值
+        # ${…} 里带引号的默认值：没加引号时单引号管用；在双引号里就不管用了
+        rc, out = self._run(bash, "y=V" + "\n" + "echo ${x:-'$y：a'}" + "\n" + 'echo "${x:-\'$y：b\'}"' + "\n")
+        self.assertEqual(rc, 0)
+        got = out.split("\n")
+        self.assertEqual(got[0], "$y：a")
+        self.assertNotIn("V", got[1])
+
     def test_51_real_bash_backslash_newline_inside_a_double_quoted_delimiter_is_removed(self):
         bash = self._bash32()
         if not bash:
@@ -405,6 +481,48 @@ class RealBashTests(unittest.TestCase):
         self.assertEqual(got[0], "'$x：1'")          # 定界符加了引号：正文原样
         self.assertEqual(got[1], "good=V：x")        # 正文在 EOF 行结束，下一行是普通代码
         self.assertNotIn("bad=V：x", got[2])         # $after： 丢值
+
+    def test_52_real_bash_a_command_substitution_cannot_span_lines_inside_a_body_line(self):
+        bash = self._bash32()
+        if not bash:
+            self.skipTest("不是 bash 3.2，缺陷不显现")
+        # bash 一个物理行一个物理行地读 here-document 正文：正文一行之内开的 $( … )／反引号跨行即出错
+        # 普通的 $( … )／反引号跨行：bash 报 bad substitution，正文照常在 EOF 行结束（之后的命令退出码是 0）
+        rc, out = self._run(bash, "cat <<EOF" + "\n" + "a $(echo hi" + "\n" + "EOF" + "\n" + "echo after" + "\n")
+        self.assertIn("bad substitution", out)
+        self.assertIn("after", out)
+        rc, out = self._run(bash, "cat <<EOF" + "\n" + "a `echo hi" + "\n" + "EOF" + "\n" + "echo after" + "\n")
+        self.assertIn("bad substitution", out)
+        # 正文一行之内、命令替换里的 here-document：同一行闭合时正文是空的
+        rc, out = self._run(bash, "cat <<EOF" + "\n" + "a $(cat <<PY) b" + "\n" + "EOF" + "\n" + "echo after" + "\n")
+        self.assertEqual((rc, out.split("\n")[:2]), (0, ["a  b", "after"]))
+
+    def test_53_real_bash_the_probe_table_of_the_audit(self):
+        # 差分审计那张「七枚探针 × 各类位置」的表，在真实 bash 3.2 上逐格实测：
+        # 展开了就丢值——输出里既没有 VVV（值），也没有 $pp（字面量）
+        bash = self._bash32()
+        if not bash:
+            self.skipTest("不是 bash 3.2，缺陷不显现")
+        sys.path.insert(0, str(REPO / "scripts"))
+        import audit_bash_var_boundary_diff as audit
+        constructs = {   # 类别 → (前缀行, 探针插在第几行之前, 后缀行)
+            audit.CODE: (["true"], 1, []),
+            audit.DQ: (['echo "a'], 1, ['b"']),
+            audit.H_PLAIN: (["cat <<EOF"], 1, ["EOF"]),
+            audit.H_QUOTED: (["cat <<'EOF'"], 1, ["EOF"]),
+        }
+        for cls, (pre, at, post) in constructs.items():
+            for name, probe, table in audit.PROBES:
+                want = table.get(cls)
+                if want is None:
+                    continue
+                with self.subTest(pos=audit.describe(cls), probe=name):
+                    text = "\n".join(["pp=VVV"] + pre[:at] + [probe] + pre[at:] + post) + "\n"
+                    rc, out = self._run(bash, text)
+                    self.assertEqual(rc, 0)
+                    literal = "$pp" in out
+                    lost = "VVV" not in out and not literal
+                    self.assertEqual(lost, want)
 
     def test_31_real_bash_numeric_delimiter_body_is_expanded(self):
         bash = self._bash32()
@@ -478,9 +596,24 @@ class RepoAndCliTests(unittest.TestCase):
             res = audit.audit(tmp / "s.sh")
         finally:
             audit.cb = real
-        # 第 1、2、5 行之前是会展开的位置，假闸门一处都没报
-        self.assertEqual(sorted(d[0] for d in res["diff"]), [1, 2, 5])
-        self.assertTrue(all(d[2] == [] for d in res["diff"]))
+        # 第 1、2、5 行之前是代码：该报的探针，假闸门一处都没报
+        self.assertEqual(sorted(set(d[0] for d in res["diff"])), [1, 2, 5])
+        self.assertTrue(res["diff"] and all(d[3] is True and d[4] is False for d in res["diff"]))
+
+        class Deaf:                      # 反过来：探针在哪一行就报在哪一行、不管该不该报的假闸门，同样要抓出来
+            UNSUPPORTED = cb.UNSUPPORTED
+
+            @staticmethod
+            def find_violations(text):
+                return [(text[:text.index("PROBE")].count("\n") + 1, "pp", "：")] if "PROBE" in text else []
+
+        audit.cb = Deaf
+        try:
+            res = audit.audit(tmp / "s.sh")
+        finally:
+            audit.cb = real
+        self.assertTrue(res["diff"] and all(d[3] is False and d[4] is True for d in res["diff"]))
+        self.assertEqual(sorted(set(d[0] for d in res["diff"])), [1, 2, 3, 4, 5])
 
     def test_11_scans_install_sh_too(self):
         tmp = self._tmp()
