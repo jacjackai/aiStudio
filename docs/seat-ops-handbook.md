@@ -23,7 +23,7 @@
 - **自检**：每次真实投递前 nudge 自动跑十一项自检（A—K；K＝发送前全文全等＋同前缀同长度异正文反例，2026-11-28 增）；手工验证＝`nudge.sh --self-test`（rc 0＝通过）。
 - **长内容混合路**：gh issue 票承载全文，composer 只投单行敲门（GPT 读票回 issue 评论）。
 - **读回复**：`[data-message-author-role]` 已失效（2026-11-14）——用 `document.body.innerText` 切片。
-- **长线程劣化**（⚠️2026-11-14）：同线程多次往返后思考按钮持续 disabled＋chip 判据失效＋CDP DOM Error——放弃续会话重投；「新开会话」＝在原会话标签页内点页面「新聊天」按钮起新对话（同 bsk 会话、同标签页；2026-11-27 作者纠正：勿 bsk session start 另起会话/窗口）。
+- **长线程劣化**（⚠️2026-11-14）：同线程多次往返后思考按钮持续 disabled＋chip 判据失效＋CDP DOM Error——放弃续会话重投；「新开会话」＝在原会话标签页内点页面「新聊天」按钮起新对话（同 bsk 会话、同标签页；2026-11-27 作者纠正：勿 bsk session start 另起会话/窗口）。✅2026-11-28：线程提示「聊天上下文已用完」时，内置浏览器通道下的具体做法（点横幅里的「新聊天」带摘要续接、长线程改用轻量读取）见 `skills/gpt-web-handoff/SKILL.md` §3.5 C7—C9。
 - **browser-skill 微信快捷登录补丁（2026-10-07 手工，本地件）**：`~/.agents/skills/browser-skill/` 的 SKILL.md＋help-and-recovery.md 含本地改动（哈希偏离官方 `.bsk-source`）；CLI 本体是官方件。**bsk update 会刷掉补丁——每次升级后须核查两文件哈希并重打补丁**（升级即核查，不凭记忆认定还在）。该文件头部另挂 bsk 跨席公约警示块（2026-11-15）。
 - ⚠️失效：web-llm-probe §3.7 选择器（`textarea#pending-*-input`/`div#prompt-textarea`）——fill 对 ProseMirror 全长度段报 fill_focus_lost；逐键 press 对中文不可用。真源注记见 web-llm-probe SKILL §3.7bis。
 - **投递两坑（2026-11-17 编排器实验轮实测）**：①`gh api -f body=@file` **不展开 @file**——评论体成字面「@路径」已贴出（写手读到坏票被阻断）；发评论体必须 `-F body=@file`（PATCH 改评论同理）。②`wait_reply.sh --claim` 会**自匹配派工票**——票体含机读 CLAIM 模板字样（`｜CLAIM`，反引号内也算）即误报命中（票评论不以 [qoder] 开头不被跳过）；防法＝`--since` 取票体贴定/修订时刻之后，或票内模板行不放字面 `｜` 标记；命中后先回读评论正文确认是承接不是模板再推进。
