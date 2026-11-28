@@ -23,7 +23,7 @@
 - **自检**：每次真实投递前 nudge 自动跑十一项自检（A—K；K＝发送前全文全等＋同前缀同长度异正文反例，2026-11-28 增）；手工验证＝`nudge.sh --self-test`（rc 0＝通过）。
 - **长内容混合路**：gh issue 票承载全文，composer 只投单行敲门（GPT 读票回 issue 评论）。
 - **读回复**：`[data-message-author-role]` 已失效（2026-11-14）——用 `document.body.innerText` 切片。
-- **长线程劣化**（⚠️2026-11-14）：同线程多次往返后思考按钮持续 disabled＋chip 判据失效＋CDP DOM Error——放弃续会话重投；「新开会话」＝在原会话标签页内点页面「新聊天」按钮起新对话（同 bsk 会话、同标签页；2026-11-27 作者纠正：勿 bsk session start 另起会话/窗口）。✅2026-11-28：线程提示「聊天上下文已用完」时，内置浏览器通道下的具体做法（点横幅里的「新聊天」带摘要续接、长线程改用轻量读取）见 `skills/gpt-web-handoff/SKILL.md` §3.5 C7—C9。
+- **长线程劣化**（⚠️2026-11-14）：同线程多次往返后思考按钮持续 disabled＋chip 判据失效＋CDP DOM Error——放弃续会话重投；「新开会话」＝在原会话标签页内点页面「新聊天」按钮起新对话（同 bsk 会话、同标签页；2026-11-27 作者纠正：勿 bsk session start 另起会话/窗口）。✅2026-11-28：线程提示「聊天上下文已用完」时，内置浏览器通道下的具体做法（点横幅里的「新聊天」带摘要续接、长线程改用轻量读取）见 `skills/gpt-web-handoff/SKILL.md` §3.5 C7—C9；发送前确认面板在渲染、思考模式开着（作者令 2026-11-28）见同节 C10—C11。
 - **browser-skill 微信快捷登录补丁（2026-10-07 手工，本地件）**：`~/.agents/skills/browser-skill/` 的 SKILL.md＋help-and-recovery.md 含本地改动（哈希偏离官方 `.bsk-source`）；CLI 本体是官方件。**bsk update 会刷掉补丁——每次升级后须核查两文件哈希并重打补丁**（升级即核查，不凭记忆认定还在）。该文件头部另挂 bsk 跨席公约警示块（2026-11-15）。
 - ⚠️失效：web-llm-probe §3.7 选择器（`textarea#pending-*-input`/`div#prompt-textarea`）——fill 对 ProseMirror 全长度段报 fill_focus_lost；逐键 press 对中文不可用。真源注记见 web-llm-probe SKILL §3.7bis。
 - **投递两坑（2026-11-17 编排器实验轮实测）**：①`gh api -f body=@file` **不展开 @file**——评论体成字面「@路径」已贴出（写手读到坏票被阻断）；发评论体必须 `-F body=@file`（PATCH 改评论同理）。②`wait_reply.sh --claim` 会**自匹配派工票**——票体含机读 CLAIM 模板字样（`｜CLAIM`，反引号内也算）即误报命中（票评论不以 [qoder] 开头不被跳过）；防法＝`--since` 取票体贴定/修订时刻之后，或票内模板行不放字面 `｜` 标记；命中后先回读评论正文确认是承接不是模板再推进。
@@ -72,6 +72,8 @@
 - **qoder**：登录墙未破，**投递走 GUI 可视化通道**（Electron textarea AX setValue 是假写入，须 click 聚焦＋paste；验证以 jsonl 落账为准）；调用一律 `--config-dir ~/.qoder`。
 - **zcode**：headless 转正默认 yolo；模型经 ListModels 查（ZCODE_MODEL 已移除）。
 - **红线**：不读 `~/.zcode/cli/config.json`（明文 key）；凭据不回显不入库。
+- **ZCode 桌面操作通道（computer-use）无返回的根因与处置（✅2026-11-28 实测）**：辅助程序 `~/.zcode/computer-use/ZCode Computer Use.app`（bundle `dev.zcode.cua-helper`，v4.0.0）已安装，但宿主有时不自动拉起——此时 `list_apps`／`request_access` 25–60 秒无任何返回，也不报错（不是权限拒绝）。处置：`pgrep -f 'ZCode Computer Use'` 确认无进程 → `open -g "$HOME/.zcode/computer-use/ZCode Computer Use.app"` 手动拉起 → 重试（实测拉起后 `list_apps` 679ms 返回）。用该通道操作 Electron 应用时，辅助功能树可能只有空壳；窗口隐藏或最小化时截图会被拒（`capture_surfaces_changed`）。用完把自己拉起的应用退出。
+- **GitHub 分支保护：当前套餐下私有仓库开不了（✅2026-11-28 实测）**：`jacjackai/gpt-novel` 为 Private；`GET branches/main/protection`、`rulesets`、`rules/branches/main` 均返回 403「Upgrade to GitHub Pro or make this repository public to enable this feature」——不是漏配，是 GitHub Free 个人账户的限制（仓库所有者令牌，scopes 含 `repo`、`workflow`）。LEAD 意见（#51 评论 7237524300 代录）：暂不公开仓库、不为此单独升级套餐；登记为已知治理限制，不阻塞开发。在套餐限制解除前继续执行下列**流程约束——不等同于服务器端分支保护，报告里必须区分**：①main 只接受经 LEAD 审查和明确授权的集成；②普通开发在工作分支完成、经 PR 集成；③合并前核对 PR HEAD、CI 结果和合并方式；④不把直接推送 main 当常规开发路径；⑤未经授权不对 main 做 force push、reset 或删除。到「多人持续协作／直接推送风险上升／需要 GitHub 强制 CI 通过才能合并」时再考虑升级 Pro 并配置保护规则。是否升级或公开＝作者决定。
 
 ## 4｜沟通纪律（行为准则，非话术）
 
