@@ -30,7 +30,7 @@
 |---|---:|---|
 | `agent/__pycache__/yx_agent.cpython-313.pyc` | 14,454 | Python 运行期缓存 |
 
-可执行位：来源里四个技能都只有普通文件（0644），没有带执行位的文件；安装器用 `cp -p` 原样保留，不给任何文件加执行位。
+权限：来源里没有带执行位的文件；全部 0644。安装器按 `install.sh` 里的权限表 `MODES` 逐文件 `chmod` 并核对完整权限（见下「权限保真」）。
 
 外部前置（仓库外依赖，未随技能入库）：
 
@@ -66,7 +66,7 @@ skills/dev-collab/scripts/collab_schema.py:131:            "self", "coder", "ope
 | 相对路径 | 字节数 | 原因 |
 |---|---:|---|
 
-可执行位：来源里四个技能都只有普通文件（0644），没有带执行位的文件；安装器用 `cp -p` 原样保留，不给任何文件加执行位。
+权限：来源里没有带执行位的文件；除 `SKILL.md` 0600 外都是 0644。安装器按 `install.sh` 里的权限表 `MODES` 逐文件 `chmod` 并核对完整权限（见下「权限保真」）。
 
 外部前置（仓库外依赖，未随技能入库）：
 
@@ -122,7 +122,7 @@ skills/dev-collab/SKILL.md:217:  `opencode` → opencode-worker；`dsh_session` 
 | `scripts/web_committee.py.bak_prose_20261001` | 95,291 | 编辑备份文件 |
 | `chrome_profile` | — | 符号链接，指向本机 Chrome 配置目录，不随技能入库 |
 
-可执行位：来源里四个技能都只有普通文件（0644），没有带执行位的文件；安装器用 `cp -p` 原样保留，不给任何文件加执行位。
+权限：来源里没有带执行位的文件；全部 0644。安装器按 `install.sh` 里的权限表 `MODES` 逐文件 `chmod` 并核对完整权限（见下「权限保真」）。
 
 外部前置（仓库外依赖，未随技能入库）：
 
@@ -153,7 +153,7 @@ skills/dev-collab/SKILL.md:25:| `web-committee` | 多席并行出判词 | 不做
 | 相对路径 | 字节数 | 原因 |
 |---|---:|---|
 
-可执行位：来源里四个技能都只有普通文件（0644），没有带执行位的文件；安装器用 `cp -p` 原样保留，不给任何文件加执行位。
+权限：来源里没有带执行位的文件；除 `SKILL.md` 0600 外都是 0644。安装器按 `install.sh` 里的权限表 `MODES` 逐文件 `chmod` 并核对完整权限（见下「权限保真」）。
 
 外部前置（仓库外依赖，未随技能入库）：
 
@@ -198,8 +198,17 @@ skills/dev-collab/SKILL.md:26:| `web-llm-probe` | 一方逐题追问讨论收敛
 
 - `skills/skill-edit-sync/scripts/truth_sources.conf`：新增 4 行 `truth`、1 行 `personal`（web-committee 的 chrome_profile）、新行型 `runtime`（web-committee 的 runs/）；文件头「增补规则」改为「登记须有 LEAD/作者裁定的出处并写在条目旁」。
 - `skills/skill-edit-sync/scripts/check_skill_copies.sh`：支持 `runtime` 行（运行产物目录单列、不计漂移；目录同时出现在真源里、或行格式不合法 → rc=2）。
-- 四个技能各一份仓库同款 `install.sh`：只写 `.agents` 与 `.qoder`；`cp -p` 保留可执行位；保留项按整相对路径逐文件 cmp；技能根下不在 PAYLOAD 里的条目不写、不删、不比对。
-- 测试：`test_installers.py`（每技能 9 条，web-committee 另加 1 条保留项与运行产物不动）、`test_check_skill_copies.py`（runtime 行 7 条）。
+- 四个技能各一份仓库同款 `install.sh`：只写 `.agents` 与 `.qoder`；复制后按权限表 `MODES` 逐文件 `chmod`，比对时权限必须与表完全一致；保留项按整相对路径逐文件 cmp；技能根下不在 PAYLOAD 里的条目不写、不删、不比对。
+- 测试：`test_installers.py`（每技能 12 条，web-committee 另加 1 条保留项与运行产物不动；另有 1 条把四个技能的权限表与本文清单钉在一起）、`test_check_skill_copies.py`（runtime 行 7 条）。
+
+## 权限保真（LEAD 复审 PR #75 指出的唯一阻塞）
+
+git 只保存可执行位，不保存 0600 与 0644 的区别：`web-llm-probe/SKILL.md` 与 `opencode-worker/SKILL.md` 在安装位上是 0600，入库后是 `100644`，干净 checkout 出来就是 0644——只靠 `cp -p` 会把这两份文件装成 0644，等于悄悄扩大可读范围。第一版迁移记录里「都是 0644」的说法是错的：当时只查了执行位。
+
+修法：每个 `install.sh` 带一张权限表 `MODES=(四位八进制:相对路径 …)`，逐个登记全部载荷文件（本清单里记录的 mode 就是它的出处，有测试钉住两者一致）。安装器预检「表恰好覆盖全部载荷文件、条目格式合法」，不过就在动安装位之前拒绝；复制后按表 `chmod`，设置失败明确报错；比对时权限必须与表完全一致，不只比可执行位。
+
+验证（`test_installers.py`）：模拟干净 checkout（真源一律摊成 0644）后安装，0600 按表还原；假 `chmod` 把权限设成别的值，安装器报 FAIL 不报 ok；权限表少一个文件、多一个条目、格式坏，一律在动安装位之前拒绝；权限表与本文清单逐文件一致。对权限机制做 6 处变异（不 chmod、不比对、不预检），各自被对应用例杀掉。
+
 
 ## 部署前后应当看到什么
 
