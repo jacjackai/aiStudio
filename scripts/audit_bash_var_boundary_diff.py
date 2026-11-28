@@ -186,10 +186,10 @@ def audit(path):
             if want is None:
                 continue                 # 这一类位置上，这枚探针会改动原脚本的结构：不比
             got = gate_reports(probe, lines, idx)
-            res["agree"] += 1
             res["probes"][name][1] += 1
             if got == want:
                 res["probes"][name][0] += 1
+                res["agree"] += 1
             else:
                 text = "\n".join(lines[:idx] + [probe] + lines[idx:]) + "\n"
                 unc = [f for f in cb.find_violations(text) if f[2] == cb.UNSUPPORTED]

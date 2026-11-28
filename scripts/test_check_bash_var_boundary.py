@@ -598,6 +598,8 @@ class RepoAndCliTests(unittest.TestCase):
             audit.cb = real
         # 第 1、2、5 行之前是代码：该报的探针，假闸门一处都没报
         self.assertEqual(sorted(set(d[0] for d in res["diff"])), [1, 2, 5])
+        # 汇总的「一致」数必须真的扣掉不一致的（LEAD #73 终审指出的计数错位）
+        self.assertEqual(res["agree"], sum(total for _, total in res["probes"].values()) - len(res["diff"]))
         self.assertTrue(res["diff"] and all(d[3] is True and d[4] is False for d in res["diff"]))
 
         class Deaf:                      # 反过来：探针在哪一行就报在哪一行、不管该不该报的假闸门，同样要抓出来
@@ -614,6 +616,7 @@ class RepoAndCliTests(unittest.TestCase):
             audit.cb = real
         self.assertTrue(res["diff"] and all(d[3] is False and d[4] is True for d in res["diff"]))
         self.assertEqual(sorted(set(d[0] for d in res["diff"])), [1, 2, 3, 4, 5])
+        self.assertEqual(res["agree"], sum(total for _, total in res["probes"].values()) - len(res["diff"]))
 
     def test_11_scans_install_sh_too(self):
         tmp = self._tmp()
