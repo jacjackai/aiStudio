@@ -109,7 +109,7 @@ fi
 if [ "$MODE" = "save" ]; then
   printf '%s\n' "$CUR_HASH" > "$FP_FILE"
   printf '%s\n' "$CUR_TEXT" > "$FP_TEXT"
-  echo "[fp] 已记录基线 hash=${CUR_HASH:0:12}（tail=$TAIL）"
+  echo "[fp] 已记录基线 hash=${CUR_HASH:0:12}（tail=${TAIL}）"
   exit 0
 fi
 
@@ -137,7 +137,7 @@ if [ -f "$FP_TEXT" ]; then
   diff -u "$FP_TEXT" "$STATE_DIR/.cur.$$.txt" > "$DIFF_FILE" 2>"$STATE_DIR/.differr.$$.txt"
   DIFF_RC=$?
   if [ "$DIFF_RC" -gt 1 ]; then
-    echo "[fp] diff 执行错误（rc=$DIFF_RC），不能据此报告增量：" >&2
+    echo "[fp] diff 执行错误（rc=${DIFF_RC}），不能据此报告增量：" >&2
     cat "$STATE_DIR/.differr.$$.txt" >&2 2>/dev/null
     rm -f "$STATE_DIR/.cur.$$.txt" "$STATE_DIR/.differr.$$.txt" "$DIFF_FILE"
     echo "[fp] 已清除不可信的增量文件；请检查文件权限或磁盘状态" >&2

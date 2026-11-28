@@ -23,7 +23,7 @@ fi
 REMOTE=$(gh api "repos/$REPO/contents/$URL?ref=$REF" --jq .sha 2>/dev/null || true)
 
 if ! printf '%s' "$REMOTE" | grep -Eq '^[0-9a-f]{40}$'; then
-  echo "FAIL 远端读不到 $P @ $REF（$REPO）→ 该路径/ref 不存在或 API 报错：先把文件推到对席能读到的 ref"
+  echo "FAIL 远端读不到 $P @ ${REF}（${REPO}）→ 该路径/ref 不存在或 API 报错：先把文件推到对席能读到的 ref"
   exit 2
 fi
 
@@ -35,7 +35,7 @@ fi
 SRC_LABEL="工作区文件"
 [ -n "$LOCAL_REF" ] && SRC_LABEL="本地 ref $LOCAL_REF"
 echo "MISMATCH $P @ $REF"
-echo "  本地版本 blob（$SRC_LABEL）= $LOCAL"
+echo "  本地版本 blob（${SRC_LABEL}）= $LOCAL"
 echo "  远端 contents .sha   = $REMOTE"
 echo "→ 未同步的版本对对席不存在：先 commit + push（未批准版本推协作分支），再在 issue 里写明 commit 与 blob SHA"
 exit 1

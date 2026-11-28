@@ -46,7 +46,7 @@ if ! mkdir "$LOCK" 2>/dev/null; then
   holder=""
   [ -f "$LOCK/pid" ] && holder=$(cat "$LOCK/pid" 2>/dev/null)
   if [ -n "$holder" ] && ps -p "$holder" >/dev/null 2>&1; then
-    echo "[wait] 已有等待实例在跑（pid=$holder），退出（避免抢占会话）" >&2
+    echo "[wait] 已有等待实例在跑（pid=${holder}），退出（避免抢占会话）" >&2
     exit 75
   fi
   rm -rf "$LOCK" 2>/dev/null
