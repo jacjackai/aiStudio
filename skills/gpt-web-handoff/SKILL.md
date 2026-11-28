@@ -68,7 +68,7 @@ nohup bash skills/gpt-web-handoff/scripts/wait-lead-reply.sh \
 |---|---|---|
 | 0 | 收到新回复，正文写入 `lead_reply.txt` | 读取并处理 |
 | 2 | 超时未收到 | 报告 LEAD 无响应，或延长超时重试一次 |
-| 3 | 会话/BSK 守护不可用 | 按 `席位运维手册.md` §2.1 修守护后重试 |
+| 3 | 会话/BSK 守护不可用 | 按 `docs/seat-ops-handbook.md` §2.1 修守护后重试 |
 | 75 | 已有等待实例在跑 | 先杀掉旧的，不要并发 |
 
 ## 2.5 插入前扫描：用户可能亲自插过话
@@ -330,7 +330,7 @@ Office Raccoon skills 根），因为它是**本地协作工具**，本机哪个
 
 ## 8. 与其他协作约定的关系
 
-- 席位拓扑、通道配方、故障处置：以仓库 `COLLAB.md` 与 `席位运维手册.md` 为真源，本技能不复制。
+- 席位拓扑、通道配方、故障处置：以仓库 `COLLAB.md` 与 `docs/seat-ops-handbook.md` 为真源，本技能不复制。
 - 本技能只管**本地 AI 驱动网页席时的会话时序纪律**：发完再等、一次性等待、不常驻。
 - 证据交付标准见 `evidence-acceptance`。
 
