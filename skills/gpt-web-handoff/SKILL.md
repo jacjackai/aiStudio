@@ -227,18 +227,29 @@ if (w === 0 || h === 0) throw new Error("内置浏览器面板未渲染（视口
 await tab.playwright.domSnapshot();                        // 读页面：长回复完整可读，无 innerText 虚拟化截断；
                                                           // 线程很长以后这一句会稳定超时——改用下面 C8 的轻量读取
 
-// 发送前（C10）：确认思考模式开着
-const thinkingOn = await tab.evaluate(() => {
-  const b = document.querySelector('[contenteditable="true"][aria-label="询问 ChatGPT"]');
-  const form = b && b.closest("form");
-  const t = form && [...form.querySelectorAll("button")].find(x => (x.innerText || "").trim() === "思考");
-  return !!t && t.getAttribute("aria-pressed") === "true";
-});
-if (!thinkingOn) throw new Error("思考模式没开——先点开再发，见 C10");
-
-// 发送：在输入框填好后回车。「发送」按钮按 role 定位去 click 会超时，不要用
+// 发送前（正文校验＋C10）。引用 chatgpt-web-composer-inject 的现行实现：
+// 仓库 skills/chatgpt-web-composer-inject/scripts/composer_verify.js，安装位在 ~/.agents/skills/ 下同名路径
+const { readComposerDom, verifyComposer, thinkingOn, readUntilStable, turnThinkingOn } =
+  await import("file://<仓库>/skills/chatgpt-web-composer-inject/scripts/composer_verify.js");
 const box = tab.playwright.getByRole("textbox", { name: "询问 ChatGPT" });
 await box.fill(msg);
+
+// ① 等读数稳定，做正文校验：逐字符全等；URL 被链接化后的渲染换行必须有 DOM 节点为证才会被归一化
+let dom = await readUntilStable(() => tab.evaluate(readComposerDom), { intervalMs: 700, maxReads: 6 });
+if (!dom || !verifyComposer(msg, dom, dom.innerText).ok) throw new Error("正文校验未通过——不发送；先只读核对现场，不重发不重填");
+
+// ② 思考模式（C10）：只认「此刻」可见 composer 所属表单里的开关；关着就只点它，再复读确认
+if (!thinkingOn(dom)) {
+  const r = await tab.evaluate(turnThinkingOn);
+  if (!r.ok) throw new Error("思考开关无法确认（" + r.reason + "）——不发送");
+  dom = await tab.evaluate(readComposerDom);
+}
+if (!thinkingOn(dom)) throw new Error("思考模式没能确认打开——不发送");
+
+// ③ 切换开关可能改动编辑器：回车前把正文再校验一次
+if (!verifyComposer(msg, dom, dom.innerText).ok) throw new Error("切换开关后正文变了——不发送");
+
+// 发送：回车。「发送」按钮按 role 定位去 click 会超时，不要用
 await box.press("Enter");
 ```
 
@@ -250,7 +261,7 @@ await box.press("Enter");
 | C7 | **线程上下文用尽时在原标签页续接**（2026-11-28 实测）：页面出现横幅「聊天上下文已用完」，旁边是「新聊天」「升级至 Go」两个按钮。点**横幅里**那个「新聊天」（不是侧栏那个）——它会带着本线程的摘要开一个新对话，首行显示「接续自 <旧线程名>」。`locator.click()` 在这个页面上会超时（也不接受 `timeout` 参数），改在页面内点：`tab.evaluate` 里取「不在 `nav` 内、文本恰为『新聊天』」的按钮调用 `.click()`，取到的不是恰好一个就不点。新对话的 URL 会变（发出第一条消息前后各变一次），继续用同一个 tab，每一步先 `tab.url()` 核对；代录注释写新 URL 并注明由哪个线程续接。 |
 | C8 | **长线程里 `domSnapshot()` 会稳定超时**（线程一长，整页快照 32s 回不来）——这不是通道断了。读状态改用 `tab.evaluate` 轻量读取：是否在生成＝有无 `button[aria-label*="停止"]`；读最后一条回复＝`document.body.innerText` 里最后一个「ChatGPT 说：」之后的内容。 |
 | C9 | 页面文本偶有乱码字符（U+FFFD）：代录时按上下文还原，并在代录说明里写明还原了什么。新对话只有自动摘要，第一条消息按 C6 写自包含，并写明「接续自线程 X（上下文已用完）」。 |
-| C10 | **发送前确认思考模式开着**（作者令 2026-11-28「gpt 思考模式别忘了打开」）：输入框所在 `form` 里文本为「思考」的按钮，`aria-pressed="true"` 才是开着；不是就先点开再发。发出后的回复里应能看到「思考了 N s」。 | 
+| C10 | **发送前确认思考模式开着**（作者令 2026-11-28「gpt 思考模式别忘了打开」）。页面上有**两个**同名输入框，隐藏表单那一份的开关常是「按下但禁用」——用 `querySelector` 取第一个再读它所在表单，读到的是这一份，等于读错（2026-11-28 实测踩到）。规则：①只认**可见** composer 所属表单里**恰好一个、可见、未禁用**的「思考」开关，`aria-pressed="true"` 才算开着；②关着只点这一个开关，随后**重新读取**确认确实为 true，不以「点击成功」为准；③切换后把正文再校验一次（切换可能改动编辑器）；④**最终核对发生在正文已填入且校验通过之后、按回车之前**，更早时点的核对不算数；⑤任何一步确认不了（找不到唯一开关、禁用、状态读不到）就停发。实现见 `chatgpt-web-composer-inject/scripts/composer_verify.js` 的 `thinkingOn`／`turnThinkingOn`／`readComposerDom`。 |
 | C11 | **内置浏览器面板未渲染时页面视口是 0×0**（2026-11-28 实测）：`innerWidth`／`innerHeight` 均为 0，`locator.fill` 报 hidden（加 `force` 也一样）、`tab.screenshot()` 超时、`setViewportSize` 无效。这是宿主界面状态（面板被收起或窗口不可见），不是 ChatGPT 通道断。每次动手前先 `tab.evaluate(() => [innerWidth, innerHeight])`，而且**必须排在 `domSnapshot` 等页面操作之前**（否则会先撞上超时、检查落空，还容易被误判成通道故障）；为 0 就**不要硬发、不要换别的界面自动化手段**——回执落票并注明敲门未送达，面板可见后在同一线程补发。 |
 
 ## 4. 常见故障与处置
@@ -268,6 +279,7 @@ await box.press("Enter");
 | 页面出现横幅「聊天上下文已用完」 | 线程上下文耗尽，本线程里无法再继续 | 按 §3.5 C7 在原标签页续接（点横幅里的「新聊天」），在新对话里按 C6/C9 发自包含的消息；不要另开 bsk 会话或窗口 |
 | 内置浏览器里 `fill` 报 `Timeout waiting for fill actionability (hidden)`，或截图／`domSnapshot` 超时 | 面板未渲染，页面视口 0×0（见 §3.5 C11） | 先量 `tab.evaluate(() => [innerWidth, innerHeight])`；为 0 就不发，回执落票并注明敲门未送达，面板恢复后在同一线程补发。视口检查要放在任何页面操作之前 |
 | `Browser tab '…' is unavailable` | 会话重开后旧标签页已不存在 | 按 §3.5 C3 重新列出；没有就 `tabs.new()` 重开线程 URL，不要反复重试旧 tab id |
+| 思考开关的检查通过，但读到的是隐藏表单那一份（可见开关其实关着） | 页面有两个同名输入框，`querySelector` 先取到隐藏表单的 composer | 按 §3.5 C10：只认可见 composer 所属表单里唯一、可见、未禁用的开关；关着用 `turnThinkingOn` 点开后复读确认，并在回车前复核正文 |
 | 桌面操作（computer-use）调用长时间无返回，也不报错 | 宿主没拉起辅助程序 | 处置见 `docs/seat-ops-handbook.md` §3「ZCode 桌面操作通道」 |
 | 看门狗长时间没动静 | ①gh 静默失败 ②只盯票面而 LEAD 回在线程 ③BSK 会话 5 分钟空闲死亡 ④会话重开时挂在会话上的进程被带走 | 逐项查事实：`gh` 通不通、线程有没有新的「ChatGPT 说：」、会话在不在、`pmset -g assertions \| grep caffeinate` 还在不在 |
 

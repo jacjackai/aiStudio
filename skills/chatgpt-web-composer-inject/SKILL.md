@@ -128,7 +128,8 @@ nudge.sh --self-test 是本地固定回归测试，不连接页面、不发送�
   5. 归一化之后仍执行完整正文全等比较。**证明不了来源就失败，不归一化**：读不到 DOM（可见 composer 不是恰好一个）、出现别的不可编辑装饰节点（如 @ 提及组件）、链接文字与 href 不符，都判 `UNCERTAIN`，停止自动放行。
   6. **第一次校验不一致时不重发、不重填**：先只读核对编辑器实际内容（头、尾、第一个差异位置）和是否已经发出（输入框是否清空、有无「停止」按钮），再决定下一步——防止重复投递。
   7. **禁止**全局删除空白、放宽长度、只比头尾；真实的正文差异仍然必须失败。
-- 现行实现：`scripts/composer_verify.js`（见 §11）——`readComposerDom` 在页面内读可见 composer 的结构，`verifyComposer` 按上述规则判定，`readUntilStable` 等读数稳定，`thinkingOn` 读可见表单里的思考开关。
+- 现行实现：`scripts/composer_verify.js`（见 §11）——`readComposerDom` 在页面内读可见 composer 的结构，`verifyComposer` 按上述规则判定，`readUntilStable` 等读数稳定。
+- **思考模式开关（T1–T5；作者令：发消息前必须开着）**：页面上有两个同名输入框，隐藏表单那一份的开关常是「按下但禁用」，读它等于读错（2026-11-28 实测）。①只认可见 composer 所属表单里**恰好一个、可见、未禁用**的开关，`aria-pressed="true"` 才算开着（`thinkingOn`）；②关着只点这一个开关（页面内 `turnThinkingOn`），随后**重新读取**确认确实为 true，不以「点击成功」为准；③切换后把正文再校验一次（切换可能改动编辑器）；④最终核对发生在「正文已填入且校验通过之后、按 Enter 之前」，更早时点的核对不算数；⑤任何一步确认不了就停发。
 
 ## 6. 发送
 
@@ -183,6 +184,7 @@ nudge.sh --self-test 是本地固定回归测试，不连接页面、不发送�
 | `permission_denied "user still operating this tab"`（ready=false，会话已运行） | 并发自动化共占同一 session，或人类在操作 | 先 `session list`＋`tab list` 辨占用方：并发→开自己新会话（§1 并发派工）；人类→等让渡或重绑 |
 | 发送后回读 `in_thread:false` 但 composer=0（消息含 URL） | 裸 URL 被渲染成链接节点，mark 跨进 URL 段 | 先只读回查 thread，**别重发**；mark 只取 URL 之外的文本段（`nudge.sh` 已修） |
 | 填入后立即做全文校验报不一致，多出的是 URL 前的换行 | URL 被异步渲染成链接节点，`innerText` 在链接前多出换行 | §5：等读数稳定；确认 DOM 里是自动链接节点后只归一化该边界（`composer_verify.js`）；证明不了就停；不重发、不重填 |
+| 思考开关的检查通过，但读到的是隐藏表单那一份（可见开关其实关着） | 页面有两个同名输入框，`querySelector` 先取到隐藏表单的 composer | §5 T1–T5：只认可见 composer 所属表单里唯一、可见、未禁用的开关；关着用 `turnThinkingOn` 点开后复读确认，并在回车前复核正文 |
 | `verifyComposer` 返回 `UNCERTAIN_*` | 读不到可见 composer／出现别的装饰节点／链接文字与 href 不符 | 不放行、不归一化；只读核对现场后如实上报 |
 | `--dry-run` 后真跑，chip／思考被反向切换 | 残留的 chip／思考已挂已开，再点一次是摘掉／关闭 | 脚本幂等跳过；composer 残留走 SKIP_FILL 或 `--force` |
 
@@ -195,7 +197,7 @@ nudge.sh --self-test 是本地固定回归测试，不连接页面、不发送�
 
 ## 11. 捆绑脚本
 
-**现行**：`scripts/composer_verify.js`（2026-11-28）——发送前正文校验，纯函数＋一个页面内读取函数，供 `tab.evaluate(readComposerDom)` 这类页面执行使用；规则见 §5。契约测试：`node --test skills/chatgpt-web-composer-inject/scripts/test_composer_verify.js`（CI 每次运行）。
+**现行**：`scripts/composer_verify.js`（2026-11-28）——发送前正文校验，纯函数＋一个页面内读取函数，供 `tab.evaluate(readComposerDom)`、`tab.evaluate(turnThinkingOn)` 这类页面执行使用；规则见 §5（正文校验 R1–R6、思考开关 T1–T5）。契约测试：`node --test skills/chatgpt-web-composer-inject/scripts/test_composer_verify.js`（CI 每次运行）。
 
 **已退役**：下面的 `chatgpt_send.sh`。
 
