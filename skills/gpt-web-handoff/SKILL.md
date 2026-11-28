@@ -211,6 +211,27 @@ BSK_SCOPE=bjql bsk step --session bjql --context <ctx> --action click --params "
 | C2 | **LEAD 常只回线程、不发 #51**（2026-11-28 实证：LEAD 在线程出具复核裁定并声明「没有发布 #51 评论」）。线程裁定必须由 EXEC **原文转录上票**，标题注明「代录」并写明「LEAD 本轮未发布 #51 评论、未修改 GitHub 对象」——否则通道一断裁定就丢。 |
 | C3 | 内置浏览器标签页随 ZCode 进程退出而消失；会话重开后先用 `browser.tabs.list()`＋`browser.user.openTabs()` 核对，没有再开，不要凭记忆复用旧 tab id。 |
 
+**受测模块**（2026-11-29 建）：`scripts/lead_channel.mjs` 把本节 C4—C11 的流程做成受测实现——发送前校验 `sendVerified`、线程续接 `continueThread`、等回复 `waitForReply`、提取 `extractReply`，另带防休眠看门狗 `createWatchdog`／`withWatchdog`。页面判定逻辑一律复用 `chatgpt-web-composer-inject/scripts/composer_verify.js`；所有时间、休眠（caffeinate）、进程操作都可注入，契约测试在 `scripts/test_lead_channel.mjs`（假 tab／假时钟／假进程，CI 里跑）。假页面测试只证明流程契约，不等于真页面验收；LEAD 验收模块之前，下面这份配方代码仍是操作口径。
+
+**真页面实测记录**（EXEC 在 LEAD 线程上实测，逐次追加）：
+
+| 路径 | 实测结果 |
+|---|---|
+| `sendVerified` | 2026-11-29：消息送达一次（原文出现 1 次、锚点之后「你说：」恰好 1 个）。当时报了 `SEND_UNCONFIRMED`、没有重发——回车后页面正忙，第一次取证时输入框尚未清空，3 秒预算撑不过那次慢读取。已改为「时间预算用尽**且**至少看够 3 轮」才判不成立、预算 10 秒。修正后的发送路径尚未在真页面再跑。 |
+| `continueThread` | 2026-11-29：通过。横幅「新聊天」恰好 1 个 → 点击 → 2.5 秒后 URL 变、页面出现「接续自」。 |
+| `waitForReply` | 2026-11-29：只跑到「遇到横幅立即返回 `banner`」这一支；正常等到回复的命中路径未实测。 |
+| 看门狗 | 2026-11-29：`arm` 起了真实 `/usr/bin/caffeinate -dims -t 4200`；`checkIn` 按时 5 次、超时 1 次（间隔 683 秒，如实计违规——那次是 EXEC 在前台跑了一条十几分钟的命令）；`release` 未实测。 |
+
+**实测得到的页面事实**（已写进模块与测试）：
+
+1. 线程变长后页面会卸载较早的轮次（一次发送前后正文 4281 → 2252 字）。所以送达证据只数「发送前最后一条回复」之后的用户轮次，不数全页。
+2. 回车后那一瞬页面在忙，头一两次读取明显变慢（平时 10ms 量级）。
+3. 用户轮次、回复、页脚的标记逐字是「你说：」「ChatGPT 说：」「ChatGPT 可能会出错」。
+
+**操作口径**（有了模块仍然成立）：`SEND_UNCONFIRMED` 不等于没发出——先只读核对现场（`extractReply`／`readThreadState`），绝不重发；可能超过一两分钟的命令放后台跑，否则会挡住 5 分钟签到；新对话在发出第一条消息后 URL 还会再变一次，每一步先 `tab.url()` 核对。
+
+**从哪里导入模块**：仓库 `skills/gpt-web-handoff/scripts/` 或 `~/.agents/skills/gpt-web-handoff/scripts/`，用 `file://` 绝对路径。模块相对引用同级的 `chatgpt-web-composer-inject/scripts/composer_verify.js`，Local Agent 运行时位没有那个技能——别从运行时位导入。
+
 **内置浏览器配方**（2026-11-28 实测，经 `control-browser` 技能，每次调用先按该技能 bootstrap）：
 
 ```js
