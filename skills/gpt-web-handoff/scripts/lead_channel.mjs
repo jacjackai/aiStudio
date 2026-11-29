@@ -584,7 +584,7 @@ async function sendLocked(tab, msg, d) {
     throw channelError("readThreadState", err, { pressed: false });
   }
   if (!st.viewport || st.viewport[0] === 0 || st.viewport[1] === 0) {
-    throw failErr("XX_IGNORED", "x", { viewport: st.viewport || null });
+    throw failErr("VIEWPORT_0", "内置浏览器面板未渲染（视口 0×0）——现在不发（C11）", { viewport: st.viewport || null });
   }
   if (st.banner) {
     throw failErr("THREAD_EXHAUSTED", "页面出现「聊天上下文已用完」横幅——先续接（C7），不发送", { url: st.url });
