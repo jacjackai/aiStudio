@@ -22,7 +22,6 @@ import {
   installSignalCleanup,
   acquireSendLock,
   releaseSendLock,
-  clearStaleLock,
 } from "./lead_channel.mjs";
 import composerVerify from "../../chatgpt-web-composer-inject/scripts/composer_verify.js";
 const { readComposerDom, turnThinkingOn } = composerVerify;
@@ -1794,6 +1793,17 @@ test("K7 withWatchdog：全程收口；fn 抛错仍 release；release 假成功�
     assert.deepEqual(p1.kills, [[1000, "SIGTERM"]]);
     assert.equal(JSON.parse(fs.readFileSync(sf1, "utf8")).caffeinatePid, null);
     assert.deepEqual(p1.signals.SIGINT, [], "withWatchdog 返回后拦截器已卸下（宿主处理器已装回）");
+    // 正常路径 release 失败（stopped:false）：拦截器保留、宿主不恢复、PID 保留（LEAD 四审 P1）
+    const sf6 = path.join(dir, "f.json");
+    const p6 = makeProc(); p6.alive.add(1000); p6.cmdlines[1000] = "Thu Nov 27 00:00:00 2026 /usr/bin/caffeinate -dims -t 600"; p6.killLeavesAlive = true;
+    const deps6 = makeProcDeps(p6, makeClock(), { releaseAttempts: 2, releasePollMs: 1 });
+    await rejectsCode(
+      withWatchdog(createWatchdog({ stateFile: sf6, deps: deps6 }), async () => "不该拿到这个", { deps: deps6 }),
+      "RELEASE_UNCONFIRMED"
+    );
+    assert.equal(JSON.parse(fs.readFileSync(sf6, "utf8")).caffeinatePid, 1000, "PID 保留");
+    assert.equal(p6.signals.SIGINT.length, 1, "拦截器保留（后续信号不绕过模块清理）");
+    assert.deepEqual(p6.reraised || [], [], "不转发默认信号");
     // fn 抛错仍 release，fn 的错为主
     const sf2 = path.join(dir, "b.json");
     const p2 = makeProc(); p2.cmdlines[1000] = "Thu Nov 27 00:00:00 2026 /usr/bin/caffeinate -dims -t 600";
@@ -2056,35 +2066,71 @@ test("发送锁并发竞争：过期锁被多个发送者同时接管时，最�
   }
 });
 
-test("锁 TOCTOU 屏障（LEAD 三审 P2）：迟到的过期清场搬走别人的新锁 → 同步原路放回，持锁者不受影响", () => {
+test("回收权门被崩溃占用者留死：过期门可收回重占（LEAD 四审 P2）", async () => {
   const dir = tmpDir();
   try {
     const lf = path.join(dir, "send.lock");
-    const staleToken = "someone-else.stale";
-    fs.writeFileSync(lf, JSON.stringify({ token: staleToken, at: Date.now() - 660000, pid: 1 }));
-    const wallNow = () => Date.now();
-    // A：正常接管过期锁（赢家）
-    const depsA = { lockFile: lf, lockStaleMs: 600000, wallNow, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) };
-    const aToken = "winner-a.1";
-    fs.writeFileSync(path.join(dir, "a-claim"), "");
-    // 直接构造 A 的落位：搬走过期锁 → placeClaim 的 link 等价物
-    assert.equal(clearStaleLock(lf, path.join(dir, "a.stale"), staleToken, 600000, wallNow), true, "A 清场成立（搬走的是过期锁）");
-    fs.copyFileSync(path.join(dir, "a-claim"), lf); // A 落位（内容不重要，token 用 aToken）
-    fs.writeFileSync(lf, JSON.stringify({ token: aToken, at: Date.now(), pid: 1 }));
-    const aContent = JSON.parse(fs.readFileSync(lf, "utf8"));
-    assert.equal(aContent.token, aToken, "A 的新锁在位");
-    // B：基于旧快照迟到清场——必须被屏障拦下、原路放回 A 的锁
-    const cleared = clearStaleLock(lf, path.join(dir, "b.stale"), staleToken, 600000, wallNow);
-    assert.equal(cleared, false, "B 的迟到清场被拦下（搬走的不是过期锁）");
-    const after = JSON.parse(fs.readFileSync(lf, "utf8"));
-    assert.equal(after.token, aToken, "A 的锁被原路放回、完好无损");
-    assert.equal(fs.readdirSync(dir).filter((f) => f.includes(".stale.")).length, 0, "没有 .stale 残件");
-    // 对照：真过期锁的清场成立
-    fs.writeFileSync(lf, JSON.stringify({ token: staleToken, at: Date.now() - 660000, pid: 1 }));
-    assert.equal(clearStaleLock(lf, path.join(dir, "c.stale"), staleToken, 600000, wallNow), true, "真过期锁清场成立");
-    assert.equal(fs.existsSync(lf), false, "过期锁已被搬走");
+    const gate = lf + ".recycle";
+    fs.writeFileSync(lf, JSON.stringify({ token: "someone-else", at: Date.now() - 660000, pid: 1 }));
+    // 门被一个崩溃的回收者留下：内容新鲜但占用者早已不在
+    fs.writeFileSync(gate, JSON.stringify({ at: Date.now() - 20000, token: "dead-recycler" }));
+    const token = await acquireSendLock({ lockFile: lf, lockStaleMs: 600000, wallNow: () => Date.now(), sleep: (ms) => new Promise((r) => setTimeout(r, 5)) });
+    const lock = JSON.parse(fs.readFileSync(lf, "utf8"));
+    assert.equal(lock.token, token, "过期锁被接管");
+    assert.equal(fs.existsSync(gate), false, "死门已被收回（放锁路径清理）");
+    // 对照：新鲜门（占用者活着）→ 不收回 → 抢锁被拒
+    fs.writeFileSync(lf, JSON.stringify({ token: "someone-else", at: Date.now() - 660000, pid: 1 }));
+    fs.writeFileSync(gate, JSON.stringify({ at: Date.now(), token: "alive-recycler" }));
+    await rejectsCode(
+      acquireSendLock({ lockFile: lf, lockStaleMs: 600000, wallNow: () => Date.now(), sleep: (ms) => new Promise((r) => setTimeout(r, 1)) }),
+      "SEND_LOCKED"
+    );
+    assert.equal(fs.existsSync(gate), true, "新鲜门不被收回");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("锁跨进程竞争（LEAD 四审 P2）：5 个独立进程同时接管同一把过期锁——恰好 1 个得手，无残件", { timeout: 120000 }, async () => {
+  const childScript = path.join(path.dirname(fileURLToPath(import.meta.url)), "test_lead_channel_lock_child.mjs");
+  for (let round = 0; round < 3; round += 1) {
+    const dir = tmpDir();
+    try {
+      const lf = path.join(dir, "send.lock");
+      fs.writeFileSync(lf, JSON.stringify({ token: "someone-else.r" + round, at: Date.now() - 660000, pid: 1 }));
+      const stopFile = path.join(dir, "stop");
+      const children = Array.from({ length: 5 }, (_, i) =>
+        spawn(process.execPath, [childScript, lf, path.join(dir, `r${i}.json`), stopFile], { stdio: "ignore" })
+      );
+      const exits = children.map((c) => once(c, "exit")); // spawn 后立刻挂：败者几毫秒内就退出
+      // 等 5 份结果都出来
+      const results = [];
+      for (let i = 0; i < 200 && results.length < 5; i += 1) {
+        await new Promise((r) => setTimeout(r, 50));
+        for (let j = 0; j < 5; j += 1) {
+          const f = path.join(dir, `r${j}.json`);
+          if (fs.existsSync(f) && !results.some((r) => r.file === f)) {
+            results.push({ file: f, data: JSON.parse(fs.readFileSync(f, "utf8")) });
+          }
+        }
+      }
+      assert.equal(results.length, 5, `第 ${round} 轮：5 份结果应齐（实得 ${results.length}）`);
+      const winners = results.filter((r) => r.data.ok === true);
+      const losers = results.filter((r) => r.data.ok === false);
+      assert.equal(winners.length, 1, `第 ${round} 轮：恰好 1 个得手（实得 ${winners.length}）`);
+      assert.equal(losers.length, 4, `第 ${round} 轮：其余 4 个 SEND_LOCKED（实得 ${losers.filter((r) => r.data.code === "SEND_LOCKED").length}）`);
+      assert.ok(losers.every((r) => r.data.code === "SEND_LOCKED"), `第 ${round} 轮：失败形态应全是 SEND_LOCKED（实得 ${JSON.stringify(losers.map((r) => r.data))}）`);
+      const winnerToken = winners[0].data.token;
+      assert.equal(winners[0].data.contentToken, winnerToken, `第 ${round} 轮：锁内容就是赢家的 token`);
+      // 放行赢家放锁，等全部退出
+      fs.writeFileSync(stopFile, "");
+      await Promise.all(exits);
+      assert.equal(fs.existsSync(lf), false, `第 ${round} 轮：赢家放锁后锁文件已删`);
+      const leftovers = fs.readdirSync(dir).filter((f) => f.includes(".claim.") || f.includes(".recycle"));
+      assert.deepEqual(leftovers, [], `第 ${round} 轮：无 claim／recycle 残件`);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   }
 });
 
@@ -2180,19 +2226,21 @@ test("K8 信号路径（真实独立子进程）：先收尾确认自己的 caff
     try {
       const sfB = path.join(dirB, "b.json");
       const childB = spawn(process.execPath, [childScript, sig, sfB, "--expect-host"], { stdio: "ignore" });
-      let pid = null;
-      for (let i = 0; i < 100 && !pid; i += 1) {
-        await new Promise((r) => setTimeout(r, 50));
-        try { pid = JSON.parse(fs.readFileSync(sfB, "utf8")).caffeinatePid; } catch { /* 还没 arm */ }
+      const exitsB = [once(childB, "exit")]; // spawn 后立刻挂：子进程可能极快退出
+      const readyB = sfB + ".ready";
+      for (let i = 0; i < 100 && !fs.existsSync(readyB); i += 1) {
+        await new Promise((r) => setTimeout(r, 50)); // 等 ready：arm 完成＋拦截器已装（此刻发信号才安全）
       }
-      assert.ok(Number.isInteger(pid) && pid > 0, `${sig} 变体B：子进程应已 arm 出替身进程`);
+      assert.ok(fs.existsSync(readyB), `${sig} 变体B：ready 标记应已写`);
+      const pidB = JSON.parse(fs.readFileSync(sfB, "utf8")).caffeinatePid;
+      assert.ok(Number.isInteger(pidB) && pidB > 0, `${sig} 变体B：子进程应已 arm 出替身进程`);
       childB.kill(sig);
-      const [codeB] = await once(childB, "exit");
+      const [codeB] = await Promise.race([exitsB[0], new Promise((r) => setTimeout(() => r(["timeout"]), 8000))]);
       assert.equal(codeB, 0, `${sig} 变体B：宿主处理器接管后正常退出`);
       const result = JSON.parse(fs.readFileSync(sfB + ".result", "utf8"));
       assert.equal(result.hostCalled, true);
       assert.equal(result.release.stopped, true);
-      assert.equal(result.release.pid, pid);
+      assert.equal(result.release.pid, pidB);
     } finally {
       fs.rmSync(dirB, { recursive: true, force: true });
     }

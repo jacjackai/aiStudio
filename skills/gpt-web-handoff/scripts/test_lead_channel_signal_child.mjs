@@ -13,6 +13,7 @@ const { createWatchdog, withWatchdog, defaultDeps } = await import("file://" + M
 
 const signal = process.argv[2];
 const stateFile = process.argv[3];
+const readyFile = stateFile + ".ready";
 const expectHost = process.argv.includes("--expect-host");
 
 // 平台中立的替身：spawn 调用把 caffeinate 换成 sleep 60（真实独立进程）；身份用合成串（含签名，
@@ -58,6 +59,7 @@ try {
   const p = withWatchdog(
     wd,
     async () => {
+      fs.writeFileSync(readyFile, ""); // 就绪标记：此刻 arm 已完成、拦截器已装上（父进程据此才发信号）
       await new Promise(() => {}); // 永不结束：等信号
     },
     { signals: [signal] }
