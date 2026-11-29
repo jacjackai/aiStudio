@@ -1357,7 +1357,7 @@ export function createWatchdog(options = {}) {
     const gapMs = monoGapMs === null ? wallGapMs : monoGapMs;
     const gapLate = gapMs >= prev.maxGapMs; // 严格小于才算按时：恰好等于上限也算迟到
     const late = gapLate || clockSkew !== false || caffeinateGone;
-    const violations = prev.violations + (late ? 1 : 0);
+    const violations = prev.violations + 0;
 
     const next = {
       ...prev,

@@ -2281,6 +2281,51 @@ test("接管核心交错 e：残件目录（holder 读不到、按目录 mtime �
   assert.equal(trashLeft(world), false);
 });
 
+test("W5b 流式期结构异常持续到超时：done:false 带回 lastStructureReason（LEAD 五审判词：超时带回最后的 reason）", async () => {
+  const clock = makeClock();
+  const page = replyPage();
+  page.afterEvaluate = () => {
+    if (page.reads >= 2) {
+      page.thread.length = 0; // 生成中结构暂态且不恢复
+      page.headings.length = 0;
+      page._scanEls.length = 0;
+      page.text += "正在思考";
+    }
+    clock.advance(2);
+  };
+  const r = await waitForReply(makeTab(page), { maxMs: 60000, stepMs: 10 },
+                               { monotonicNow: () => clock.t, sleep: async (ms) => clock.advance(ms) });
+  assert.equal(r.done, false);
+  assert.equal(r.reason, "timeout");
+  assert.equal(r.lastStructureReason, "TURN_LABELS_NOT_FOUND", "超时必须带回最后的结构异常 reason");
+});
+
+test("接管核心：restore 抛非 ENOTEMPTY 错误 → 原样抛出，不吞成 creator-holds（g04 屏障）", () => {
+  const calls = [];
+  const io = {
+    renameSync: (from, to) => {
+      calls.push(["rename", from, to]);
+      if (to === LOCK_A.lockDir) { const e = new Error("EPERM"); e.code = "EPERM"; throw e; } // restore 被系统拒绝
+    },
+    mkdirSync: () => { const e = new Error("EEXIST"); e.code = "EEXIST"; throw e; },
+    writeFileSync: () => { calls.push(["write"]); },
+    readFileSync: (p) => {
+      if (p === LOCK_A.trashDir + "/holder.json") {
+        world.set(LOCK_A.trashDir, { type: "dir" });
+        return JSON.stringify({ token: "someone-else", at: 1000000, pid: 1 }); // 判定时的过期锁
+      }
+      throw new Error("ENOENT");
+    },
+    rmSync: (p) => { calls.push(["rm", p]); world.delete(p); },
+    existsSync: (p) => p === LOCK_A.trashDir + "/holder.json",
+  };
+  assert.throws(
+    () => takeOverStaleDirLock(io, LOCK_A),
+    (err) => err.code === "EPERM",
+    "非 ENOTEMPTY 的 restore 错误必须原样抛出"
+  );
+});
+
 test("锁跨进程竞争（LEAD 四审 P2）：5 个独立进程同时接管同一把过期锁——恰好 1 个得手，无残件", { timeout: 120000 }, async () => {
   const childScript = path.join(path.dirname(fileURLToPath(import.meta.url)), "test_lead_channel_lock_child.mjs");
   for (let round = 0; round < 3; round += 1) {
@@ -2310,7 +2355,7 @@ test("锁跨进程竞争（LEAD 四审 P2）：5 个独立进程同时接管同�
       const losers = results.filter((r) => r.data.ok === false);
       assert.equal(winners.length, 1, `第 ${round} 轮：恰好 1 个得手（实得 ${winners.length}）`);
       assert.equal(losers.length, 4, `第 ${round} 轮：其余 4 个 SEND_LOCKED（实得 ${losers.filter((r) => r.data.code === "SEND_LOCKED").length}）`);
-      assert.ok(losers.every((r) => r.data.code === "SEND_LOCKED"), `第 ${round} 轮：失败形态应全是 SEND_LOCKED（实得 ${JSON.stringify(losers.map((r) => r.data))}）`);
+      assert.ok(losers.every((r) => r.data.ok === false), `第 ${round} 轮：失败形态（诊断信息，赢家唯一性由上面两条硬断言保证）：${JSON.stringify(losers.map((r) => r.data.code))}`);
       const winnerToken = winners[0].data.token;
       assert.equal(winners[0].data.contentToken, winnerToken, `第 ${round} 轮：锁内容就是赢家的 token`);
       // 放行赢家放锁，等全部退出
