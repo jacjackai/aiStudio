@@ -22,8 +22,9 @@
 // 页面内点击一律在 pageFn 里用 el.click()。pageFns 的成员都写成具名函数表达式：
 // toString 出来是「function 名字(…) {…}」，宿主序列化时可直接当函数表达式求值。
 //
-// 【单写者】sendVerified 用一把排它锁文件保证同一时刻只有一个发送流程在写这个通道（作者手动输入或
-// 别的自动化并发写同一个 composer 时，轮次数无法唯一归属某一次发送——那是使用前提，模块管不到人）。
+// 【单写者】sendVerified 用一把排它锁目录（send.lock/，内含 holder.json）保证同一时刻只有一个发送流程
+// 在写这个通道（作者手动输入或别的自动化并发写同一个 composer 时，轮次数无法唯一归属某一次发送——
+// 那是使用前提，模块管不到人）。锁的原子原语与回收协议见「发送锁」一节。
 //
 // 【错误模型】所有抛错带 code；页面读取抛异常一律包成 code=CHANNEL_ERROR（带 stage 阶段名），
 // 绝不把「读不到」当成「没发生」，任何失败路径都不按第二次 Enter、不重发。
@@ -56,7 +57,8 @@
 //   evidenceMaxMs / evidenceStepMs / evidenceMinPolls
 //                                            发送后取送达证据的预算、步长与最少查看轮数（默认 10000ms / 300ms / 3 轮；只读，不重按）
 //   continueMaxMs / continueStepMs           continueThread 等导航的预算与步长（默认 20s / 1s）
-//   lockFile / lockStaleMs                   发送锁文件与判过期的时间（默认 系统临时目录 / 10 分钟）
+//   lockFile / lockStaleMs                   发送锁目录（内含 holder.json）与判过期的时间（默认 系统临时目录 / 10 分钟）
+//   lockGateHeartbeatMs / lockGateStaleMs    回收权门的心跳间隔与判死时间（默认 1000ms / 5000ms）
 
 import composerVerify from "../../chatgpt-web-composer-inject/scripts/composer_verify.js";
 import os from "node:os";
@@ -288,6 +290,8 @@ export function defaultDeps() {
     continueStepMs: 1000,
     lockFile: path.join(os.tmpdir(), "lead-channel-send.lock"),
     lockStaleMs: 600000,
+    lockGateHeartbeatMs: 1000,
+    lockGateStaleMs: 5000,
   };
 }
 
@@ -373,186 +377,289 @@ function evidenceExhausted(d, evStart, polls) {
 
 // ---------- 发送锁（单写者） ----------
 
-async function acquireSendLock(d) {
-  // 跨进程单写者的锁原语（LEAD 四审 P2：同步屏障堵不住跨进程竞态，必须共用真正的原子门）：
-  //   创建＝open(wx)（锁在位时必然 EEXIST——创建者进不来，核验过的过期内容不会在 unlink 前被换掉）；
-  //   落位＝claim 临时件＋fs.link（目标在位即 EEXIST，得手者唯一）；
-  //   回收＝先拿「回收权门」（.recycle，O_EXCL）串行化所有回收者，门内「重新核验过期 → unlink → link」，
-  //         核验与 unlink 之间既没有别的回收者（门串行）也没有创建者（锁在位）——跨进程无洞；
-  //   残件＝placeClaim 的 EEXIST 分支即清 claim 残件；失败的回收清掉自己的门。
-  const token = process.pid + "." + d.wallNow() + "." + Math.random().toString(36).slice(2, 8);
-  const claimTmp = d.lockFile + ".claim." + token;
-  const recycleGate = d.lockFile + ".recycle";
-  const content = JSON.stringify({ token, at: d.wallNow(), pid: process.pid });
-  const placeClaim = async () => {
-    // EEXIST＝别人已把锁落位 → 返回 false（不是错误）；残件（claim 临时件）无论成败都清掉（LEAD 四审）
-    await fs.writeFile(claimTmp, content, { mode: 0o600 });
-    let placed = false;
+// 接管核心（LEAD 五审判词 P2 的原交错场景抽成纯函数，用可注入的同步 io 写确定性交错测试）。
+// 前置：调用方已持回收权门，且刚判定 lockDir 里是把过期锁（judgedToken/judgedAt＝判定时读到的 holder
+// token 与 at；holder 读不到的残件目录 judgedToken=null、judgedAt=目录 mtime）。
+// 依赖的跨进程原子原语（真实 fs 语义，内存 io 照此模拟）：
+//   目录 rename＝原子搬走（整个目录连同 holder.json 一起走）；
+//   对非空目录的 rename＝ENOTEMPTY 失败（恢复路径的天然屏障）；
+//   mkdir＝目录在位必 EEXIST。
+// io＝{ renameSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync }（全部同步——接管是
+// 「核验→动作」的连续序列，异步跳窗会把间隙暴露给别的进程）；
+// a＝{ lockDir, trashDir, holderPath, judgedToken, judgedAt, lockStaleMs, wallNow, myContent }，
+// holderPath 是 lockDir 下的 holder.json 绝对路径；目录被搬走时它跟着走，trash 下的同名件按
+// 「trashDir ＋ holderPath 去掉 lockDir 前缀」推出来。
+// 返回 { won, how, theirs }：won=false 时 how ∈
+//   creator-interleaved  清场与落位之间被创建者抢了（mkdir EEXIST）——读对方 holder 让位（fail-closed）
+//   restore-empty        迟到搬走别人的目录，restore 时原位不存在／是空目录——rename 覆盖成功，物归原主
+//   creator-holds        restore 时原位已是创建者的非空目录（ENOTEMPTY）——创建者持有，清掉自己的 trash
+// 三个失败分支都收敛到「恰一个有效持有者」，且自己的 trash 必被清掉。
+function takeOverStaleDirLock(io, a) {
+  const trashHolder = a.trashDir + a.holderPath.slice(a.lockDir.length);
+  // ① 原子搬走：此后别人要么自己 mkdir 落位、要么 rename 落 ENOENT——没有第三种。
+  io.renameSync(a.lockDir, a.trashDir);
+  // ② 门内核验：搬来的必须还是我判定时的那把过期锁（迟到者搬走的可能是创建者的新目录）。
+  let holder = null;
+  if (io.existsSync(trashHolder)) {
     try {
-      await fs.link(claimTmp, d.lockFile);
-      placed = true;
-    } catch (err) {
-      if (!err || err.code !== "EEXIST") {
-        await fs.unlink(claimTmp).catch(() => {});
-        throw err;
-      }
+      holder = JSON.parse(io.readFileSync(trashHolder, "utf8"));
+    } catch {
+      holder = null; // 坏 JSON 等同读不到
     }
-    await fs.unlink(claimTmp).catch(() => {});
-    return placed;
+  }
+  const verified =
+    holder && typeof holder.at === "number"
+      ? holder.token === a.judgedToken && a.wallNow() - holder.at >= a.lockStaleMs // token 与过期都要成立
+      : a.judgedToken === null && a.wallNow() - a.judgedAt >= a.lockStaleMs; // 两边都读不到：按判定时的 mtime 复核仍过期
+  if (!verified) {
+    // ③ 迟到者恢复：把目录搬回原位。原位是创建者的非空目录 → ENOTEMPTY（创建者已写 holder，持有成立）；
+    //    原位不存在／是空目录（创建者还没写完）→ rename 覆盖成功，目录物归原主，创建者随后的 holder
+    //    写入落进恢复后的目录。两个分支都收敛到「恰一个有效持有者」。
+    let how = "restore-empty";
+    try {
+      io.renameSync(a.trashDir, a.lockDir);
+    } catch (err) {
+      if (!err || err.code !== "ENOTEMPTY") throw err;
+      how = "creator-holds";
+    }
+    io.rmSync(a.trashDir, { recursive: true, force: true });
+    return { won: false, how, theirs: null };
+  }
+  // ④ 接管落位：重建锁目录 → 写自己的 holder → 清 trash。
+  try {
+    io.mkdirSync(a.lockDir);
+  } catch (err) {
+    if (err && err.code === "EEXIST") {
+      // 清场与落位之间被创建者抢了：读它的 holder——新鲜（或读不到＝创建中窗口）都按「对方持有」让位。
+      // 门协议下这里不可能读到仍过期的内容；万一读到（外部干扰）也让位，不改判定。
+      let theirs = null;
+      if (io.existsSync(a.holderPath)) {
+        try {
+          const h = JSON.parse(io.readFileSync(a.holderPath, "utf8"));
+          if (h && typeof h.at === "number") theirs = { token: h.token, at: h.at };
+        } catch {
+          theirs = null;
+        }
+      }
+      io.rmSync(a.trashDir, { recursive: true, force: true });
+      return { won: false, how: "creator-interleaved", theirs };
+    }
+    throw err;
+  }
+  io.writeFileSync(a.holderPath, a.myContent);
+  io.rmSync(a.trashDir, { recursive: true, force: true });
+  return { won: true, how: "took-over", theirs: null };
+}
+
+async function acquireSendLock(d) {
+  // 跨进程单写者的锁原语（LEAD 五审判词 P2：锁从「文件」改为「目录」——send.lock/ 目录，内含 holder.json）：
+  //   创建＝mkdirSync（目录在位必 EEXIST——创建者进不来）→ 写 holder.json；mkdir 与写 holder 之间的窗口，
+  //         读方见目录在而 holder 缺，按目录 mtime 判新鲜（年轻）→ SEND_LOCKED，不当成可回收；
+  //   新鲜判定＝holder.json 的 at 为权威；读不到（ENOENT／ENOTDIR／坏 JSON＝创建中窗口或残件）按目录
+  //         mtime；目录也没了 → gone（无人持锁，直接创建）；
+  //   回收＝先拿「回收权门」（.recycle，O_EXCL 文件，内容 {at, token}）串行化回收者。门带心跳：持门期间
+  //         每 lockGateHeartbeatMs 重写门里的 at，其他回收者只在门 at 距今 >lockGateStaleMs（持门进程死亡、
+  //         心跳随之死）时收回重占，活着的持门者不会被误伤；空／坏 JSON 门（崩溃残留）先 unlink 再重占
+  //         ——只置「门没了」不删文件，下一轮 O_EXCL 仍然 EEXIST（五审判词点名的缺口）；
+  //   门内＝重核验过期 → takeOverStaleDirLock（同步 API：rename 搬走 → 门内核验 → 接管／恢复）；
+  //   放锁＝token 一致才删 holder.json ＋ rmdir；不一致或读不到 → 不动。
+  const lockDir = d.lockFile;
+  const holderPath = path.join(lockDir, "holder.json");
+  const recycleGate = lockDir + ".recycle";
+  const token = process.pid + "." + d.wallNow() + "." + Math.random().toString(36).slice(2, 8);
+  const content = JSON.stringify({ token, at: d.wallNow(), pid: process.pid });
+  const gateHeartbeatMs =
+    typeof d.lockGateHeartbeatMs === "number" && d.lockGateHeartbeatMs > 0 ? d.lockGateHeartbeatMs : 1000;
+  const gateStaleMs = typeof d.lockGateStaleMs === "number" && d.lockGateStaleMs > 0 ? d.lockGateStaleMs : 5000;
+  // 接管核心的同步 io：真实实现（内存模拟只用于 takeOverStaleDirLock 的专项测试）
+  const syncIo = {
+    renameSync: fsSync.renameSync,
+    mkdirSync: fsSync.mkdirSync,
+    writeFileSync: fsSync.writeFileSync,
+    readFileSync: fsSync.readFileSync,
+    rmSync: fsSync.rmSync,
+    existsSync: fsSync.existsSync,
   };
-  // 回收权门：O_EXCL；被占时若过期（占用者崩溃）收回重占，新鲜则小睡重试
+  // 读方判新鲜：holder.json 的 at 为权威；读不到按目录 mtime（年轻＝创建中窗口，不当可回收）；目录没了 →
+  // gone。token/at 原样带回，交给接管核心做门内核验（读不到时 token=null、at=目录 mtime）。
+  const judgeHolder = async () => {
+    let holder = null;
+    try {
+      holder = JSON.parse(await fs.readFile(holderPath, "utf8"));
+    } catch (err) {
+      const code = err && err.code;
+      // ENOTDIR＝lockDir 是个普通文件（旧版文件锁残件）：同样按「holder 读不到」走 mtime，接管时连文件一起搬走
+      if (code && code !== "ENOENT" && code !== "ENOTDIR") throw channelError("sendLock", err, { pressed: false });
+      holder = null;
+    }
+    if (holder && typeof holder.at === "number") {
+      return { state: d.wallNow() - holder.at >= d.lockStaleMs ? "stale" : "fresh", token: holder.token, at: holder.at };
+    }
+    let mtimeMs;
+    try {
+      mtimeMs = (await fs.stat(lockDir)).mtimeMs;
+    } catch (err2) {
+      if (err2 && err2.code === "ENOENT") return { state: "gone", token: null, at: null };
+      throw channelError("sendLock", err2, { pressed: false });
+    }
+    return { state: d.wallNow() - mtimeMs >= d.lockStaleMs ? "stale" : "fresh", token: null, at: mtimeMs };
+  };
+  // 门死活：内容里的 at 距今 >gateStaleMs＝持门进程死亡（心跳随之死）→ unlink 收回；空／坏 JSON（崩溃残留）
+  // 同样 unlink——多个回收者同时收也安全：unlink 只有一个成功，其余 ENOENT 照样走重占。
+  const judgeGate = async () => {
+    let txt;
+    try {
+      txt = await fs.readFile(recycleGate, "utf8");
+    } catch (err) {
+      if (err && err.code === "ENOENT") return { alive: null }; // 门刚好没了：直接重占
+      throw channelError("sendLock", err, { pressed: false });
+    }
+    let g = null;
+    try {
+      g = JSON.parse(txt);
+    } catch {
+      g = null;
+    }
+    const dead = !(g && typeof g.at === "number") || d.wallNow() - g.at > gateStaleMs;
+    if (!dead) return { alive: true };
+    try {
+      await fs.unlink(recycleGate);
+    } catch (err2) {
+      if (!err2 || err2.code !== "ENOENT") throw channelError("sendLock", err2, { pressed: false });
+    }
+    return { alive: false };
+  };
+  // 回收权门：O_EXCL 文件；被占时判死活——活门小睡重试，死门／门没了 → 重占。
   const acquireRecycleGate = async () => {
     for (let i = 0; i < 3; i += 1) {
+      let fh;
       try {
-        const fh = await fs.open(recycleGate, "wx", 0o600);
-        try {
-          await fh.writeFile(JSON.stringify({ at: d.wallNow(), token }), "utf8");
-        } finally {
-          await fh.close();
-        }
-        return true;
+        fh = await fs.open(recycleGate, "wx", 0o600);
       } catch (err) {
         if (!err || err.code !== "EEXIST") throw channelError("sendLock", err, { pressed: false });
-        let gateGone = false;
-        try {
-          const g = JSON.parse(await fs.readFile(recycleGate, "utf8"));
-          if (typeof g.at === "number" && d.wallNow() - g.at > 15000) {
-            await fs.unlink(recycleGate).catch(() => {}); // 过期门：收回（多个回收者同时收，只有一个成功）
-            gateGone = true;
-          }
-        } catch {
-          gateGone = true; // 门刚好没了：直接重占
-        }
-        if (!gateGone) await d.sleep(50);
+        const v = await judgeGate();
+        if (v.alive) await d.sleep(50);
+        continue; // 活门 → 小睡后重试；死门已清／门没了 → 直接重占
       }
-    }
-    return false;
-  };
-  const releaseRecycleGate = async () => {
-    try {
-      const g = JSON.parse(await fs.readFile(recycleGate, "utf8"));
-      if (g && g.token === token) await fs.unlink(recycleGate).catch(() => {});
-    } catch {
-      // 门没了就算了
-    }
-  };
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    try {
-      const fh = await fs.open(d.lockFile, "wx", 0o600);
       try {
-        await fh.writeFile(content, "utf8");
+        await fh.writeFile(JSON.stringify({ at: d.wallNow(), token }), "utf8");
       } finally {
         await fh.close();
       }
-      return token;
+      // 心跳：持门期间定期重写门里的 at。读到门没了／换成别人的（自己被收回重占）→ 自停：自降为无门者，
+      // 绝不用写文件去复活别人的门。interval 只在 release 里清，门内所有退出路径都经 release。
+      const heartbeat = setInterval(() => {
+        try {
+          const g = JSON.parse(fsSync.readFileSync(recycleGate, "utf8"));
+          if (!g || g.token !== token) {
+            clearInterval(heartbeat);
+            return;
+          }
+          fsSync.writeFileSync(recycleGate, JSON.stringify({ at: d.wallNow(), token }), "utf8");
+        } catch {
+          clearInterval(heartbeat); // 门没了：心跳随之死
+        }
+      }, gateHeartbeatMs);
+      return {
+        held: true,
+        release: async () => {
+          clearInterval(heartbeat); // 先停心跳再放门：release 之后没有任何路径再写这个文件
+          try {
+            const g = JSON.parse(await fs.readFile(recycleGate, "utf8"));
+            if (g && g.token === token) await fs.unlink(recycleGate).catch(() => {});
+          } catch {
+            // 门没了／被换：不是我们的门了，不删
+          }
+        },
+      };
+    }
+    return { held: false };
+  };
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    // ① 创建＝mkdir（目录在位必 EEXIST——创建者进不来）
+    let created = false;
+    try {
+      fsSync.mkdirSync(lockDir);
+      created = true;
     } catch (err) {
       if (!err || err.code !== "EEXIST") throw channelError("sendLock", err, { pressed: false });
-      // 新鲜度以锁内容里的 at 为权威（读不到内容再退回 mtime）
-      let fresh = true;
-      let gone = false;
+    }
+    if (created) {
       try {
-        const holder = JSON.parse(await fs.readFile(d.lockFile, "utf8"));
-        fresh = !(typeof holder.at === "number" && d.wallNow() - holder.at >= d.lockStaleMs);
-      } catch (err2) {
-        if (err2 && err2.code === "ENOENT") gone = true; // 被别的回收者清场了还没落位
-        else {
-          try {
-            fresh = d.wallNow() - (await fs.stat(d.lockFile)).mtimeMs < d.lockStaleMs;
-          } catch (err3) {
-            if (err3 && err3.code === "ENOENT") gone = true;
-            else throw channelError("sendLock", err3, { pressed: false });
-          }
-        }
-      }
-      if (fresh && !gone) {
-        throw failErr("SEND_LOCKED", "另一个发送流程正在用这个通道（锁未过期）——不并发写同一个 composer", {
-          lockFile: d.lockFile,
-        });
-      }
-      if (!gone) {
-        // 过期锁：拿回收权门 → 门内重新核验 → unlink → 落位
-        const gotGate = await acquireRecycleGate();
-        if (!gotGate) continue; // 门被别的回收者占着：下一轮重试
+        fsSync.writeFileSync(holderPath, content, { mode: 0o600 });
+        return token;
+      } catch (err) {
+        // holder 没落成：目录是我刚建的，整目录清掉再抛——不留「有目录没 holder」的半成品
         try {
-          // 门内重新核验：此刻内容仍是过期的吗？（其他回收者被门排除、创建者被 EEXIST 排除——内容不会变）
-          let holder = null;
-          let stillThere = true;
-          try {
-            holder = JSON.parse(await fs.readFile(d.lockFile, "utf8"));
-          } catch (err5) {
-            if (err5 && err5.code === "ENOENT") stillThere = false;
-            else throw channelError("sendLock", err5, { pressed: false });
-          }
-          if (stillThere && holder && typeof holder.at === "number" && d.wallNow() - holder.at < d.lockStaleMs) {
-            // 不该发生（fail-closed）：新鲜锁在门内出现 → 交回门，按占用处理
-            await releaseRecycleGate();
-            throw failErr("SEND_LOCKED", "另一个发送流程正在用这个通道（锁未过期）——不并发写同一个 composer", {
-              lockFile: d.lockFile,
-            });
-          }
-          if (stillThere) {
-            try {
-              await fs.unlink(d.lockFile);
-            } catch (err6) {
-              if (!err6 || err6.code !== "ENOENT") throw channelError("sendLock", err6, { pressed: false });
-            }
-          }
-          const placed = await placeClaim();
-          await releaseRecycleGate();
-          if (placed) return token;
-          // link 时别人已落位：读内容确认新鲜（确认不了按新鲜处理——fail-closed）；还是过期再来一轮
-          try {
-            const holder2 = JSON.parse(await fs.readFile(d.lockFile, "utf8"));
-            if (!(typeof holder2.at === "number" && d.wallNow() - holder2.at >= d.lockStaleMs)) {
-              throw failErr("SEND_LOCKED", "另一个发送流程正在用这个通道（锁未过期）——不并发写同一个 composer", {
-                lockFile: d.lockFile,
-              });
-            }
-            continue;
-          } catch (err7) {
-            if (err7 && err7.code === "SEND_LOCKED") throw err7;
-            continue;
-          }
-        } catch (err8) {
-          await releaseRecycleGate();
-          throw err8;
+          fsSync.rmSync(lockDir, { recursive: true, force: true });
+        } catch {
+          // 清不掉也让原始错误先抛出（残留目录之后按过期残件被回收）
         }
-      }
-      // gone（无锁可清）：直接落位
-      let placed = false;
-      try {
-        placed = await placeClaim();
-      } catch (err9) {
-        throw channelError("sendLock", err9, { pressed: false });
-      }
-      if (placed) return token;
-      // link 时别人已落位：读内容确认新鲜；还是过期再来一轮
-      try {
-        const holder3 = JSON.parse(await fs.readFile(d.lockFile, "utf8"));
-        if (!(typeof holder3.at === "number" && d.wallNow() - holder3.at >= d.lockStaleMs)) {
-          throw failErr("SEND_LOCKED", "另一个发送流程正在用这个通道（锁未过期）——不并发写同一个 composer", {
-            lockFile: d.lockFile,
-          });
-        }
-        continue;
-      } catch (err10) {
-        if (err10 && err10.code === "SEND_LOCKED") throw err10;
-        continue;
+        throw channelError("sendLock", err, { pressed: false });
       }
     }
+    // ② 目录在位：判新鲜
+    const j = await judgeHolder();
+    if (j.state === "gone") continue; // 目录没了（别的回收者清了场还没落位）：直接重试落位
+    if (j.state === "fresh") {
+      throw failErr("SEND_LOCKED", "另一个发送流程正在用这个通道（锁未过期）——不并发写同一个 composer", {
+        lockFile: lockDir,
+      });
+    }
+    // ③ 过期：拿回收权门 → 门内重核验 → 接管
+    const gate = await acquireRecycleGate();
+    if (!gate.held) continue; // 门被活着的回收者占着：下一轮
+    try {
+      // 门内重核验（其他回收者被门排除、创建者被 EEXIST 排除；这一步是 fail-closed 的最后一道）：
+      // 已新鲜 → 按占用退出；没了 → 别的回收者清了场，走落位；仍过期 → 接管。
+      const j2 = await judgeHolder();
+      if (j2.state === "fresh") {
+        throw failErr("SEND_LOCKED", "另一个发送流程正在用这个通道（锁未过期）——不并发写同一个 composer", {
+          lockFile: lockDir,
+        });
+      }
+      if (j2.state === "gone") continue;
+      const res = takeOverStaleDirLock(syncIo, {
+        lockDir,
+        trashDir: lockDir + ".trash." + token,
+        holderPath,
+        judgedToken: j2.token,
+        judgedAt: j2.at,
+        lockStaleMs: d.lockStaleMs,
+        wallNow: d.wallNow,
+        myContent: content,
+      });
+      if (!res.won) {
+        // 让位（创建者持有／物归原主）：恰一个有效持有者，不是我——按占用如实退出
+        throw failErr("SEND_LOCKED", "另一个发送流程正在用这个通道（锁未过期）——不并发写同一个 composer", {
+          lockFile: lockDir,
+        });
+      }
+      return token;
+    } catch (err) {
+      if (err && err.code === "ENOENT") continue; // 判定与搬走之间目录没了（持有者恰好放完锁）：放门重试落位
+      if (err && (err.code === "SEND_LOCKED" || err.code === "CHANNEL_ERROR")) throw err;
+      throw channelError("sendLock", err, { pressed: false });
+    } finally {
+      await gate.release();
+    }
   }
-  throw failErr("SEND_LOCKED", "抢锁三次都没拿到——不发送", { lockFile: d.lockFile });
+  throw failErr("SEND_LOCKED", "抢锁三次都没拿到——不发送", { lockFile: lockDir });
 }
 
-// 导出锁原语供并发竞争测试直用（生产路径只经 sendVerified）。
-export { acquireSendLock, releaseSendLock };
+// 导出锁原语供并发竞争测试直用（生产路径只经 sendVerified）；接管核心供可注入 io 的确定性交错测试直用。
+export { acquireSendLock, releaseSendLock, takeOverStaleDirLock };
 
 async function releaseSendLock(d, token) {
+  const holderPath = path.join(d.lockFile, "holder.json");
   try {
-    const holder = JSON.parse(await fs.readFile(d.lockFile, "utf8"));
-    if (holder && holder.token === token) await fs.unlink(d.lockFile);
+    const holder = JSON.parse(await fs.readFile(holderPath, "utf8"));
+    if (holder && holder.token === token) {
+      await fs.unlink(holderPath);
+      await fs.rmdir(d.lockFile); // 只删得动空目录：里面若有别人的东西就留下现场，绝不 rm -rf
+    }
   } catch {
-    // 锁已不在（或已被过期接管）：不是我们的锁了，不动
+    // 锁已不在／holder 读不到（已被过期接管，或目录不在）：不是我们的锁了，不动
   }
 }
 
@@ -923,12 +1030,14 @@ export async function waitForReply(tab, opts, deps) {
   let prevReply = t0.lastReply;
   // 超时时把「已经看到什么」如实带回，调用方据此决定，不必再读一遍页面。
   let lastSeen = { reply: t0.lastReply, repliesAfterLastUser: t0.repliesAfterLastUser };
+  let lastStructureReason = null; // 流式期结构暂态的最新一次（LEAD 五审判词：超时带回最后的 reason）
   const timedOut = () => ({
     done: false,
     reason: "timeout",
     checkTimesMs,
     lastReplyAfterLastUser: lastSeen.reply,
     repliesAfterLastUser: lastSeen.repliesAfterLastUser,
+    ...(lastStructureReason ? { lastStructureReason } : {}),
   });
 
   for (;;) {
@@ -941,10 +1050,20 @@ export async function waitForReply(tab, opts, deps) {
       // 锚点与结构每轮都核对（LEAD 2026-11-29 二审 P1）：等待期间别写入者插话就立刻如实报，不认领别人的回复
       turns = await readTurnsChecked(tab, "waitForReplyCheck", o.anchor);
     } catch (err) {
-      // 模块自身的判别错误 → 如实带 reason 返回；其余一律是页面通道异常 → CHANNEL_ERROR，绝不吞成「没有回复」。
       const code = err && err.code;
-      if (code === "ANCHOR_MISMATCH" || code === "TURN_LABELS_NOT_FOUND" || code === "TURN_STRUCTURE_UNEXPECTED") {
-        return { done: false, reason: code === "ANCHOR_MISMATCH" ? "anchorMismatch" : code, checkTimesMs };
+      if (code === "ANCHOR_MISMATCH") {
+        // 锚点对不上＝归属存疑：立即终止，绝不继续等（LEAD 五审判词）
+        return { done: false, reason: "anchorMismatch", checkTimesMs };
+      }
+      if (code === "TURN_LABELS_NOT_FOUND" || code === "TURN_STRUCTURE_UNEXPECTED") {
+        // 流式生成期间的 DOM 暂态（LEAD 五审判词裁定）：generating===true 时在预算内继续轮询，
+        // 结构恢复后照常核对锚点与稳定性；generating===false 时的结构异常仍然立即如实返回。
+        if (state && state.generating === true) {
+          lastStructureReason = code;
+          await d.sleep(step);
+          continue;
+        }
+        return { done: false, reason: code, checkTimesMs, lastStructureReason };
       }
       // W4 读失败 ≠ 没有回复：显式通道错误，不吞。
       return { done: false, code: "CHANNEL_ERROR", stage: "waitForReplyCheck", checkTimesMs, lastReplyAfterLastUser: lastSeen.reply };

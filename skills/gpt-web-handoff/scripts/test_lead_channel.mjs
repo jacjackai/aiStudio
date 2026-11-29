@@ -22,6 +22,7 @@ import {
   installSignalCleanup,
   acquireSendLock,
   releaseSendLock,
+  takeOverStaleDirLock,
 } from "./lead_channel.mjs";
 import composerVerify from "../../chatgpt-web-composer-inject/scripts/composer_verify.js";
 const { readComposerDom, turnThinkingOn } = composerVerify;
@@ -969,22 +970,24 @@ test("发送锁（单写者）：拿到才发、成功与失败都放锁、新�
   const dir = tmpDir();
   try {
     const lf = path.join(dir, "send.lock");
+    const holderPath = path.join(lf, "holder.json"); // 锁＝目录，持有信息在目录内的 holder.json
     // 成功路径放锁
     const page = makePage();
     const comp = makeComposer(page, { paras: [paraOf(tnode(MSG))], innerText: MSG });
     page.composers = [comp];
     wireSend(page, comp, MSG);
     await sendVerified(makeTab(page), MSG, { lockFile: lf, stableIntervalMs: 1, stableMaxReads: 2 });
-    assert.equal(fs.existsSync(lf), false, "发送成功后锁应已释放");
+    assert.equal(fs.existsSync(lf), false, "发送成功后锁目录应已释放");
     // 新鲜锁：拒绝发送
-    fs.writeFileSync(lf, JSON.stringify({ token: "someone-else", at: Date.now(), pid: 1 })); // 新鲜：内容里的 at 是现在
+    fs.mkdirSync(lf);
+    fs.writeFileSync(holderPath, JSON.stringify({ token: "someone-else", at: Date.now(), pid: 1 })); // 新鲜：内容里的 at 是现在
     const page2 = makePage();
     const comp2 = makeComposer(page2, { paras: [paraOf(tnode(MSG))], innerText: MSG });
     page2.composers = [comp2];
     await rejectsCode(sendVerified(makeTab(page2), MSG, { lockFile: lf, stableIntervalMs: 1, stableMaxReads: 2, evidenceMaxMs: 0, evidenceStepMs: 1 }), "SEND_LOCKED");
     assert.equal(page2.getByRoleCalls, 0, "拿不到锁就不碰页面");
     // 过期锁：接管并发送
-    fs.writeFileSync(lf, JSON.stringify({ token: "someone-else", at: Date.now() - 660000, pid: 1 })); // 过期：内容里的 at 是 11 分钟前
+    fs.writeFileSync(holderPath, JSON.stringify({ token: "someone-else", at: Date.now() - 660000, pid: 1 })); // 过期：内容里的 at 是 11 分钟前
     wireSend(page2, comp2, MSG);
     await sendVerified(makeTab(page2), MSG, { lockFile: lf, lockStaleMs: 600000, stableIntervalMs: 1, stableMaxReads: 2, evidenceMaxMs: 0, evidenceStepMs: 1 });
     assert.equal(fs.existsSync(lf), false);
@@ -2043,7 +2046,8 @@ test("发送锁并发竞争：过期锁被多个发送者同时接管时，最�
   const dir = tmpDir();
   try {
     const lf = path.join(dir, "send.lock");
-    fs.writeFileSync(lf, JSON.stringify({ token: "someone-else", at: Date.now() - 660000, pid: 1 })); // 过期锁
+    fs.mkdirSync(lf);
+    fs.writeFileSync(path.join(lf, "holder.json"), JSON.stringify({ token: "someone-else", at: Date.now() - 660000, pid: 1 })); // 过期锁
     const deps = { lockFile: lf, lockStaleMs: 600000, wallNow: () => Date.now(), sleep: (ms) => new Promise((r) => setTimeout(r, ms)) };
     // 8 个竞争者同时接管过期锁，赢家持锁不放：恰好一个得手
     const results = await Promise.allSettled(
@@ -2054,7 +2058,7 @@ test("发送锁并发竞争：过期锁被多个发送者同时接管时，最�
     assert.equal(winners.length, 1, `恰好一个得手（实得 ${winners.length}）`);
     assert.equal(locked.length, 7, `其余 7 个 SEND_LOCKED（实得 ${locked.length}）`);
     assert.equal(results.filter((r) => r.status === "rejected" && r.reason.code !== "SEND_LOCKED").length, 0, "不应有别的失败形态");
-    const st = JSON.parse(fs.readFileSync(lf, "utf8"));
+    const st = JSON.parse(fs.readFileSync(path.join(lf, "holder.json"), "utf8"));
     assert.equal(st.token, winners[0].value, "锁里登记的是赢家的 token");
     // 赢家放锁后，下一个竞争者能正常拿到
     await releaseSendLock(deps, winners[0].value);
@@ -2066,29 +2070,215 @@ test("发送锁并发竞争：过期锁被多个发送者同时接管时，最�
   }
 });
 
-test("回收权门被崩溃占用者留死：过期门可收回重占（LEAD 四审 P2）", async () => {
+test("回收权门：死门收回重占、坏 JSON 门先 unlink 再重占、新鲜门不收回（LEAD 五审判词 P2）", async () => {
   const dir = tmpDir();
   try {
     const lf = path.join(dir, "send.lock");
+    const holderPath = path.join(lf, "holder.json");
     const gate = lf + ".recycle";
-    fs.writeFileSync(lf, JSON.stringify({ token: "someone-else", at: Date.now() - 660000, pid: 1 }));
-    // 门被一个崩溃的回收者留下：内容新鲜但占用者早已不在
+    const seedStale = () => {
+      fs.mkdirSync(lf);
+      fs.writeFileSync(holderPath, JSON.stringify({ token: "someone-else", at: Date.now() - 660000, pid: 1 }));
+    };
+    const acquire = () =>
+      acquireSendLock({ lockFile: lf, lockStaleMs: 600000, wallNow: () => Date.now(), sleep: (ms) => new Promise((r) => setTimeout(r, 5)) });
+    // 门被一个崩溃的回收者留下：内容里的 at 已死（持门进程死亡，心跳随之死）→ 收回重占成功
+    seedStale();
     fs.writeFileSync(gate, JSON.stringify({ at: Date.now() - 20000, token: "dead-recycler" }));
-    const token = await acquireSendLock({ lockFile: lf, lockStaleMs: 600000, wallNow: () => Date.now(), sleep: (ms) => new Promise((r) => setTimeout(r, 5)) });
-    const lock = JSON.parse(fs.readFileSync(lf, "utf8"));
-    assert.equal(lock.token, token, "过期锁被接管");
+    const token = await acquire();
+    assert.equal(JSON.parse(fs.readFileSync(holderPath, "utf8")).token, token, "过期锁被接管");
     assert.equal(fs.existsSync(gate), false, "死门已被收回（放锁路径清理）");
+    // 坏 JSON 门（崩溃残留）：先 unlink 再重占——只置「门没了」不删文件的话，下一轮 O_EXCL 仍然 EEXIST
+    fs.rmSync(lf, { recursive: true, force: true });
+    seedStale();
+    fs.writeFileSync(gate, "garbage{");
+    const token2 = await acquire();
+    assert.equal(JSON.parse(fs.readFileSync(holderPath, "utf8")).token, token2, "坏门被清掉后接管成功");
+    assert.equal(fs.existsSync(gate), false, "坏门已清、我自己的门已放");
     // 对照：新鲜门（占用者活着）→ 不收回 → 抢锁被拒
-    fs.writeFileSync(lf, JSON.stringify({ token: "someone-else", at: Date.now() - 660000, pid: 1 }));
+    fs.rmSync(lf, { recursive: true, force: true });
+    seedStale();
     fs.writeFileSync(gate, JSON.stringify({ at: Date.now(), token: "alive-recycler" }));
-    await rejectsCode(
-      acquireSendLock({ lockFile: lf, lockStaleMs: 600000, wallNow: () => Date.now(), sleep: (ms) => new Promise((r) => setTimeout(r, 1)) }),
-      "SEND_LOCKED"
-    );
+    await rejectsCode(acquire(), "SEND_LOCKED");
     assert.equal(fs.existsSync(gate), true, "新鲜门不被收回");
+    assert.equal(JSON.parse(fs.readFileSync(gate, "utf8")).token, "alive-recycler", "新鲜门原样保留");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("门心跳与自身所有权：放门后 interval 全部清掉，门文件不再被复活（LEAD 五审判词 P2）", async () => {
+  const dir = tmpDir();
+  try {
+    const lf = path.join(dir, "send.lock");
+    const holderPath = path.join(lf, "holder.json");
+    const gate = lf + ".recycle";
+    fs.mkdirSync(lf);
+    fs.writeFileSync(holderPath, JSON.stringify({ token: "someone-else", at: Date.now() - 660000, pid: 1 }));
+    const token = await acquireSendLock({
+      lockFile: lf,
+      lockStaleMs: 600000,
+      wallNow: () => Date.now(),
+      sleep: (ms) => new Promise((r) => setTimeout(r, 5)),
+      lockGateHeartbeatMs: 5, // 心跳调快：若有 interval 泄漏，几十毫秒内就会把门文件写回来
+    });
+    assert.equal(JSON.parse(fs.readFileSync(holderPath, "utf8")).token, token, "接管得手");
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(fs.existsSync(gate), false, "放门后心跳已停：泄漏的 interval 会把门文件写回来");
+    // 放锁之后通道仍然可用（门没有被残留心跳占住）
+    await releaseSendLock({ lockFile: lf }, token);
+    const next = await acquireSendLock({ lockFile: lf, lockStaleMs: 600000, wallNow: () => Date.now(), sleep: (ms) => new Promise((r) => setTimeout(r, 5)) });
+    await releaseSendLock({ lockFile: lf }, next);
+    assert.equal(fs.existsSync(lf), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---------- 接管核心的确定性交错测试（可注入内存 io；真实 fs 的原语语义照 POSIX 模拟） ----------
+
+// 极简文件世界：Map<路径, {type:"dir"} | {type:"file", content}>。rename／rm 按「前缀子树」搬／删；
+// rename 的目标语义照 POSIX：目标是空目录 → 覆盖成功，目标是非空目录 → ENOTEMPTY，源不在 → ENOENT。
+// hooks＝{ mkdir/read/rename/rm/write: 在对应操作前先执行（用例在里面编排别人的交错动作） }。
+function makeMemIo(world, hooks = {}) {
+  const errOf = (code) => Object.assign(new Error(code), { code });
+  const isDir = (p) => world.get(p) && world.get(p).type === "dir";
+  const subtree = (p) => [...world.keys()].filter((k) => k === p || k.startsWith(p + "/"));
+  const nonEmpty = (p) => subtree(p).some((k) => k !== p);
+  return {
+    existsSync: (p) => world.has(p),
+    mkdirSync: (p) => {
+      if (hooks.mkdir) hooks.mkdir(p);
+      if (world.has(p)) throw errOf("EEXIST");
+      world.set(p, { type: "dir" });
+    },
+    writeFileSync: (p, content) => {
+      if (hooks.write) hooks.write(p, content);
+      world.set(p, { type: "file", content: String(content) });
+    },
+    readFileSync: (p) => {
+      if (hooks.read) hooks.read(p);
+      const e = world.get(p);
+      if (!e || e.type !== "file") throw errOf("ENOENT");
+      return e.content;
+    },
+    renameSync: (from, to) => {
+      if (hooks.rename) hooks.rename(from, to);
+      if (!world.has(from)) throw errOf("ENOENT");
+      if (world.has(to)) {
+        if (!isDir(from) || !isDir(to)) throw errOf(isDir(to) ? "EISDIR" : "ENOTDIR");
+        if (nonEmpty(to)) throw errOf("ENOTEMPTY"); // 对非空目录 rename 必失败：恢复路径的天然屏障
+        world.delete(to); // 目标是空目录：覆盖成功
+      }
+      for (const k of subtree(from)) {
+        world.set(to + k.slice(from.length), world.get(k));
+        world.delete(k);
+      }
+    },
+    rmSync: (p) => {
+      if (hooks.rm) hooks.rm(p);
+      for (const k of subtree(p)) world.delete(k);
+    },
+  };
+}
+
+// 世界里放一把锁：锁目录＋holder.json
+function seedLock(world, lockDir, holder) {
+  world.set(lockDir, { type: "dir" });
+  world.set(lockDir + "/holder.json", { type: "file", content: JSON.stringify(holder) });
+}
+
+// 交错用例的公共参数：A＝接管者（myContent 的 token 是 "A"），judged＝它判定时的那把过期锁
+const LOCK_A = {
+  lockDir: "/w/send.lock",
+  trashDir: "/w/send.lock.trash.A",
+  holderPath: "/w/send.lock/holder.json",
+  judgedToken: "old",
+  judgedAt: 340000, // 1000000 - 660000：按权威 at 判过期
+  lockStaleMs: 600000,
+  wallNow: () => 1000000,
+  myContent: JSON.stringify({ token: "A", at: 1000000, pid: 1 }),
+};
+const trashLeft = (world) => [...world.keys()].some((k) => k.includes(".trash."));
+
+test("接管核心交错 a（LEAD 五审判词原交错）：A 搬走后在 mkdir 前被创建者抢位 → A 让位，恰一个持有者", () => {
+  const world = new Map();
+  seedLock(world, LOCK_A.lockDir, { token: "old", at: 340000, pid: 9 });
+  // A 的 mkdir 钩子（暂停点）：先模拟 B 的完整恢复——世界里出现 B 的新 holder——A 恢复后 mkdir 必 EEXIST
+  const io = makeMemIo(world, {
+    mkdir: (p) => {
+      if (p === LOCK_A.lockDir) {
+        world.set(LOCK_A.lockDir, { type: "dir" });
+        world.set(LOCK_A.holderPath, { type: "file", content: JSON.stringify({ token: "B", at: 1000000, pid: 2 }) });
+      }
+    },
+  });
+  const r = takeOverStaleDirLock(io, LOCK_A);
+  assert.equal(r.won, false);
+  assert.equal(r.how, "creator-interleaved");
+  assert.equal(r.theirs.token, "B", "读到的是创建者 B 的新鲜 holder");
+  // 恰一个持有者（B），A 的 trash 被清
+  assert.equal(JSON.parse(world.get(LOCK_A.holderPath).content).token, "B");
+  assert.equal(trashLeft(world), false);
+});
+
+test("接管核心交错 b：A 迟到搬走 B 的新目录 → restore 遇非空目录 ENOTEMPTY → trash 清掉、B 的锁完好", () => {
+  const world = new Map();
+  seedLock(world, LOCK_A.lockDir, { token: "B", at: 1000000, pid: 2 }); // A 判定的是 old，世界已被 B 换新
+  // A 的读钩子（门内核验读 trash holder 时＝暂停点）：模拟 B 重建了非空目录（mkdir＋holder 已写）
+  const io = makeMemIo(world, {
+    read: (p) => {
+      if (p === LOCK_A.trashDir + "/holder.json") {
+        world.set(LOCK_A.lockDir, { type: "dir" });
+        world.set(LOCK_A.holderPath, { type: "file", content: JSON.stringify({ token: "B2", at: 1000000, pid: 2 }) });
+      }
+    },
+  });
+  const r = takeOverStaleDirLock(io, LOCK_A);
+  assert.equal(r.won, false);
+  assert.equal(r.how, "creator-holds");
+  // B 的锁完好（恢复没有覆盖它），A 的 trash 被清
+  assert.equal(JSON.parse(world.get(LOCK_A.holderPath).content).token, "B2");
+  assert.equal(trashLeft(world), false);
+});
+
+test("接管核心交错 c：restore 遇空目录（创建者还没写完）→ rename 覆盖成功，创建者的 holder 写进恢复的目录", () => {
+  const world = new Map();
+  seedLock(world, LOCK_A.lockDir, { token: "B", at: 1000000, pid: 2 });
+  // A 的读钩子（暂停点）：模拟 B 重建了空目录（mkdir 了、holder 还没写）
+  const io = makeMemIo(world, {
+    read: (p) => {
+      if (p === LOCK_A.trashDir + "/holder.json") world.set(LOCK_A.lockDir, { type: "dir" }); // 空：没有 holder
+    },
+  });
+  const r = takeOverStaleDirLock(io, LOCK_A);
+  assert.equal(r.won, false);
+  assert.equal(r.how, "restore-empty");
+  // restore 把 A 搬走的目录（B 的新 holder）放回原位；创建者随后的 holder 写入落在恢复后的目录 → 创建者持有
+  assert.equal(JSON.parse(world.get(LOCK_A.holderPath).content).token, "B");
+  world.set(LOCK_A.holderPath, { type: "file", content: JSON.stringify({ token: "B-final", at: 1000000, pid: 2 }) });
+  assert.equal(JSON.parse(world.get(LOCK_A.holderPath).content).token, "B-final");
+  assert.equal(trashLeft(world), false);
+});
+
+test("接管核心交错 d：正常接管——token 与过期都对 → A 得手、trash 清掉", () => {
+  const world = new Map();
+  seedLock(world, LOCK_A.lockDir, { token: "old", at: 340000, pid: 9 });
+  const r = takeOverStaleDirLock(makeMemIo(world), LOCK_A);
+  assert.equal(r.won, true);
+  assert.equal(r.how, "took-over");
+  assert.equal(JSON.parse(world.get(LOCK_A.holderPath).content).token, "A", "我的 holder 落位");
+  assert.equal(trashLeft(world), false);
+});
+
+test("接管核心交错 e：残件目录（holder 读不到、按目录 mtime 判过期）→ 接管成立，恰一个持有者", () => {
+  const world = new Map();
+  world.set(LOCK_A.lockDir, { type: "dir" }); // 崩溃残件：有目录、没 holder
+  const a = { ...LOCK_A, judgedToken: null, judgedAt: 340000 }; // judgedAt＝判定时的目录 mtime
+  const r = takeOverStaleDirLock(makeMemIo(world), a);
+  assert.equal(r.won, true);
+  assert.equal(JSON.parse(world.get(LOCK_A.holderPath).content).token, "A");
+  assert.equal(trashLeft(world), false);
 });
 
 test("锁跨进程竞争（LEAD 四审 P2）：5 个独立进程同时接管同一把过期锁——恰好 1 个得手，无残件", { timeout: 120000 }, async () => {
@@ -2097,7 +2287,8 @@ test("锁跨进程竞争（LEAD 四审 P2）：5 个独立进程同时接管同�
     const dir = tmpDir();
     try {
       const lf = path.join(dir, "send.lock");
-      fs.writeFileSync(lf, JSON.stringify({ token: "someone-else.r" + round, at: Date.now() - 660000, pid: 1 }));
+      fs.mkdirSync(lf);
+      fs.writeFileSync(path.join(lf, "holder.json"), JSON.stringify({ token: "someone-else.r" + round, at: Date.now() - 660000, pid: 1 }));
       const stopFile = path.join(dir, "stop");
       const children = Array.from({ length: 5 }, (_, i) =>
         spawn(process.execPath, [childScript, lf, path.join(dir, `r${i}.json`), stopFile], { stdio: "ignore" })
@@ -2125,9 +2316,9 @@ test("锁跨进程竞争（LEAD 四审 P2）：5 个独立进程同时接管同�
       // 放行赢家放锁，等全部退出
       fs.writeFileSync(stopFile, "");
       await Promise.all(exits);
-      assert.equal(fs.existsSync(lf), false, `第 ${round} 轮：赢家放锁后锁文件已删`);
-      const leftovers = fs.readdirSync(dir).filter((f) => f.includes(".claim.") || f.includes(".recycle"));
-      assert.deepEqual(leftovers, [], `第 ${round} 轮：无 claim／recycle 残件`);
+      assert.equal(fs.existsSync(lf), false, `第 ${round} 轮：赢家放锁后锁目录已删`);
+      const leftovers = fs.readdirSync(dir).filter((f) => f.includes(".claim.") || f.includes(".recycle") || f.includes(".trash."));
+      assert.deepEqual(leftovers, [], `第 ${round} 轮：无 claim／recycle／trash 残件`);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

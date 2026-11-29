@@ -217,8 +217,8 @@ BSK_SCOPE=bjql bsk step --session bjql --context <ctx> --action click --params "
 
 1. **轮次锚点按 DOM 结构，不按消息原文，也不依赖标签名**。每轮开头是一个「叶子元素、文字恰为『你说：』／『ChatGPT 说：』」的元素（真页面 2026-11-29 三次核对：它会在 `<h4 class="sr-only">` 与 `<span class="…conversation-print…sr-only">` 之间变），每轮恰好一个，正文与标签同容器；找不到这套结构就显式报错（`TURN_LABELS_NOT_FOUND`／`TURN_STRUCTURE_UNEXPECTED`），不退化成猜。`sendVerified` 返回 `anchor`（`anchor.userText`＝最后一个用户轮次的正文**全文**，不截 80 字——前缀会碰撞），`waitForReply`／`extractReply` 每轮轮询都带它核对「最后一个用户轮次确实是那条」；对抗用例：基线后插入前 80 字相同、后缀不同的消息 → `anchorMismatch`，不认领它的回复。消息里**别出现单独成行的「你说：」／「ChatGPT 说：」**（会渲染成标题、破坏轮次判定，模块 fail-closed）；**不要连续重发两条完全相同的消息**（送达证据分不出来）。
 2. **送达证据**＝composer 已清空＋（最后一个回复之后的用户轮次比发送前多 1，或回复已挂出且最后一个用户轮次确实是新的一条）；取证要「时间预算用尽**且**至少看够 3 轮」。证据不成立 → `SEND_UNCONFIRMED`，绝不重发。
-3. **发送锁的落位是原子门**：创建＝`open(wx)`（锁在位时必然 EEXIST——创建者进不来）；落位＝claim 临时件（内容先写好）＋ `fs.link` 原子落位（目标已存在即 EEXIST，得手者唯一）；新鲜度以锁内容里的 `at` 为权威（读不到内容再退回 mtime）。过期锁不在这里清——回收只走下条的三件套。
-4. **过期锁的回收是跨进程无洞的三件套**：**回收权门**（`lockFile + ".recycle"`，O_EXCL）串行化所有回收者；门内**重新核验**过期（核验与 unlink 之间既没有别的回收者——门串行，也没有创建者——锁在位则创建者必然 EEXIST）；**unlink＋link 落位**（得手者唯一）。崩溃的占用者留下的死门可收回重占（门内容带 at，过期即收回；新鲜门不收回——有对照用例）。`placeClaim` 的 EEXIST 分支即清 `.claim.*` 残件，成败路径无残件。**不再有 rename 清场**——四审判词指出同步屏障堵不住跨进程竞态，rename 整体废弃。
+3. **发送锁是目录锁，落位＝mkdir 原子创建**：同一时刻只允许一个写者——目录创建成功即得手（锁已在位必然 EEXIST，得手者唯一）；新鲜度以锁内 `at` 为权威。过期锁不在这里清——回收只走下条的目录锁三件套。
+4. **过期锁的回收＝目录锁三件套（跨进程无洞）**，五审判词指出的「迟到者抢走门」交错已按此堵住：**回收权门**（`.recycle`，O_EXCL）＋**心跳**——持门期间每秒重写门内 `at`，其他回收者只在门 at 距今 >5 秒＝持有者进程死亡时才收回重占（活门抢不走，死门可收回重占）；门内**重新核验**过期（核验与搬走之间既没有别的回收者——门串行，也没有创建者——锁在位则创建者必然 EEXIST）；**目录 rename 原子搬走**过期锁＋同步核验＋mkdir 落位（得手者唯一；四审废弃的是文件级 rename 清场，本版回收由目录级 rename 把过期锁整体原子搬走）。恢复路径靠目录 rename 的 ENOTEMPTY 天然屏障收敛到「恰一个有效持有者」。确定性交错测试用可注入 io 的接管核心（`takeOverStaleDirLock`）模拟四类交错——原交错恢复／迟到搬走别人新目录／restore 遇空目录／正常接管；另有 5 独立进程×3 轮的真实 OS 确认（见实测表）。
 5. **续接只认横幅容器**：先定位「聊天上下文已用完」标题（恰好一个），从它往上找含「新聊天」的最近容器，只在该容器里数和点；标题不唯一／容器定位不到／目标不唯一都有独立错误码。
 6. **看门狗时钟**：`os.uptime()` 在 macOS 是墙钟算的（`time(NULL) − KERN_BOOTTIME`），机器睡它也走——不能用它判休眠。签到经 python3 读 `CLOCK_MONOTONIC`（记相邻检查的实际起始，跨进程可比）与 `CLOCK_UPTIME_RAW`（手册语义：睡眠时不增长）交叉核对；对不上（或读不到）→ `clockSkew`，一律计违规。**如实边界**：「睡眠时不增长」是手册语义，本机这次开机以来没睡过、无法实证——`clockSkew:false` 表示「没发现对不上」，不是「机器一定没睡过」。防休眠靠 caffeinate，不靠这条检测。`platformClockProbe()` 用多个独立 python3 进程核「跨进程可比、增量与墙钟一致」。
 7. **间隔纪律（T5 严格小于）**：`maxGapMs` 默认 240000，配置值必须 <300000（恰好等于也算迟到）；`pollMs` 是给调用方排程的建议值，必须 <maxGap。每次签到还核验 caffeinate：没有有效 PID（缺失／非法）显式报 `missing` 并计违规，不报健康；PID 在时核验进程仍在、命令行身份与登记一致（不在／探测不了／被替换／没登记身份都显式报告并计违规）。
@@ -228,9 +228,9 @@ BSK_SCOPE=bjql bsk step --session bjql --context <ctx> --action click --params "
 
 | 路径 | 实测结果 |
 |---|---|
-| `sendVerified`（返工后） | 2026-11-29 通过：新对话首条消息 `sent:true`（思考开关默认关，模块打开并复读确认；两个 URL 被链接化、正文归一化；总耗时 1.7 秒）。同日第二次真实敲门（01b38ac 版）报 `SEND_UNCONFIRMED`——消息其实送达一次、模块没重发，根因是该页面状态下 `<h4>` 标签整个从 DOM 消失（轮次结构认不出，fail-closed 正确），由此做了标签名无关的第三次修正；修正版（683c755）已在真页面一次通过：`sent:true`、证据 `how=turn-after-last-reply`、全文 anchor 取出、总耗时约 4 秒——即 LEAD 三审判词认可的「本条消息已抵达」那次发送的对账三件套。a4dfc90 版真页面**再次**一次通过（`sent:true`、证据同构、全文 anchor、约 4 秒）——两次真实发送均为一次取证成立。 |
+| `sendVerified`（返工后） | 2026-11-29 通过：新对话首条消息 `sent:true`（思考开关默认关，模块打开并复读确认；两个 URL 被链接化、正文归一化；总耗时 1.7 秒）。同日第二次真实敲门（01b38ac 版）报 `SEND_UNCONFIRMED`——消息其实送达一次、模块没重发，根因是该页面状态下 `<h4>` 标签整个从 DOM 消失（轮次结构认不出，fail-closed 正确），由此做了标签名无关的第三次修正；修正版（683c755）已在真页面一次通过：`sent:true`、证据 `how=turn-after-last-reply`、全文 anchor 取出、总耗时约 4 秒——即 LEAD 三审判词认可的「本条消息已抵达」那次发送的对账三件套。a4dfc90 版真页面**再次**一次通过（`sent:true`、证据同构、全文 anchor、约 4 秒）；ebb97e7 版真页面第三次发送一次取证成立（`sent:true`、证据同构、全文 anchor、约 3.9 秒）——三次真实发送均为一次取证成立。 |
 | `continueThread` | 2026-11-29 通过（返工前的实现）：横幅「新聊天」恰好 1 个 → 点击 → 2.5 秒后 URL 变、页面出现「接续自」。返工后限定容器版本未在真页面再跑。 |
-| `waitForReply` | 2026-11-29 用全文锚点在真页面等 LEAD 第三轮复审的真实到达窗口：跨两次调用共 28 次检查，流式生成中与一次瞬时结构异常期间两处如实 fail-closed（未猜、未误判命中），回复完成后用同一锚点 `extractReply` 交叉提取成功（2183 字）。「等一条真正新到达的回复并 done:true 命中」待下一轮回复（LEAD 四审）补。四审回复的真实到达窗口同样跑了两轮等待（12＋10 次检查），第二次又遇流式期的瞬时结构异常如实返回 `TURN_STRUCTURE_UNEXPECTED`——「新到达回复 done:true 命中」继续挂起待下一轮回复补；该行为（流式期可能瞬时异常并如实返回）与页面事实第 8 条一致，是否改为「流式期继续轮询、超时才带 reason 返回」属设计取舍，待 LEAD 裁。 |
+| `waitForReply` | **流式期等待语义已由 LEAD 五审判词裁定**：`generating===true` 时的结构异常在预算内继续轮询（结构恢复后照常核对锚点与稳定性），`generating===false` 的结构异常仍立即如实返回；基线阶段结构异常仍立即 fail-closed；`ANCHOR_MISMATCH` 立即终止；超时带回最后的结构异常 reason（`lastStructureReason`）。真页面到达窗口：三审窗口跨两次调用共 28 次检查，流式生成中与一次瞬时结构异常期间如实 fail-closed（当时语义，未猜、未误判命中），回复完成后用同一锚点 `extractReply` 交叉提取成功（2183 字）；四审回复窗口 12＋10 次检查，第二次遇流式期的瞬时结构异常如实返回 `TURN_STRUCTURE_UNEXPECTED`；五审回复窗口 11＋15 次检查，第二次又遇流式期异常如实返回——该行为按上述裁定已改。「等一条真正新到达的回复并 done:true 命中」继续挂起，待下一轮回复补。 |
 | `readTurns`（标签名无关版） | 2026-11-29 在真页面核对：labels 4、轮次序列 UAUA、`containersOk` true、锚点取出敲门全文。 |
 | 看门狗 | 2026-11-29 真进程六步全绿：release（真 SIGTERM＋确认退出、`already-gone` 如实报）、arm（真 caffeinate＋核身份＋记时钟）、checkIn（按时、mono/awake 与墙钟三方吻合）。签到超时 1 次（间隔 683 秒，如实计违规——那次是 EXEC 前台跑了一条十几分钟的命令）。`installSignalCleanup` 未在真页面宿主进程上实测——真实独立子进程信号测试已覆盖（SIGINT／SIGTERM × 有／无宿主处理器，CI 可跑）。 |
 | `platformClockProbe` | 2026-11-29 通过：4 个独立 python3 进程，mono／awake 与墙钟最大偏差 13.75ms。 |
@@ -245,7 +245,7 @@ BSK_SCOPE=bjql bsk step --session bjql --context <ctx> --action click --params "
 5. 新对话的标题就是第一条消息（消息原文在正文里会出现三次）；发出第一条消息后 URL 还会再变一次。
 6. 新对话的思考开关默认是关的；消息里的 URL 会被链接化（发送前按 composer_verify 规则归一化）。
 7. 页面 DOM 上没有稳定的角色标记（`data-message-author-role` 等）——轮次锚点只能靠「叶子元素＋文字恰为『你说：／ChatGPT 说：』」的结构，不靠标签名。
-8. LEAD 的回复流式生成期间，轮次容器结构可能瞬时异常（`containersOk` 短暂为 false，流完恢复）——模块如实 fail-closed，`waitForReply` 会带 reason 返回而不是猜。
+8. LEAD 的回复流式生成期间，轮次容器结构可能瞬时异常（`containersOk` 短暂为 false，流完恢复）——实测当时模块如实 fail-closed、`waitForReply` 带 reason 返回而不是猜；该暂态的等待语义已由五审判词裁定：generating 中继续轮询（细则见上 `waitForReply` 实测行）。
 
 **操作口径**（有了模块仍然成立）：`SEND_UNCONFIRMED` 不等于没发出——先只读核对现场（`extractReply`／`readThreadState`），绝不重发；可能超过一两分钟的命令放后台跑，否则会挡住 5 分钟签到；每一步先 `tab.url()` 核对。**等信号的裸脚本必须自己撑住事件循环**：arm 会 unref 它的 caffeinate 句柄、被包裹的 fn 是 pending promise——一个除信号外没有其他活句柄的裸脚本等信号时，事件循环会排空（Node 打 unsettled top-level await 警告进入空转），此后外部信号不再被处理；要自己加 interval 或真实工作撑住循环。**看门狗签到纪律已机械化**：深调试也会错过 5 分钟窗口（实测违规 6 次），改用后台每 180 秒自动签到的循环——机制管，不靠人记（作者令「工作多就多分几个 agent／机械化」精神）。**信号收尾若未能确认 caffeinate 退出**：拦截器会一直保留（外部信号被吞、进程保持存活、错误经 `INTERRUPTED` 的 `suppressed` 显式抛出）——调用方拿到这个错误后自行决定退出方式；这是防止「把清理尝试当清理成功」的代价。
 
