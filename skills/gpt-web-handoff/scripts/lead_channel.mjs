@@ -1,13 +1,18 @@
 // lead_channel —— ChatGPT 网页席（LEAD）× ZCode 内置浏览器通道的受测实现：
 // 页面适配器（pageFns）/ 流程（sendVerified、continueThread、waitForReply、extractReply）/ 看门狗。
 // 操作口径与页面事实的原文＝同技能 SKILL.md §3.5（C4—C11）；本模块是那份配方的代码化，
-// 判定逻辑一律复用 chatgpt-web-composer-inject/scripts/composer_verify.js 的导出
-// （正文读取 readComposerDom、全等校验 verifyComposer、思考开关 thinkingOn/turnThinkingOn、
-// 稳定读数 readUntilStable），不重造。
+// composer 正文读取、全等校验、思考开关一律复用 chatgpt-web-composer-inject/scripts/composer_verify.js，
+// 不重造。
 //
-// 【运行环境】只能跑在 ZCode 的 node 内核里：每个 js 调用都是全新内核——变量不保留、
-// 单次调用约 115 秒上限。所以任何「状态」要么一次调用内用完，要么落到文件（看门狗的 stateFile）。
-// 每次使用都重新 import 本模块（file:// 绝对路径），tab 对象由宿主给出：
+// 【轮次锚点：按 DOM 结构，不按消息原文】（2026-11-29 真页面核对）每一轮的开头是一个 <h4>，文字恰为
+// 「你说：」或「ChatGPT 说：」，轮次正文与它挂在同一个容器里。本模块一律按这个结构数轮次、取正文，
+// 不拿消息原文去页面正文里找——页面按 Markdown 渲染会改写原文（加粗、行内代码、自动链接），
+// 新对话的标题就是第一条消息（原文在正文里出现三次）。找不到这套结构就显式报错，不退化成猜。
+// 页面只会卸载「较早」的轮次，所以送达证据只看末尾：最后一个回复之后有几个用户轮次。
+//
+// 【运行环境】只能跑在 ZCode 的 node 内核里：每个 js 调用都是全新内核——变量不保留、单次调用约 115 秒。
+// 所以跨调用的状态一律落文件（看门狗的 stateFile、发送锁）。每次使用都重新 import 本模块
+// （file:// 绝对路径），tab 对象由宿主给出：
 //   tab.evaluate(pageFn, arg)  把自包含函数发到页面里执行（pageFns 的唯一用法）
 //   tab.playwright.getByRole("textbox", { name: "询问 ChatGPT" }) → fill / press("Enter")
 //   tab.url()                  当前 URL
@@ -15,39 +20,54 @@
 // 页面内点击一律在 pageFn 里用 el.click()。pageFns 的成员都写成具名函数表达式：
 // toString 出来是「function 名字(…) {…}」，宿主序列化时可直接当函数表达式求值。
 //
-// 【时钟（重要限制）】单次内核内的间隔一律用注入的 monotonicNow（默认 performance.now）度量。
-// 但每个 js 调用都是全新内核，各有一套单调时钟，跨内核没有可比的单调时钟——所以看门狗这种
-// 跨调用状态只能用墙钟（Date.now）记间隔，并用 os.uptime()（秒级，系统休眠时不走）交叉核对：
-// 墙钟间隔与 uptime 间隔对不上（差值超过容差）→ clockSkew:true，视为「未能证实按时」，
-// 绝不当成按时。看门狗把两套钟的读数都记进 stateFile（lastCheckWallMs / lastCheckUptimeMs）。
+// 【单写者】sendVerified 用一把排它锁文件保证同一时刻只有一个发送流程在写这个通道（作者手动输入或
+// 别的自动化并发写同一个 composer 时，轮次数无法唯一归属某一次发送——那是使用前提，模块管不到人）。
 //
 // 【错误模型】所有抛错带 code；页面读取抛异常一律包成 code=CHANNEL_ERROR（带 stage 阶段名），
 // 绝不把「读不到」当成「没发生」，任何失败路径都不按第二次 Enter、不重发。
 // pressed 的三种取值：true＝Enter 已按下；false＝还没走到按 Enter；"unknown"＝press 调用本身抛错，无法确定。
 //
-// 【送达证据（C4）】看两件与排版无关的事实：composer 已清空；发送前最后一条回复（锚点）之后的「你说：」
-// 恰好 1 个（消息正文里自带几个「你说：」就加几；线程里还没有回复时数全页的差值）。
-// 不拿「消息原文逐字出现在正文里」当判据——页面按 Markdown 渲染，加粗、行内代码都会改写文字；
-// 原文出现次数只作信息附带（occurrences）。
+// 【送达证据（C4）】看两件与排版无关的事实：composer 已清空；轮次结构认得出来（见【轮次锚点】），
+// 且「最后一个回复之后的用户轮次」恰好比发送前多 1，或回复已挂出、最后一个用户轮次确实是新的一条。
+// 发了两次的轮次数对不上，两种条件都不成立。已知局限：连续发送两条完全相同的消息时证据分不出来
+// （模块 fail-closed 报 SEND_UNCONFIRMED）——不要连续重发同一条消息。
 //
-// 【deps 注入点】defaultDeps() 是真实实现；测试注入假实现（假时钟、假 sleep、假进程）。
-//   sleep(ms) / monotonicNow() / wallNow() / uptimeSeconds()
-//   spawn(cmd, args, opts) / kill(pid, signal) / isAlive(pid) / cmdlineOf(pid)
+// 【看门狗的时钟】（LEAD 2026-11-29 复审 P1）跨内核没有可比的单调钟，os.uptime() 又是「当前墙钟 −
+// kern.boottime」算出来的墙钟量（机器休眠时照样前进），不能用它判断有没有睡过。所以每次签到经
+// python3 读系统时钟（readClock，可注入）：
+//   mono  ＝ CLOCK_MONOTONIC：单调时间戳，记每次检查的实际起始时刻，跨进程可比；
+//   awake ＝ CLOCK_UPTIME_RAW（Darwin）：按 clock_gettime(3) 手册「系统睡眠时不增长」，用来与 mono 交叉核对。
+// 相邻两次检查：mono 间隔 ≥ maxGapMs（必须严格小于 5 分钟）→ 迟到；mono 与 awake 对不上（中间睡过）、
+// 或 mono 与墙钟对不上（墙钟被拨动）→ clockSkew，同样计违规；读不到时钟 → clockSkew:null，
+// 等于「未能证实按时」，也计违规。绝不把对不上当成按时。
+// 【如实说明】「awake 在睡眠时不增长」是手册语义，本机是否如此只能在机器真的睡过之后核对；
+// clockSkew:false 的含义是「没发现对不上」，不是「机器一定没睡过」。防休眠本身靠 caffeinate，
+// 不靠这条检测。每次签到还会核验 caffeinate 进程仍在、且身份与本模块登记的一致。
+//
+// 【deps 注入点】defaultDeps() 是真实实现；测试注入假实现（假时钟、假 sleep、假进程、假信号）。
+//   sleep(ms) / monotonicNow()  单次调用内的计时（默认 setTimeout / performance.now）
+//   wallNow() / readClock()     看门狗用：墙钟毫秒；{ monoMs, awakeMs } 或 null
+//   probe(pid)                  "alive" | "gone" | "unknown"（EPERM 等一律 unknown，绝不当成已死）
+//   identityOf(pid)             进程启动时刻＋命令行（ps -o lstart=,command=），读不到 → null
+//   spawn / kill / onSignal / offSignal / listenersOf / removeAllListeners / callListener / reraise
 //   stableIntervalMs / stableMaxReads        readUntilStable 的参数（默认 700ms / 6 次）
 //   evidenceMaxMs / evidenceStepMs / evidenceMinPolls
 //                                            发送后取送达证据的预算、步长与最少查看轮数（默认 10000ms / 300ms / 3 轮；只读，不重按）
 //   continueMaxMs / continueStepMs           continueThread 等导航的预算与步长（默认 20s / 1s）
-//
-// 【看门狗 stateFile】arm() 写入的键＝{armedAt, dueAt, pollMs, maxGapMs, caffeinatePid,
-// ttlSeconds, violations}，另附两个时钟簿记键 lastCheckWallMs / lastCheckUptimeMs（checkIn
-// 做 uptime 交叉核对用）。写盘一律「临时文件＋rename」原子替换。
+//   lockFile / lockStaleMs                   发送锁文件与判过期的时间（默认 系统临时目录 / 10 分钟）
 
 import composerVerify from "../../chatgpt-web-composer-inject/scripts/composer_verify.js";
 import os from "node:os";
+import path from "node:path";
 import fs from "node:fs/promises";
 import { spawn as nodeSpawn, execFile } from "node:child_process";
 
 const { readComposerDom, verifyComposer, thinkingOn, readUntilStable, turnThinkingOn } = composerVerify;
+
+const CAFFEINATE_BIN = "/usr/bin/caffeinate"; // 绝对路径：内核的 PATH 不可控，不靠查找（macOS 固定在此）
+const CAFFEINATE_SIG = CAFFEINATE_BIN + " -dims -t"; // 身份签名：命令行里必须有这一段
+const MAX_MS_HARD_CAP = 100000; // waitForReply 单次预算硬上限：单次 node 内核调用约 115s
+const GAP_HARD_LIMIT_MS = 300000; // SKILL §9 T5：轮询间隔必须严格小于 5 分钟
 
 // ---------- 页面适配器：以下函数全部自包含，经 tab.evaluate 发到页面里执行 ----------
 // 自包含＝只引用页面全局（document / location / innerWidth / innerHeight），不引用本模块任何符号。
@@ -79,60 +99,179 @@ export const pageFns = {
     };
   },
 
-  // 数「不在 nav 内、文字恰为『新聊天』、可见」的按钮（C7：横幅里那一个；侧栏 nav 里的同名按钮不算）。
-  // 不是恰好一个就不点——这里只如实报数，点不点由流程层裁决。
-  countBannerNewChat: function countBannerNewChat() {
-    const shown = (el) => el.offsetParent !== null && el.getBoundingClientRect().width > 0;
-    const btns = Array.from(document.querySelectorAll("button")).filter(
-      (b) =>
-        (b.innerText || "").trim() === "新聊天" &&
-        !(b.closest && b.closest("nav")) &&
-        shown(b)
-    );
-    return { count: btns.length };
+  // 按结构读轮次：<h4> 文字恰为「你说：」／「ChatGPT 说：」的是轮次标签，按文档顺序排成角色序列。
+  // repliesAfterLastUser＝最后一个用户轮次之后有几条回复（waitForReply 的基线与命中都看它）；
+  // userTurnsAfterLastReply＝最后一个回复之后有几个用户轮次（sendVerified 的送达证据看它）。
+  readTurns: function readTurns() {
+    const U = "你说：";
+    const A = "ChatGPT 说：";
+    const labelOf = (h) => {
+      const t = (h.textContent || "").trim();
+      return t === U ? "U" : t === A ? "A" : null;
+    };
+    const labels = Array.from(document.querySelectorAll("h4")).filter((h) => labelOf(h) !== null);
+    // 轮次正文＝最近一个「只含这一个标签、且不只是标签」的祖先的 innerText，去掉开头那行标签。
+    // 爬进了多个标签共用的大容器 → null（结构不对，调用方按不正常处理）。
+    const textOf = (h, label) => {
+      let c = h.parentElement;
+      for (let i = 0; c && i < 8; i += 1) {
+        if (labels.filter((o) => c.contains(o)).length > 1) return null;
+        const t = (c.innerText || "").replace(/\s+$/, "");
+        if (t.length > label.length) return t.indexOf(label) === 0 ? t.slice(label.length).replace(/^\s+/, "") : t;
+        c = c.parentElement;
+      }
+      return null;
+    };
+    const roles = labels.map(labelOf);
+    const turns = roles.join("");
+    const lastUser = turns.lastIndexOf("U");
+    const lastReply = turns.lastIndexOf("A");
+    const texts = labels.map((h, i) => textOf(h, roles[i] === "U" ? U : A));
+    return {
+      labels: labels.length,
+      turns: turns.slice(-12),
+      userTurns: roles.filter((r) => r === "U").length,
+      userTurnsAfterLastReply: turns.slice(lastReply + 1).split("U").length - 1,
+      repliesAfterLastUser: lastUser === -1 ? 0 : roles.slice(lastUser + 1).filter((r) => r === "A").length,
+      lastUserText: lastUser === -1 ? null : texts[lastUser],
+      lastReply: lastReply > lastUser ? texts[lastReply] : null,
+      // 每个标签各占一个容器才算结构正常：消息正文里若有一个文字恰为「你说：」的 Markdown 标题，
+      // 它会与真正的标签同处一个容器——这里如实报出来，不让它冒充一轮。
+      containersOk: texts.every((t) => typeof t === "string" && t.length > 0),
+    };
   },
 
-  // 点击横幅里的「新聊天」（C7）。点击前重新清点：不是恰好一个就一个都不点（fail-closed）。
-  // 必须走 el.click()——locator.click 在 ChatGPT 页面会超时。
-  clickBannerNewChat: function clickBannerNewChat() {
+  // 数横幅里的「新聊天」（C7）。先定位横幅：标题（文字恰为「聊天上下文已用完」）必须恰好一个，
+  // 横幅容器＝标题最近的一个含「新聊天」按钮的祖先；只在这个容器里数可见的「新聊天」。
+  // 横幅之外（页首、侧栏、别处）的同名按钮一律不算。容器定位不了 → 一个都不认。
+  countBannerNewChat: function countBannerNewChat() {
+    const TITLE = "聊天上下文已用完";
     const shown = (el) => el.offsetParent !== null && el.getBoundingClientRect().width > 0;
-    const btns = Array.from(document.querySelectorAll("button")).filter(
-      (b) =>
-        (b.innerText || "").trim() === "新聊天" &&
-        !(b.closest && b.closest("nav")) &&
-        shown(b)
+    const heads = Array.from(document.querySelectorAll("h1,h2,h3,h4,h5,h6")).filter(
+      (e) => (e.textContent || "").trim() === TITLE
     );
-    if (btns.length !== 1) return { clicked: 0, count: btns.length };
-    btns[0].click();
-    return { clicked: 1 };
+    if (heads.length !== 1) return { count: 0, headings: heads.length, container: null };
+    let c = heads[0].parentElement;
+    for (let i = 0; c && i < 8; i += 1) {
+      const tag = c.tagName ? c.tagName.toUpperCase() : "";
+      if (tag === "MAIN" || tag === "NAV" || tag === "BODY") break; // 爬到整页区域了：这不是横幅
+      const btns = Array.from(c.querySelectorAll("button")).filter((b) => (b.innerText || "").trim() === "新聊天");
+      if (btns.length > 0) return { count: btns.filter(shown).length, headings: 1, container: tag };
+      c = c.parentElement;
+    }
+    return { count: 0, headings: 1, container: null };
+  },
+
+  // 点击横幅里的「新聊天」（C7）。定位规则同上，点击前在页面里重新定位、重新清点：
+  // 不是恰好一个可见目标就一个都不点（fail-closed）。必须走 el.click()——locator.click 会超时。
+  clickBannerNewChat: function clickBannerNewChat() {
+    const TITLE = "聊天上下文已用完";
+    const shown = (el) => el.offsetParent !== null && el.getBoundingClientRect().width > 0;
+    const heads = Array.from(document.querySelectorAll("h1,h2,h3,h4,h5,h6")).filter(
+      (e) => (e.textContent || "").trim() === TITLE
+    );
+    if (heads.length !== 1) return { clicked: 0, headings: heads.length, container: null };
+    let c = heads[0].parentElement;
+    for (let i = 0; c && i < 8; i += 1) {
+      const tag = c.tagName ? c.tagName.toUpperCase() : "";
+      if (tag === "MAIN" || tag === "NAV" || tag === "BODY") break;
+      const btns = Array.from(c.querySelectorAll("button"))
+        .filter((b) => (b.innerText || "").trim() === "新聊天")
+        .filter(shown);
+      if (btns.length > 0) {
+        if (btns.length !== 1) return { clicked: 0, count: btns.length, container: tag };
+        btns[0].click();
+        return { clicked: 1, count: 1, container: tag };
+      }
+      c = c.parentElement;
+    }
+    return { clicked: 0, count: 0, headings: 1, container: null };
   },
 };
 
 // ---------- 依赖注入 ----------
+
+// 跨进程可比的系统时钟对（见文件头【看门狗的时钟】）。python3 不在、或时钟不存在 → null，不猜。
+const READ_CLOCK_PY = [
+  "import time",
+  "mono = time.clock_gettime(time.CLOCK_MONOTONIC)",
+  "if hasattr(time, 'CLOCK_UPTIME_RAW'):",
+  "    awake = time.clock_gettime(time.CLOCK_UPTIME_RAW)",
+  "else:",
+  "    awake = None",
+  "print(repr(mono), repr(awake))",
+].join("\n");
+
+function execText(cmd, args) {
+  return new Promise((resolve) => {
+    execFile(cmd, args, { timeout: 10000 }, (err, stdout) => resolve(err ? null : String(stdout)));
+  });
+}
+
+// ps 读进程状态位。ok=true → stat 非空；ok=false → reason 区分「ps 本身没跑起来」与「查无此进程」。
+function psStat(pid) {
+  return new Promise((resolve) => {
+    if (!Number.isInteger(pid) || !(pid > 0)) {
+      resolve({ ok: false, stat: null, reason: "bad-pid" });
+      return;
+    }
+    execFile("ps", ["-p", String(pid), "-o", "stat="], { timeout: 10000 }, (err, stdout) => {
+      if (err) {
+        // ps 真的跑了并按退出码报告（macOS 查无此进程＝空输出、exit 1，此时 err.code 是数字 1）→ gone 类；
+        // spawn 层失败（ENOENT/EACCES，err.code 是字符串）或被超时杀掉 → unknown 类
+        const ranAndFailed = typeof err.code === "number";
+        resolve({ ok: false, stat: null, reason: ranAndFailed ? "ps-said-absent" : "ps-unavailable:" + (typeof err.code === "string" ? err.code : "timeout") });
+        return;
+      }
+      resolve({ ok: true, stat: String(stdout).trim(), reason: null });
+    });
+  });
+}
+
+async function readClockViaPython() {
+  const out = await execText("python3", ["-c", READ_CLOCK_PY]);
+  if (typeof out !== "string") return null;
+  const m = out.trim().match(/^([0-9.eE+-]+) (None|[0-9.eE+-]+)$/);
+  if (!m) return null;
+  const mono = Number(m[1]);
+  const awake = m[2] === "None" ? null : Number(m[2]);
+  if (!(mono > 0)) return null;
+  return { monoMs: mono * 1000, awakeMs: awake === null ? null : awake * 1000 };
+}
 
 export function defaultDeps() {
   return {
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     monotonicNow: () => performance.now(),
     wallNow: () => Date.now(),
-    uptimeSeconds: () => os.uptime(),
+    readClock: () => readClockViaPython(),
+    // 探测进程（ps 状态位）：Z＝已退出、还没被父进程回收的僵尸，等同退出；查无此进程 → gone；
+    // ps 本身不可用、pid 不合法等一律 unknown——绝不把「探测不了」当成「已退出」。
+    probe: async (pid) => {
+      const r = await psStat(pid);
+      if (r.ok) return r.stat.charAt(0) === "Z" ? "gone" : "alive";
+      return r.reason === "ps-said-absent" || r.reason === "bad-pid" ? "gone" : "unknown";
+    },
+    // 进程身份＝启动时刻＋命令行。pid 可能被别的进程复用，杀之前必须对得上。
+    identityOf: (pid) =>
+      new Promise((resolve) => {
+        if (!Number.isInteger(pid) || !(pid > 0)) {
+          resolve(null);
+          return;
+        }
+        execFile("ps", ["-p", String(pid), "-o", "lstart=,command="], { timeout: 10000 }, (err, stdout) => {
+          const s = err ? "" : String(stdout).trim();
+          resolve(s || null);
+        });
+      }),
     spawn: (cmd, args, opts) => nodeSpawn(cmd, args, opts),
     kill: (pid, signal) => process.kill(pid, signal),
-    isAlive: (pid) => {
-      try {
-        process.kill(pid, 0);
-        return true;
-      } catch {
-        return false;
-      }
-    },
-    // macOS：ps 取进程命令行；读不到（进程已退/权限）返回 null，不猜。
-    cmdlineOf: (pid) =>
-      new Promise((resolve) => {
-        execFile("ps", ["-p", String(pid), "-o", "command="], (err, stdout) =>
-          resolve(err ? null : String(stdout).trim())
-        );
-      }),
+    onSignal: (sig, handler) => process.on(sig, handler),
+    offSignal: (sig, handler) => process.off(sig, handler),
+    listenersOf: (sig) => process.listeners(sig),
+    removeAllListeners: (sig) => process.removeAllListeners(sig),
+    callListener: (listener, sig) => listener(sig),
+    reraise: (sig) => process.kill(process.pid, sig),
     stableIntervalMs: 700,
     stableMaxReads: 6,
     evidenceMaxMs: 10000,
@@ -140,11 +279,42 @@ export function defaultDeps() {
     evidenceMinPolls: 3,
     continueMaxMs: 20000,
     continueStepMs: 1000,
+    lockFile: path.join(os.tmpdir(), "lead-channel-send.lock"),
+    lockStaleMs: 600000,
   };
 }
 
 function withDeps(deps) {
   return { ...defaultDeps(), ...(deps || {}) };
+}
+
+// 平台验证：连续起 N 个彼此独立的 python3 进程各读一次时钟，核对「跨进程可比、增量与墙钟一致、
+// awake 不超过 mono」。这是文件头那段时钟说明里能被机器复核的部分；「睡眠时 awake 不增长」核对不了
+// （机器没在睡），所以 ok 不代表那一半已被证实。
+export async function platformClockProbe(samples = 3) {
+  const rows = [];
+  for (let i = 0; i < samples; i += 1) {
+    const wallMs = Date.now();
+    const clock = await readClockViaPython();
+    rows.push({ wallMs, ...(clock || { monoMs: null, awakeMs: null }) });
+  }
+  const usable = rows.every((r) => r.monoMs !== null);
+  const maxDevMs = (a, b) => {
+    let worst = 0;
+    for (let i = 1; i < a.length; i += 1) {
+      worst = Math.max(worst, Math.abs(a[i] - a[i - 1] - (b[i] - b[i - 1])));
+    }
+    return Math.round(worst * 1000) / 1000;
+  };
+  const monoNonDecreasing = rows.every((r, i) => i === 0 || r.monoMs >= rows[i - 1].monoMs);
+  const awakeNotAfterMono = rows.every((r) => r.awakeMs === null || r.awakeMs <= r.monoMs + 50);
+  const wall = rows.map((r) => r.wallMs);
+  const monoDevMs = usable ? maxDevMs(rows.map((r) => r.monoMs), wall) : null;
+  const awakeDevMs = usable && rows[0].awakeMs !== null ? maxDevMs(rows.map((r) => r.awakeMs), wall) : null;
+  const ok =
+    usable && monoNonDecreasing && awakeNotAfterMono && monoDevMs !== null && monoDevMs <= 100 &&
+    (awakeDevMs === null || awakeDevMs <= 100);
+  return { ok, samples: rows, monoDevMs, awakeDevMs, awakeSource: usable && rows[0].awakeMs !== null ? "CLOCK_UPTIME_RAW" : null };
 }
 
 // ---------- 错误模型 ----------
@@ -158,9 +328,7 @@ function failErr(code, message, detail) {
 
 // 页面通道异常：带阶段名；pressed=true 表示 Enter 可能已经按下（绝不因此重按）。
 function channelError(stage, cause, extra) {
-  const err = new Error(
-    "CHANNEL_ERROR@" + stage + "：" + (cause && cause.message ? cause.message : String(cause))
-  );
+  const err = new Error("CHANNEL_ERROR@" + stage + "：" + (cause && cause.message ? cause.message : String(cause)));
   err.code = "CHANNEL_ERROR";
   err.stage = stage;
   err.cause = cause;
@@ -168,25 +336,19 @@ function channelError(stage, cause, extra) {
   return err;
 }
 
-function countOccurrences(haystack, needle) {
-  if (!haystack || !needle) return 0;
-  let n = 0;
-  let i = 0;
-  for (;;) {
-    const j = haystack.indexOf(needle, i);
-    if (j === -1) return n;
-    n += 1;
-    i = j + needle.length;
-  }
+// 主错误在前；被压掉的次错误挂在 suppressed 上，一个都不丢。
+function attach(primary, secondary) {
+  if (secondary) primary.suppressed = [secondary, ...(primary.suppressed || [])];
+  return primary;
 }
 
-// ---------- 页面正文里的三种标记（2026-11-29 真页面核对：三者都逐字出现在行首／页脚） ----------
-
-const USER_TURN_MARK = "你说："; // 用户（EXEC）一轮的开头
-const FOOTER_MARK = "ChatGPT 可能会出错";
-const REPLY_MARK = "ChatGPT 说："; // LEAD 一轮回复的开头
-
-const CAFFEINATE_BIN = "/usr/bin/caffeinate"; // 绝对路径：内核的 PATH 不可控，不靠查找（macOS 固定在此）
+function releaseUnconfirmedError(result) {
+  return failErr(
+    "RELEASE_UNCONFIRMED",
+    "caffeinate（pid " + (result ? result.pid : "?") + "）发了 SIGTERM 后没能确认退出——PID 与状态已保留，先人工核对；不要另起一个",
+    { pid: result ? result.pid : null }
+  );
+}
 
 // composer 已清空：仍是恰好一个可见 composer，且正文为空（空编辑器的占位换行按 composer_verify 的规则算空）。
 function composerCleared(dom) {
@@ -195,31 +357,80 @@ function composerCleared(dom) {
   return verifyComposer("", dom, dom.innerText).ok === true;
 }
 
-// 发送前的锚点：最后一条已有回复的开头（120 字）。线程里还没有回复 → null。
-function replyAnchor(text) {
-  const i = text.lastIndexOf(REPLY_MARK);
-  return i === -1 ? null : text.slice(i, i + 120);
+// 证据取够了吗：时间预算用尽，并且至少看了 evidenceMinPolls 轮。
+// 2026-11-29 真页面实测：回车后那一瞬页面在忙，第一次读证据时输入框尚未清空，而头一两次读取会明显变慢
+// （平时 10ms 量级）——只看时间预算会在第一次读完后立刻判「未确认」，所以还要看够次数。
+function evidenceExhausted(d, evStart, polls) {
+  return d.monotonicNow() - evStart >= d.evidenceMaxMs && polls >= d.evidenceMinPolls;
 }
 
-// 发送后归属到这次发送的用户轮次数：锚点之后的「你说：」个数。
-// 没有锚点（线程里还没有回复）→ 数全页的差值。锚点在发送后的页面上找不到 → null（数不了，不当成 0）。
-function userTurnsSinceAnchor(textAfter, anchor, turnsBefore) {
-  if (anchor === null) return countOccurrences(textAfter, USER_TURN_MARK) - turnsBefore;
-  const i = textAfter.indexOf(anchor);
-  return i === -1 ? null : countOccurrences(textAfter.slice(i + anchor.length), USER_TURN_MARK);
+// ---------- 发送锁（单写者） ----------
+
+async function acquireSendLock(d) {
+  const token = process.pid + "." + d.wallNow() + "." + Math.random().toString(36).slice(2, 8);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const fh = await fs.open(d.lockFile, "wx", 0o600);
+      try {
+        await fh.writeFile(JSON.stringify({ token, at: d.wallNow(), pid: process.pid }), "utf8");
+      } finally {
+        await fh.close();
+      }
+      return token;
+    } catch (err) {
+      if (!err || err.code !== "EEXIST") throw channelError("sendLock", err, { pressed: false });
+      let ageMs;
+      try {
+        ageMs = d.wallNow() - (await fs.stat(d.lockFile)).mtimeMs;
+      } catch (err2) {
+        if (err2 && err2.code === "ENOENT") continue; // 持锁者刚好放锁：再试一次
+        throw channelError("sendLock", err2, { pressed: false });
+      }
+      if (ageMs < d.lockStaleMs) {
+        throw failErr("SEND_LOCKED", "另一个发送流程正在用这个通道（锁未过期）——不并发写同一个 composer", {
+          lockFile: d.lockFile,
+          ageMs: Math.round(ageMs),
+        });
+      }
+      try {
+        await fs.unlink(d.lockFile); // 过期锁（持锁的内核多半已异常退出）：清掉再抢一次
+      } catch (err3) {
+        if (!err3 || err3.code !== "ENOENT") throw channelError("sendLock", err3, { pressed: false });
+      }
+    }
+  }
+  throw failErr("SEND_LOCKED", "抢锁两次都没拿到——不发送", { lockFile: d.lockFile });
+}
+
+async function releaseSendLock(d, token) {
+  try {
+    const holder = JSON.parse(await fs.readFile(d.lockFile, "utf8"));
+    if (holder && holder.token === token) await fs.unlink(d.lockFile);
+  } catch {
+    // 锁已不在（或已被过期接管）：不是我们的锁了，不动
+  }
 }
 
 // ---------- 流程：发送（SKILL §3.5 配方＋C10/C11 门禁；契约 S1—S10） ----------
 
+// 返回 { sent, thinkingWasClicked, removedNewlines, evidence, anchor }。
+// anchor＝给 waitForReply／extractReply 用的「最后一个用户轮次」锚点（按 DOM 结构取的正文开头，不是消息原文）。
 export async function sendVerified(tab, msg, deps) {
   const d = withDeps(deps);
-  // S10 消息必须单行（协议要求）：复用 composer_verify 的判定规则，不重写；
-  // 用空 DOM 描述调 verifyComposer，只为取它的 WANT_NOT_SINGLE_LINE 判定。
-  const wantCheck = verifyComposer(msg, { segments: [] }, "");
-  if (wantCheck.reason === "WANT_NOT_SINGLE_LINE") {
+  // S10 消息必须单行（协议要求）：复用 composer_verify 的判定规则；用空 DOM 描述只为取 WANT_NOT_SINGLE_LINE。
+  if (verifyComposer(msg, { segments: [] }, "").reason === "WANT_NOT_SINGLE_LINE") {
     throw failErr("WANT_NOT_SINGLE_LINE", "消息必须单行（协议要求），不做任何归一化");
   }
 
+  const token = await acquireSendLock(d);
+  try {
+    return await sendLocked(tab, msg, d);
+  } finally {
+    await releaseSendLock(d, token);
+  }
+}
+
+async function sendLocked(tab, msg, d) {
   // 阶段①：线程状态——视口门禁（C11：检查必须先于其余页面操作）＋上下文用尽横幅（S7）。
   let st;
   try {
@@ -272,7 +483,7 @@ export async function sendVerified(tab, msg, deps) {
     throw failErr("CONTENT_MISMATCH", "正文校验未通过（" + vr.reason + "）——不重填不重发", vr);
   }
 
-  // 阶段⑤：思考开关（C10，复用 thinkingOn/turnThinkingOn）——最终核对在按 Enter 之前（T5）。
+  // 阶段⑤：思考开关（C10，复用 thinkingOn/turnThinkingOn）——最终核对在按 Enter 之前。
   let toggle = null;
   if (!thinkingOn(dom)) {
     let tr;
@@ -295,7 +506,7 @@ export async function sendVerified(tab, msg, deps) {
     }
     dom = dom2;
     toggle = tr;
-    // S6 切换开关可能改动编辑器：回车前把正文再校验一次（T4）。
+    // 切换开关可能改动编辑器：回车前把正文再校验一次。
     vr = verifyComposer(msg, dom, dom.innerText);
     if (!vr.ok) {
       throw failErr("CONTENT_DRIFT_AFTER_TOGGLE", "切换思考开关后正文变了——不发送", vr);
@@ -304,7 +515,21 @@ export async function sendVerified(tab, msg, deps) {
   const thinkingWasClicked = !!(toggle && toggle.clicked > 0);
   const removedNewlines = vr.removedNewlines || 0;
 
-  // 阶段⑥：Enter 恰好一次（S8）。失败路径走到不了这里。
+  // 发送前的轮次结构（送达证据的基准）。读不到、结构不正常 → 不发。
+  let before;
+  try {
+    before = await tab.evaluate(pageFns.readTurns);
+  } catch (err) {
+    throw channelError("readTurnsBefore", err, { pressed: false });
+  }
+  if (!before || !before.containersOk) {
+    throw failErr("TURN_STRUCTURE_UNEXPECTED", "页面上的轮次结构认不出来（找不到「你说：／ChatGPT 说：」标签，或容器不对）——不发送", {
+      labels: before ? before.labels : null,
+    });
+  }
+  const expectedUserTurnsAfterLastReply = before.userTurnsAfterLastReply + 1;
+
+  // 阶段⑥：Enter 恰好一次。失败路径走到不了这里。
   // press 本身抛错时无法确定按没按下——如实记 "unknown"，不记成 false。
   try {
     await box.press("Enter");
@@ -313,22 +538,18 @@ export async function sendVerified(tab, msg, deps) {
   }
   const pressed = true;
 
-  // 阶段⑦：独立送达证据（C4）——composer 已清空，且锚点之后的「你说：」恰好 1 个（消息正文自带的个数另加）。
-  // 锚点＝发送前最后一条已有回复的开头：只数锚点之后的，长线程里更早的轮次被页面卸载也不影响。
+  // 阶段⑦：独立送达证据（C4）——composer 已清空，且最后一个回复之后的用户轮次恰好比发送前多 1。
   // 在 evidenceMaxMs 预算内轮询，只读；Enter 仍是那一次。证据不成立 → SEND_UNCONFIRMED，绝不重按、绝不重发。
-  const anchor = replyAnchor(st.text);
-  const turnsBefore = countOccurrences(st.text, USER_TURN_MARK);
-  const expectedTurns = 1 + countOccurrences(msg, USER_TURN_MARK);
   const evStart = d.monotonicNow();
   let polls = 0;
   let readErrors = 0;
   for (;;) {
     polls += 1;
     let domAfter;
-    let stAfter;
+    let after;
     try {
       domAfter = await tab.evaluate(readComposerDom);
-      stAfter = await tab.evaluate(pageFns.readThreadState);
+      after = await tab.evaluate(pageFns.readTurns);
     } catch (err) {
       // 读不到 ≠ 没送达：预算内接着读、看够次数；仍读不到才报通道错误（Enter 已按下）。
       readErrors += 1;
@@ -344,22 +565,37 @@ export async function sendVerified(tab, msg, deps) {
       continue;
     }
     const cleared = composerCleared(domAfter);
-    const userTurns = userTurnsSinceAnchor(stAfter.text, anchor, turnsBefore);
-    const occurrences = countOccurrences(stAfter.text, msg); // 仅信息：排版会改写原文，0 不代表没发出去
-    if (cleared && userTurns === expectedTurns) {
+    const structureOk = !!after && after.containersOk;
+    const userTurns = structureOk ? after.userTurnsAfterLastReply : null;
+    // 成功＝清空＋（回复还没挂出：最后一个回复之后的用户轮次恰好比发送前多 1；
+    //               或回复已挂出：计数被它清零，但最后一个用户轮次确实是新的一条）。
+    // 结构认不出来时 userTurns 为 null，两种条件都不成立。发了两次的轮次数对不上，同样不成立。
+    const lastChanged = typeof after.lastUserText === "string" && after.lastUserText !== before.lastUserText;
+    const delivered =
+      cleared &&
+      (userTurns === expectedUserTurnsAfterLastReply ||
+        (userTurns === expectedUserTurnsAfterLastReply - 1 && lastChanged));
+    if (delivered && typeof after.lastUserText === "string") {
       return {
         sent: true,
         thinkingWasClicked,
         removedNewlines,
-        evidence: { polls, readErrors, userTurns, occurrences, elapsedMs: Math.round(d.monotonicNow() - evStart) },
+        evidence: {
+          polls,
+          readErrors,
+          how: userTurns === expectedUserTurnsAfterLastReply ? "turn-after-last-reply" : "last-user-changed",
+          userTurns,
+          elapsedMs: Math.round(d.monotonicNow() - evStart),
+        },
+        anchor: { userTextHead: after.lastUserText.slice(0, 80), userTurns: after.userTurns },
       };
     }
     if (evidenceExhausted(d, evStart, polls)) {
       throw failErr("SEND_UNCONFIRMED", "送达证据不成立——不重发，先只读核对现场", {
         cleared,
-        userTurns, // null＝发送前的锚点在页面上找不到了，无法计数
-        expectedTurns,
-        occurrences,
+        userTurns, // null＝发送后轮次结构认不出来，数不了
+        expectedUserTurns: expectedUserTurnsAfterLastReply,
+        lastChanged,
         pressed,
         polls,
         readErrors,
@@ -370,14 +606,7 @@ export async function sendVerified(tab, msg, deps) {
   }
 }
 
-// 证据取够了吗：时间预算用尽，并且至少看了 evidenceMinPolls 轮。
-// 2026-11-29 真页面实测：回车后那一瞬页面在忙，头一两次读取会明显变慢（平时 10ms 量级），
-// 只看时间预算会在第一次读完后立刻判「未确认」——所以还要看够次数。
-function evidenceExhausted(d, evStart, polls) {
-  return d.monotonicNow() - evStart >= d.evidenceMaxMs && polls >= d.evidenceMinPolls;
-}
-
-// ---------- 流程：线程续接（SKILL §3.5 C7；契约 C1—C4） ----------
+// ---------- 流程：线程续接（SKILL §3.5 C7；契约 C1—C4＋C11） ----------
 
 export async function continueThread(tab, deps) {
   const d = withDeps(deps);
@@ -388,33 +617,39 @@ export async function continueThread(tab, deps) {
     throw channelError("continueUrlBefore", err);
   }
 
-  // C1 没有横幅就不动任何东西。
   let st;
   try {
     st = await tab.evaluate(pageFns.readThreadState);
   } catch (err) {
     throw channelError("continueReadState", err);
   }
-  // C11 视口门禁：面板没渲染时所有元素宽度都是 0，「可见按钮」会数成 0 个——先量视口，否则会误报成目标不唯一。
+  // C11 视口门禁：面板没渲染时不做任何页面判断。
   if (!st.viewport || st.viewport[0] === 0 || st.viewport[1] === 0) {
     throw failErr("VIEWPORT_0", "内置浏览器面板未渲染（视口 0×0）——现在不续接（C11）", { viewport: st.viewport || null });
   }
+  // C1 没有横幅就不动任何东西。
   if (!st.banner) {
     throw failErr("NO_BANNER", "页面没有「聊天上下文已用完」横幅——不需要也不应该续接", { url: st.url });
   }
 
-  // C2 只认「不在 nav 内、文字恰为『新聊天』、可见」且恰好一个的目标；不是恰好一个就不点。
+  // C2 目标＝横幅容器里可见的「新聊天」，必须恰好一个。标题不唯一、容器定位不了、数量不是 1 → 都不点。
   let count;
   try {
     count = await tab.evaluate(pageFns.countBannerNewChat);
   } catch (err) {
     throw channelError("continueCount", err);
   }
-  if (!count || count.count !== 1) {
-    throw failErr("CONTINUE_TARGET_NOT_UNIQUE", "横幅「新聊天」目标不是恰好一个——不点", count || null);
+  if (!count || count.headings !== 1) {
+    throw failErr("BANNER_HEADING_NOT_UNIQUE", "「聊天上下文已用完」标题不是恰好一个——定位不了横幅，不点", count || null);
+  }
+  if (count.container === null) {
+    throw failErr("BANNER_CONTAINER_NOT_FOUND", "从横幅标题往上找不到含「新聊天」按钮的容器——不点", count);
+  }
+  if (count.count !== 1) {
+    throw failErr("CONTINUE_TARGET_NOT_UNIQUE", "横幅容器里可见的「新聊天」不是恰好一个——不点", count);
   }
 
-  // C4 点击必须走页面内 el.click()（locator.click 会超时）；点击函数内部会再次清点。
+  // C4 点击必须走页面内 el.click()（locator.click 会超时）；点击函数内部会重新定位、重新清点。
   let clickRes;
   try {
     clickRes = await tab.evaluate(pageFns.clickBannerNewChat);
@@ -422,12 +657,12 @@ export async function continueThread(tab, deps) {
     throw channelError("continueClick", err);
   }
   if (!clickRes || clickRes.clicked !== 1) {
-    throw failErr("CONTINUE_TARGET_NOT_UNIQUE", "点击时目标不再是恰好一个——一个都没点", clickRes || null);
+    throw failErr("CONTINUE_TARGET_NOT_UNIQUE", "点击时横幅里的目标不再是恰好一个——一个都没点", clickRes || null);
   }
 
   // C3 等 URL 变化且页面出现「接续自」；超时/没出现 → CONTINUE_UNCONFIRMED，不猜。
   // 点击后页面在跳转，读取会瞬时失败（执行上下文被销毁）：单次读失败不断定「没续接上」，预算内接着读；
-  // 预算耗尽仍确认不了才报 CONTINUE_UNCONFIRMED，并如实带上读失败次数与原因（unreadable／timeout）。
+  // 预算耗尽仍确认不了才报，并如实带上读失败次数与原因（unreadable／timeout）。
   const start = d.monotonicNow();
   let readErrors = 0;
   let okReads = 0;
@@ -460,53 +695,58 @@ export async function continueThread(tab, deps) {
   }
 }
 
-// ---------- 纯函数：从整页正文里切「mark 之后的回复区」 ----------
+// ---------- 读轮次（waitForReply／extractReply 共用） ----------
 
-// mark 之后、页脚之前的区域里有几条「ChatGPT 说：」，以及最后一条的全文。
-// waitForReply 用 count 判「是否出现了新回复」（W1/W2），extractReply 用 lastReply。
-function scanAfterMark(text, mark) {
-  if (typeof text !== "string" || typeof mark !== "string" || mark.length === 0) return null;
-  const mi = text.indexOf(mark);
-  if (mi === -1) return null;
-  let after = text.slice(mi + mark.length);
-  const fi = after.indexOf(FOOTER_MARK);
-  if (fi !== -1) after = after.slice(0, fi);
-  const count = countOccurrences(after, REPLY_MARK);
-  const li = after.lastIndexOf(REPLY_MARK);
-  if (li === -1) return { count: 0, lastReply: null };
-  return { count, lastReply: after.slice(li + REPLY_MARK.length).trim() };
-}
-
-// 返回 mark 之后最后一条「ChatGPT 说：」的全文（页脚之前截断，去首尾空白）；没有 → null。
-export function sliceReplyFromText(text, mark) {
-  const s = scanAfterMark(text, mark);
-  return s ? s.lastReply : null;
+async function readTurnsChecked(tab, stage, anchor) {
+  let turns;
+  try {
+    turns = await tab.evaluate(pageFns.readTurns);
+  } catch (err) {
+    throw channelError(stage, err);
+  }
+  if (!turns || turns.labels === 0) {
+    throw failErr("TURN_LABELS_NOT_FOUND", "页面上找不到轮次标签（「你说：／ChatGPT 说：」的 <h4>）——不猜", { labels: turns ? turns.labels : null });
+  }
+  if (!turns.containersOk) {
+    throw failErr("TURN_STRUCTURE_UNEXPECTED", "页面上的轮次容器结构不正常（有标签与别的标签同处一个容器，或找不到自己的容器）——不猜", turns);
+  }
+  if (anchor && typeof anchor.userTextHead === "string") {
+    const head = typeof turns.lastUserText === "string" ? turns.lastUserText.slice(0, anchor.userTextHead.length) : null;
+    if (head !== anchor.userTextHead) {
+      throw failErr("ANCHOR_MISMATCH", "页面上最后一个用户轮次不是 anchor 指的那一条（别的写入者插了话，或页面换了对话）——不按它等回复", {
+        anchorUserTextHead: anchor.userTextHead,
+        lastUserTextHead: head === null ? null : head.slice(0, 80),
+      });
+    }
+  }
+  return turns;
 }
 
 // ---------- 流程：提取回复 ----------
 
-export async function extractReply(tab, mark) {
-  let st;
-  try {
-    st = await tab.evaluate(pageFns.readThreadState);
-  } catch (err) {
-    throw channelError("extractReply", err);
-  }
-  return sliceReplyFromText(st.text, mark);
+// 返回 { reply, repliesAfterLastUser, userTurns, lastUserText }：最后一个用户轮次之后最后一条回复。
+// anchor 可选（sendVerified 的返回值）：给了就核对「最后一个用户轮次确实是那一条」。
+export async function extractReply(tab, opts, deps) {
+  const d = withDeps(deps);
+  const o = opts && typeof opts === "object" ? opts : {};
+  const turns = await readTurnsChecked(tab, "extractReply", o.anchor);
+  return {
+    reply: turns.lastReply,
+    repliesAfterLastUser: turns.repliesAfterLastUser,
+    userTurns: turns.userTurns,
+    lastUserText: turns.lastUserText,
+  };
 }
 
 // ---------- 流程：等回复（契约 W1—W6） ----------
-
-const MAX_MS_HARD_CAP = 100000; // 单次 node 内核调用约 115s 上限，预算硬上限留了余量
+// API 语义（LEAD 2026-11-29 裁定）：等的是「基线建立之后到达的新回复」——基线取在调用开始的那一刻，
+// 那之前已经到了的回复不算本次命中（由调用方用 extractReply 或超时快照自己读）。
 
 export async function waitForReply(tab, opts, deps) {
   const d = withDeps(deps);
-  const mark = opts && opts.mark;
-  const maxMs = opts && opts.maxMs;
-  const stepMs = opts && opts.stepMs;
-  if (typeof mark !== "string" || mark.length === 0) {
-    throw failErr("INVALID_MARK", "mark（我方消息原文）必填，用于切基线");
-  }
+  const o = opts && typeof opts === "object" ? opts : {};
+  const maxMs = o.maxMs;
+  const stepMs = o.stepMs;
   if (typeof maxMs !== "number" || !(maxMs > 0) || maxMs > MAX_MS_HARD_CAP) {
     throw failErr("INVALID_MAX_MS", "maxMs 必须是 (0, " + MAX_MS_HARD_CAP + "] 内的毫秒数", {
       maxMs: maxMs === undefined ? null : maxMs,
@@ -517,61 +757,73 @@ export async function waitForReply(tab, opts, deps) {
   const start = d.monotonicNow();
   const checkTimesMs = [];
 
-  // W1/W6 基线：mark 之后的内容快照（先于任何等待）。基线里已有的旧回复之后不得判为命中（W2）。
+  // W1/W6 基线（先于任何等待）：最后一个用户轮次之后已有几条回复。
   checkTimesMs.push(d.monotonicNow());
-  let st0;
+  let state0;
+  let t0;
   try {
-    st0 = await tab.evaluate(pageFns.readThreadState);
+    state0 = await tab.evaluate(pageFns.readThreadState);
+    t0 = await readTurnsChecked(tab, "waitForReplyBaseline", o.anchor);
   } catch (err) {
-    return { done: false, code: "CHANNEL_ERROR", stage: "waitForReplyBaseline", checkTimesMs };
+    // 模块自身的判别错误（结构认不出来、锚点对不上）→ 如实带 reason 返回；
+    // 其余一律是页面通道异常 → CHANNEL_ERROR，绝不吞成「没有回复」。
+    const code = err && err.code;
+    if (code === "ANCHOR_MISMATCH" || code === "TURN_LABELS_NOT_FOUND" || code === "TURN_STRUCTURE_UNEXPECTED") {
+      return { done: false, reason: code === "ANCHOR_MISMATCH" ? "anchorMismatch" : code, checkTimesMs };
+    }
+    return { done: false, code: "CHANNEL_ERROR", stage: (err && err.stage) || "waitForReplyBaseline", checkTimesMs };
   }
-  if (st0.banner) return { done: false, reason: "banner", checkTimesMs };
-  const base = scanAfterMark(st0.text, mark);
-  const baselineCount = base ? base.count : 0;
-  let prevReply = base ? base.lastReply : null;
-  // 超时时把「已经看到什么」如实带回：mark 之后有几条回复、最后一条是什么。调用方据此决定，
-  // 不必再读一遍页面（例如回复在开始等之前就已经到了——基线把它算成旧的，只会等到超时）。
-  let lastSeen = prevReply;
-  let lastCount = baselineCount;
-
-  const timedOut = () => ({ done: false, reason: "timeout", checkTimesMs, lastReplyAfterMark: lastSeen, replyCount: lastCount });
+  if (state0.banner) return { done: false, reason: "banner", checkTimesMs };
+  const baseReplies = t0.repliesAfterLastUser;
+  let prevReply = t0.lastReply;
+  // 超时时把「已经看到什么」如实带回，调用方据此决定，不必再读一遍页面。
+  let lastSeen = { reply: t0.lastReply, repliesAfterLastUser: t0.repliesAfterLastUser };
+  const timedOut = () => ({
+    done: false,
+    reason: "timeout",
+    checkTimesMs,
+    lastReplyAfterLastUser: lastSeen.reply,
+    repliesAfterLastUser: lastSeen.repliesAfterLastUser,
+  });
 
   for (;;) {
-    if (d.monotonicNow() - start >= maxMs) {
-      return timedOut();
-    }
+    if (d.monotonicNow() - start >= maxMs) return timedOut();
     checkTimesMs.push(d.monotonicNow());
-    let st;
+    let state;
+    let turns;
     try {
-      st = await tab.evaluate(pageFns.readThreadState);
+      state = await tab.evaluate(pageFns.readThreadState);
+      turns = await tab.evaluate(pageFns.readTurns);
     } catch (err) {
       // W4 读失败 ≠ 没有回复：显式通道错误，不吞。
-      return { done: false, code: "CHANNEL_ERROR", stage: "waitForReplyCheck", checkTimesMs };
+      return { done: false, code: "CHANNEL_ERROR", stage: "waitForReplyCheck", checkTimesMs, lastReplyAfterLastUser: lastSeen.reply };
     }
-    if (st.banner) return { done: false, reason: "banner", checkTimesMs };
-    const scan = scanAfterMark(st.text, mark);
-    const cur = scan ? scan.lastReply : null;
-    // 命中＝mark 之后出现了新的「ChatGPT 说：」（条数超过基线）＋生成已结束＋回复内容连续两次读数相同。
-    if (scan && scan.count > baselineCount && cur !== null && !st.generating && cur === prevReply) {
-      return { done: true, reply: cur, checkTimesMs };
+    if (state.banner) return { done: false, reason: "banner", checkTimesMs };
+    if (!turns || turns.labels === 0) return { done: false, reason: "TURN_LABELS_NOT_FOUND", checkTimesMs };
+    if (!turns.containersOk) return { done: false, reason: "TURN_STRUCTURE_UNEXPECTED", checkTimesMs };
+    lastSeen = { reply: turns.lastReply, repliesAfterLastUser: turns.repliesAfterLastUser };
+    // 命中＝最后一个用户轮次之后的回复条数超过基线＋生成已结束＋回复内容连续两次读数相同。
+    if (
+      turns.repliesAfterLastUser > baseReplies &&
+      typeof turns.lastReply === "string" &&
+      !state.generating &&
+      turns.lastReply === prevReply
+    ) {
+      return { done: true, reply: turns.lastReply, checkTimesMs };
     }
-    prevReply = cur;
-    if (scan) {
-      lastSeen = cur;
-      lastCount = scan.count;
-    }
-    if (d.monotonicNow() - start >= maxMs) {
-      return timedOut();
-    }
+    prevReply = turns.lastReply;
+    if (d.monotonicNow() - start >= maxMs) return timedOut();
     await d.sleep(step);
   }
 }
 
-// ---------- 看门狗（契约 K1—K8；防休眠铁律见 SKILL §6） ----------
+// ---------- 看门狗（契约 K1—K8；防休眠铁律见 SKILL §6、§9 T5） ----------
 
 // createWatchdog({ stateFile, pollMs, maxGapMs, waitBudgetSeconds, marginSeconds, ttlSeconds,
 //                  skewToleranceMs, releaseAttempts, releasePollMs, deps })
-//   stateFile 必填；pollMs 默认 60000、maxGapMs 默认 300000（轮询间隔显式小于 300s 的纪律见 SKILL §9 T5）；
+//   stateFile 必填；
+//   maxGapMs：相邻两次签到允许的最大间隔，默认 240000，必须 <300000（T5：严格小于 5 分钟）；
+//   pollMs：给调用方调度器用的建议轮询间隔，默认 60000，必须 <maxGapMs（看门狗自己不排程）；
 //   ttl（K6）＝waitBudgetSeconds＋marginSeconds（余量默认 600 秒）；显式 ttlSeconds 优先。
 export function createWatchdog(options = {}) {
   const stateFile = options.stateFile;
@@ -579,34 +831,58 @@ export function createWatchdog(options = {}) {
     throw failErr("INVALID_OPTIONS", "createWatchdog 需要 stateFile（跨内核的状态只能落文件）");
   }
   const d = withDeps(options.deps);
-  const pollMs = typeof options.pollMs === "number" && options.pollMs > 0 ? options.pollMs : 60000;
-  const maxGapMs =
-    typeof options.maxGapMs === "number" && options.maxGapMs > 0 ? options.maxGapMs : 300000;
+  const maxGapMs = options.maxGapMs === undefined ? 240000 : options.maxGapMs;
+  if (typeof maxGapMs !== "number" || !(maxGapMs > 0) || maxGapMs >= GAP_HARD_LIMIT_MS) {
+    throw failErr("INVALID_OPTIONS", "maxGapMs 必须在 (0, " + GAP_HARD_LIMIT_MS + ") 内——轮询间隔必须严格小于 5 分钟（T5）", { maxGapMs });
+  }
+  const pollMs = options.pollMs === undefined ? Math.min(60000, maxGapMs - 1) : options.pollMs;
+  if (typeof pollMs !== "number" || !(pollMs > 0) || pollMs >= maxGapMs) {
+    throw failErr("INVALID_OPTIONS", "pollMs（建议轮询间隔）必须大于 0 且小于 maxGapMs，否则正常排程就会越过上限", { pollMs, maxGapMs });
+  }
   const ttlSeconds =
     typeof options.ttlSeconds === "number" && options.ttlSeconds > 0
       ? options.ttlSeconds
-      : (typeof options.waitBudgetSeconds === "number" && options.waitBudgetSeconds > 0
-          ? options.waitBudgetSeconds
-          : 0) +
-        (typeof options.marginSeconds === "number" && options.marginSeconds > 0
-          ? options.marginSeconds
-          : 600);
+      : (typeof options.waitBudgetSeconds === "number" && options.waitBudgetSeconds > 0 ? options.waitBudgetSeconds : 0) +
+        (typeof options.marginSeconds === "number" && options.marginSeconds > 0 ? options.marginSeconds : 600);
+  if (!(ttlSeconds > 0)) throw failErr("INVALID_OPTIONS", "ttl 必须大于 0 秒", { ttlSeconds });
   const skewToleranceMs =
-    typeof options.skewToleranceMs === "number" && options.skewToleranceMs > 0
-      ? options.skewToleranceMs
-      : 10000; // uptime 是秒级读数，容差必须盖过取整误差＋轮询抖动
+    typeof options.skewToleranceMs === "number" && options.skewToleranceMs > 0 ? options.skewToleranceMs : 10000;
   const releaseAttempts =
-    typeof options.releaseAttempts === "number" && options.releaseAttempts > 0
-      ? options.releaseAttempts
-      : 20;
+    typeof options.releaseAttempts === "number" && options.releaseAttempts > 0 ? options.releaseAttempts : 20;
   const releasePollMs =
     typeof options.releasePollMs === "number" && options.releasePollMs > 0 ? options.releasePollMs : 250;
 
   async function readState() {
+    let txt;
     try {
-      return JSON.parse(await fs.readFile(stateFile, "utf8"));
-    } catch {
-      return null;
+      txt = await fs.readFile(stateFile, "utf8");
+    } catch (err) {
+      if (err && err.code === "ENOENT") return null; // 只有一种「没有」：文件不存在
+      throw failErr("STATE_FILE_UNREADABLE", "状态文件读不了（不是「不存在」）——不当成空状态", {
+        stateFile,
+        cause: (err && err.code) || String(err),
+      });
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(txt);
+    } catch (err) {
+      throw failErr("STATE_FILE_CORRUPT", "状态文件不是合法 JSON——现场保留，不覆盖", { stateFile });
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw failErr("STATE_FILE_CORRUPT", "状态文件不是 JSON 对象——现场保留，不覆盖", { stateFile });
+    }
+    return parsed;
+  }
+
+  function assertCheckShape(prev) {
+    if (
+      typeof prev.lastCheckWallMs !== "number" ||
+      typeof prev.maxGapMs !== "number" ||
+      !(prev.maxGapMs > 0) ||
+      typeof prev.violations !== "number"
+    ) {
+      throw failErr("STATE_FILE_CORRUPT", "状态文件缺字段或字段类型不对——未能核实任何间隔", { stateFile });
     }
   }
 
@@ -617,192 +893,334 @@ export function createWatchdog(options = {}) {
     await fs.rename(tmp, stateFile);
   }
 
-  async function uptimeMsOrNull() {
-    try {
-      const s = d.uptimeSeconds();
-      return typeof s === "number" && s >= 0 ? s * 1000 : null;
-    } catch {
-      return null; // 取不到 uptime＝无法交叉核对＝按 clockSkew 处理
-    }
+  function isCaffeinate(identity) {
+    return typeof identity === "string" && identity.indexOf(CAFFEINATE_SIG) !== -1;
   }
 
-  // K5：上一次内核异常退出留下的 caffeinate pid——先精确收尾。仅当「还活着＋命令行确为
-  // caffeinate -dims -t …」才 kill；否则一律忽略并覆盖。绝不按名字批量杀（不用 pkill/pgrep）。
-  async function reapStale(prev) {
-    const pid = prev && prev.caffeinatePid;
-    if (typeof pid !== "number" || !(pid > 0)) return null;
-    let alive = false;
-    try {
-      alive = d.isAlive(pid) === true;
-    } catch {
-      alive = false;
+  // 起 caffeinate：等 ChildProcess 的 spawn 事件才算起来；操作系统层面的失败（ENOENT／EACCES）
+  // 是经异步 error 事件报上来的，必须接住——否则会成为未处理的 error 事件。
+  function spawnCaffeinate() {
+    return new Promise((resolve) => {
+      let child;
+      try {
+        child = d.spawn(CAFFEINATE_BIN, ["-dims", "-t", String(ttlSeconds)], { detached: true, stdio: "ignore" });
+      } catch (err) {
+        resolve({ error: err, pid: null, child: null });
+        return;
+      }
+      if (!child || !Number.isInteger(child.pid) || !(child.pid > 0)) {
+        resolve({ error: new Error("spawn 没有返回有效 pid"), pid: null, child: child || null });
+        return;
+      }
+      if (typeof child.once !== "function") {
+        // 没有事件接口（测试注入的假进程）：拿到 pid 即视为起来
+        if (typeof child.unref === "function") child.unref();
+        resolve({ error: null, pid: child.pid, child });
+        return;
+      }
+      let settled = false;
+      child.once("spawn", () => {
+        if (settled) return;
+        settled = true;
+        if (typeof child.unref === "function") child.unref();
+        resolve({ error: null, pid: child.pid, child });
+      });
+      // 这个监听器不摘：进程之后若再出 error（比如 kill 失败）也不能变成未处理事件
+      child.once("error", (err) => {
+        if (settled) return;
+        settled = true;
+        resolve({ error: err, pid: null, child });
+      });
+    });
+  }
+
+  // 停掉本模块登记的那个进程，三步都不省：探测 → 核身份 → SIGTERM 后轮询确认退出。
+  // 返回 { stopped:true, how } / { stopped:false, how }（发了信号没确认退出）/ { uncertain:true, how }（探测不了或身份核不了：没杀）。
+  // 绝不按名字批量杀（不用 pkill/pgrep），身份对不上绝不杀。
+  async function stopOwned(pid, expectedIdentity) {
+    const alive = await d.probe(pid);
+    if (alive === "unknown") return { uncertain: true, how: "probe-unknown" };
+    if (alive === "gone") return { stopped: true, how: "already-gone" };
+    const identity = await d.identityOf(pid);
+    if (identity === null) return { uncertain: true, how: "identity-unreadable" };
+    if (!isCaffeinate(identity) || (expectedIdentity && identity !== expectedIdentity)) {
+      // pid 已经被别的进程复用：本模块的 caffeinate 早已退出，这个 pid 不是我们的，不杀
+      return { stopped: true, how: "pid-reused" };
     }
-    if (!alive) return null;
-    let cmd = null;
-    try {
-      cmd = await d.cmdlineOf(pid);
-    } catch {
-      cmd = null;
-    }
-    if (typeof cmd !== "string" || cmd.indexOf("caffeinate -dims -t") === -1) return null;
     try {
       d.kill(pid, "SIGTERM");
-      return pid;
     } catch (err) {
-      throw failErr("STALE_KILL_FAILED", "残留 caffeinate 收尾失败——不覆盖现场，先人工核对", {
-        pid,
-        cause: String(err),
-      });
+      if (err && err.code === "ESRCH") return { stopped: true, how: "already-gone" };
+      return { stopped: false, how: "kill-failed:" + ((err && err.code) || String(err)) };
     }
+    for (let i = 0; i < releaseAttempts; i += 1) {
+      const now = await d.probe(pid);
+      if (now === "gone") return { stopped: true, how: "sigterm-confirmed" };
+      if (now === "unknown") return { uncertain: true, how: "probe-unknown-after-sigterm" };
+      await d.sleep(releasePollMs);
+    }
+    return { stopped: false, how: "sigterm-unconfirmed" };
   }
 
-  // K1/K5/K6：arm＝收尾残留 → 启动本轮自己的 caffeinate → 原子写状态。
+  async function markRelease(prev, outcome) {
+    const release = { ...outcome, pid: prev.caffeinatePid, at: d.wallNow() };
+    // 只有明确确认退出（或 pid 已被复用、本模块的早已退出）才清 PID；否则 PID 与现场原样保留
+    const next = outcome.stopped
+      ? { ...prev, caffeinatePid: null, dueAt: null, release }
+      : { ...prev, dueAt: null, release };
+    await writeState(next);
+  }
+
+  // K1/K5/K6：arm＝收尾上一轮留下的 → 起本轮自己的 caffeinate（等到 spawn 确认）→ 核身份 → 原子写状态。
   async function arm() {
     const prev = await readState();
-    await reapStale(prev);
-
-    let pid = null;
-    let spawnError = null;
-    try {
-      const child = d.spawn(CAFFEINATE_BIN, ["-dims", "-t", String(ttlSeconds)], {
-        detached: true,
-        stdio: "ignore",
-      });
-      if (child && typeof child.pid === "number" && child.pid > 0) {
-        pid = child.pid;
-        if (typeof child.unref === "function") child.unref();
+    if (prev && Number.isInteger(prev.caffeinatePid) && prev.caffeinatePid > 0) {
+      const r = await stopOwned(prev.caffeinatePid, prev.caffeinateIdentity);
+      if (r.uncertain) {
+        throw failErr("STALE_STOP_UNCONFIRMED", "上一轮留下的 caffeinate（pid " + prev.caffeinatePid + "）状态确认不了——不起第二个，先人工核对", {
+          pid: prev.caffeinatePid,
+          how: r.how,
+        });
       }
-    } catch (err) {
-      spawnError = err;
+      if (!r.stopped) {
+        throw failErr("STALE_KILL_FAILED", "上一轮留下的 caffeinate（pid " + prev.caffeinatePid + "）收尾失败——不覆盖现场，先人工核对", {
+          pid: prev.caffeinatePid,
+          how: r.how,
+        });
+      }
     }
-
+    const sp = await spawnCaffeinate();
+    if (sp.error || sp.pid === null) {
+      // 没起来就不写「已启动」的状态：不得假称已防休眠
+      throw failErr("CAFFEINATE_START_FAILED", "caffeinate 启动失败——不得假称已防休眠", {
+        spawnError: sp.error ? String(sp.error.message || sp.error) : "spawn 未返回有效 pid",
+        spawnErrorCode: sp.error && sp.error.code ? sp.error.code : null,
+      });
+    }
+    const identity = await d.identityOf(sp.pid);
+    if (!isCaffeinate(identity)) {
+      // 刚亲手起的子进程却核不了身份：直接收掉它（是本函数的子进程，不必靠 pid 认），不登记
+      try {
+        if (sp.child && typeof sp.child.kill === "function") sp.child.kill("SIGTERM");
+      } catch {
+        // 收不掉也只剩 TTL 兜底
+      }
+      throw failErr("CAFFEINATE_IDENTITY_UNCONFIRMED", "caffeinate 起来了但核不了身份（ps 读不到命令行）——不登记、已尝试收掉", {
+        pid: sp.pid,
+        identity,
+      });
+    }
     const nowWall = d.wallNow();
-    const upMs = await uptimeMsOrNull();
+    const clock = await d.readClock();
     const state = {
       armedAt: nowWall,
       dueAt: nowWall + maxGapMs,
       pollMs,
       maxGapMs,
-      caffeinatePid: pid,
+      caffeinatePid: sp.pid,
+      caffeinateIdentity: identity,
       ttlSeconds,
-      violations: 0,
+      violations: prev && typeof prev.violations === "number" ? prev.violations : 0,
       lastCheckWallMs: nowWall,
-      lastCheckUptimeMs: upMs,
+      lastCheckMonoMs: clock ? clock.monoMs : null,
+      lastCheckAwakeMs: clock ? clock.awakeMs : null,
     };
     await writeState(state);
-    if (pid === null) {
-      throw failErr("CAFFEINATE_START_FAILED", "caffeinate 启动失败——不得假称已防休眠", {
-        spawnError: spawnError ? String(spawnError) : "spawn 未返回有效 pid",
-      });
-    }
-    return { pid, ttlSeconds, armedAt: nowWall, dueAt: state.dueAt, stateFile };
+    return {
+      pid: sp.pid,
+      identity,
+      ttlSeconds,
+      armedAt: nowWall,
+      dueAt: state.dueAt,
+      stateFile,
+      clock: clock ? "ok" : "unavailable",
+    };
   }
 
-  // K2/K3：checkIn＝读状态 → 算距上次检查点（arm 或上次 checkIn）的墙钟间隔 → uptime 交叉核对 → 写回。
-  // 间隔锚点＝lastCheckWallMs（arm 与每次 checkIn 都更新）；dueAt 仍按 K2 重置为 now + maxGapMs。
+  // K2/K3：checkIn＝读状态（严格）→ 核验 caffeinate 仍在且身份一致 → 读时钟 → 算间隔 → 写回。
+  // 间隔锚点＝上一次检查的起始（arm 或上次 checkIn）。dueAt 重置为 now + maxGapMs（给调用方排程看）。
   async function checkIn() {
     const prev = await readState();
-    if (
-      !prev ||
-      typeof prev.lastCheckWallMs !== "number" ||
-      typeof prev.maxGapMs !== "number" ||
-      typeof prev.dueAt !== "number"
-    ) {
-      throw failErr("STATE_FILE_MISSING", "stateFile 读不到或形状不对——未能核实任何间隔", { stateFile });
+    if (!prev) {
+      throw failErr("STATE_FILE_MISSING", "状态文件不存在——没 arm 过，或文件被删；未能核实任何间隔", { stateFile });
     }
+    assertCheckShape(prev);
+
+    // ① 防休眠进程还在吗？活着还要身份一致（pid 没被复用）。任何一种不正常都显式报告并计违规。
+    //    身份没登记或核不到 ≠ 被替换——分开报「unverified／unknown」，不冤枉也不放过。
+    let caffeinate = "none";
+    if (Number.isInteger(prev.caffeinatePid) && prev.caffeinatePid > 0) {
+      const alive = await d.probe(prev.caffeinatePid);
+      if (alive !== "alive") caffeinate = alive; // gone / unknown
+      else {
+        const identity = await d.identityOf(prev.caffeinatePid);
+        if (identity === null) caffeinate = "unknown";
+        else if (!isCaffeinate(identity)) caffeinate = "replaced"; // 这个 pid 现在是别的进程
+        else if (typeof prev.caffeinateIdentity === "string" && identity !== prev.caffeinateIdentity) caffeinate = "replaced"; // 又起过一个别的 caffeinate
+        else if (typeof prev.caffeinateIdentity !== "string") caffeinate = "unverified"; // 是 caffeinate，但没有登记的身份可对——确认不了是不是我们的
+        else caffeinate = "alive";
+      }
+    }
+    const caffeinateGone = caffeinate !== "alive" && caffeinate !== "none";
+
+    // ② 相邻检查的实际间隔：以单调钟为主判据，墙钟与「扣除睡眠的时间」做交叉核对。
     const nowWall = d.wallNow();
-    const upMs = await uptimeMsOrNull();
-    const gapMs = nowWall - prev.lastCheckWallMs;
-    let clockSkew = false;
-    let uptimeGapMs = null;
-    if (upMs !== null && typeof prev.lastCheckUptimeMs === "number") {
-      uptimeGapMs = upMs - prev.lastCheckUptimeMs;
-      clockSkew = Math.abs(gapMs - uptimeGapMs) > skewToleranceMs;
-    } else {
-      clockSkew = true; // 交叉核对做不了＝未能证实按时
+    const clock = await d.readClock();
+    const wallGapMs = nowWall - prev.lastCheckWallMs;
+    const comparable = !!clock && typeof prev.lastCheckMonoMs === "number";
+    const monoGapMs = comparable ? clock.monoMs - prev.lastCheckMonoMs : null;
+    const awakeGapMs =
+      comparable && typeof clock.awakeMs === "number" && typeof prev.lastCheckAwakeMs === "number"
+        ? clock.awakeMs - prev.lastCheckAwakeMs
+        : null;
+    let clockSkew = null; // null＝做不了交叉核对＝未能证实按时
+    if (comparable) {
+      clockSkew =
+        Math.abs(monoGapMs - wallGapMs) > skewToleranceMs ||
+        awakeGapMs === null ||
+        Math.abs(monoGapMs - awakeGapMs) > skewToleranceMs;
     }
-    const late = gapMs > prev.maxGapMs || clockSkew; // clockSkew 也不能当成按时
-    const violations = (prev.violations || 0) + (late ? 1 : 0);
+    const gapMs = monoGapMs === null ? wallGapMs : monoGapMs;
+    const gapLate = gapMs >= prev.maxGapMs; // 严格小于才算按时：恰好等于上限也算迟到
+    const late = gapLate || clockSkew !== false || caffeinateGone;
+    const violations = prev.violations + (late ? 1 : 0);
+
     const next = {
       ...prev,
       dueAt: nowWall + prev.maxGapMs,
       violations,
       lastCheckWallMs: nowWall,
-      lastCheckUptimeMs: upMs === null ? prev.lastCheckUptimeMs : upMs,
+      lastCheckMonoMs: clock ? clock.monoMs : null,
+      lastCheckAwakeMs: clock ? clock.awakeMs : null,
+      lastCheck: {
+        gapMs: Math.round(gapMs),
+        wallGapMs: Math.round(wallGapMs),
+        awakeGapMs: awakeGapMs === null ? null : Math.round(awakeGapMs),
+        clockSkew,
+        caffeinate,
+        late,
+        at: nowWall,
+      },
     };
     await writeState(next);
-    const result = { late, gapMs, clockSkew, violations, dueAt: next.dueAt };
-    if (late) result.overByMs = Math.max(0, gapMs - prev.maxGapMs);
-    if (uptimeGapMs !== null) result.uptimeGapMs = uptimeGapMs;
+    const result = { late, gapMs, wallGapMs, awakeGapMs, clockSkew, caffeinate, caffeinateGone, violations, dueAt: next.dueAt };
+    if (gapLate) result.overByMs = Math.max(0, gapMs - prev.maxGapMs);
     return result;
   }
 
-  // K4：release＝只停自己记录的那个 pid（绝不按名字批量杀）→ 轮询确认退出 →
-  // 清掉 stateFile 里的 pid 与 dueAt。确认不了退出就如实返回 stopped:false，不假装成功。
+  // K4：release＝只停自己登记的那个 pid（三步：探测、核身份、SIGTERM 后确认退出）→ 清掉状态里的 pid 与 dueAt。
+  // 确认不了退出、探测不了、身份核不了：PID 与状态原样保留，返回 stopped:false 或抛错——绝不假装成功。
   async function release() {
     const prev = await readState();
-    const pid =
-      prev && typeof prev.caffeinatePid === "number" && prev.caffeinatePid > 0
-        ? prev.caffeinatePid
-        : null;
-    let result;
-    if (pid === null) {
-      result = { stopped: true, pid: null }; // 没有自己认领的进程，无东西可停
-    } else {
-      try {
-        d.kill(pid, "SIGTERM");
-      } catch {
-        // ESRCH 等以 isAlive 轮询复核为准，不在此处下结论
-      }
-      let stopped = false;
-      for (let i = 0; i < releaseAttempts; i += 1) {
-        let alive = true;
-        try {
-          alive = d.isAlive(pid) === true;
-        } catch {
-          alive = false;
-        }
-        if (!alive) {
-          stopped = true;
-          break;
-        }
-        await d.sleep(releasePollMs);
-      }
-      result = stopped ? { stopped: true, pid } : { stopped: false, pid };
+    const pid = prev && Number.isInteger(prev.caffeinatePid) && prev.caffeinatePid > 0 ? prev.caffeinatePid : null;
+    if (pid === null) return { stopped: true, pid: null, note: "没有本模块认领的进程" };
+    const r = await stopOwned(pid, prev.caffeinateIdentity);
+    if (r.uncertain) {
+      await markRelease(prev, { stopped: false, how: r.how });
+      throw failErr("RELEASE_UNCONFIRMED", "caffeinate（pid " + pid + "）的状态确认不了（" + r.how + "）——没杀，PID 与状态已保留", { pid, how: r.how });
     }
-    if (prev) {
-      await writeState({ ...prev, caffeinatePid: null, dueAt: null });
-    }
-    return result;
+    await markRelease(prev, { stopped: r.stopped, how: r.how });
+    return { stopped: r.stopped, pid, how: r.how };
   }
 
   return { stateFile, pollMs, maxGapMs, ttlSeconds, arm, checkIn, release };
 }
 
-// K7：withWatchdog(watchdog, fn)＝arm → 跑 fn → 无论正常返回还是抛错都 release；
-// release 自己抛的错不能盖掉 fn 的错（挂在 suppressed 上随 fn 的错一起抛）。
-export async function withWatchdog(watchdog, fn) {
+// 信号路径（LEAD 2026-11-29 复审 P1）：SIGINT／SIGTERM 到达时，精确收尾本轮 caffeinate（等它退出并确认），
+// 再把控制权交回宿主——宿主原有的信号处理器原样装回并执行；原来没有，就按默认行为重发同一个信号。
+// caffeinate 是 detached＋unref，宿主被信号终止时不会跟着死；TTL 只是崩溃兜底，不能替代这条路径。
+export function installSignalCleanup(watchdog, options = {}) {
+  const d = withDeps(options.deps);
+  const signals = Array.isArray(options.signals) && options.signals.length ? options.signals : ["SIGINT", "SIGTERM"];
+  const handlers = [];
+  const saved = {};
+  const state = { signal: null, releaseResult: null, error: null, done: null };
+  let notify;
+  const fired = new Promise((resolve) => {
+    notify = resolve;
+  });
+  let restored = false;
+  const restoreHost = () => {
+    if (restored) return;
+    restored = true;
+    for (const sig of signals) for (const l of saved[sig] || []) d.onSignal(sig, l);
+  };
+  const uninstall = () => {
+    for (const [sig, h] of handlers) d.offSignal(sig, h);
+    handlers.length = 0;
+    restoreHost(); // 不管走哪条路退出，宿主自己的处理器都得装回去
+  };
+  const onSignal = (sig) => {
+    if (state.signal) return; // 已经在收尾了：不重复
+    state.signal = sig;
+    notify(sig);
+    uninstall();
+    state.done = (async () => {
+      try {
+        state.releaseResult = await watchdog.release();
+        if (state.releaseResult && state.releaseResult.stopped === false) state.error = releaseUnconfirmedError(state.releaseResult);
+      } catch (err) {
+        state.error = err;
+      }
+      // 交回控制权：宿主处理器已装回；本次信号原来没有宿主处理器 → 按默认行为重发同一个信号
+      const mine = saved[sig] || [];
+      if (mine.length === 0) d.reraise(sig);
+      else for (const l of mine) d.callListener(l, sig);
+    })();
+  };
+  for (const sig of signals) {
+    saved[sig] = d.listenersOf(sig);
+    d.removeAllListeners(sig); // 收尾完成前，既有处理器不能先把进程带走
+    const h = () => onSignal(sig);
+    handlers.push([sig, h]);
+    d.onSignal(sig, h);
+  }
+  return { uninstall, signals, fired, state };
+}
+
+// K7：withWatchdog(watchdog, fn)＝arm → 装信号清理 → 跑 fn → 卸信号清理 → release。
+// fn 正常返回或抛错都会 release；release 确认不了退出是失败（RELEASE_UNCONFIRMED），不返回 fn 的正常结果；
+// fn 的错为主，release 的错挂在 suppressed 上一起抛；被 SIGINT／SIGTERM 打断时走信号路径收尾并抛 INTERRUPTED。
+export async function withWatchdog(watchdog, fn, options = {}) {
   await watchdog.arm();
-  let fnError = null;
-  let fnResult;
-  try {
-    fnResult = await fn(watchdog);
-  } catch (err) {
-    fnError = err;
+  const cleanup = installSignalCleanup(watchdog, options);
+  const run = Promise.resolve()
+    .then(() => fn(watchdog))
+    .then(
+      (value) => ({ value }),
+      (err) => ({ err })
+    );
+  const outcome = await Promise.race([run, cleanup.fired.then((signal) => ({ signal }))]);
+  if (outcome.signal) {
+    await cleanup.state.done; // 信号路径收尾（release、交回控制权）完成后才返回
+    const err = failErr("INTERRUPTED", "被 " + outcome.signal + " 打断；本轮 caffeinate 已按信号路径收尾", {
+      signal: outcome.signal,
+      release: cleanup.state.releaseResult,
+    });
+    if (cleanup.state.error) err.suppressed = [cleanup.state.error];
+    run.then((r) => {
+      if (r.err) (err.suppressed = err.suppressed || []).push(r.err); // fn 之后若再失败，也不丢
+    });
+    throw err;
   }
-  let releaseError = null;
+  cleanup.uninstall();
+  // 清理失败时，fn 的错为主、清理的错挂 suppressed（LEAD 2026-11-29 判词：保留原始错误并附带清理错误）；
+  // fn 没抛错时清理的错原样抛。
+  let relErr = null;
+  let rel = null;
   try {
-    await watchdog.release();
+    rel = await watchdog.release();
   } catch (err) {
-    releaseError = err;
+    relErr = err;
   }
-  if (fnError) {
-    if (releaseError) {
-      if (!Array.isArray(fnError.suppressed)) fnError.suppressed = [];
-      fnError.suppressed.push(releaseError);
+  if (relErr || !rel || rel.stopped !== true) {
+    const cleanupFailure = relErr || releaseUnconfirmedError(rel);
+    if (outcome.err) {
+      outcome.err.suppressed = [...(outcome.err.suppressed || []), cleanupFailure];
+      throw outcome.err;
     }
-    throw fnError;
+    throw cleanupFailure;
   }
-  if (releaseError) throw releaseError;
-  return fnResult;
+  if (outcome.err) throw outcome.err;
+  return outcome.value;
 }
