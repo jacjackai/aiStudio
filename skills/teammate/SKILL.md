@@ -1,5 +1,5 @@
 ---
-name: agent-team
+name: teammate
 description: 多代理协作编成——主会话任 lead，按任务判定员工编制，必配班次制监督 agent；含任务书模板与校准版监督规则
 ---
 

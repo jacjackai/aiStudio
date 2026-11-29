@@ -22,7 +22,7 @@ STOP_FILE="${4:-}"
 ALERT_FILE="${5:-}"
 CAFFEINATE_BIN="/usr/bin/caffeinate"
 SP_STATE="${ALERT_FILE:+${ALERT_FILE}.sp}"
-SP_STATE="${SP_STATE:-/tmp/agent-team-supervisor.sp}"
+SP_STATE="${SP_STATE:-/tmp/teammate-supervisor.sp}"
 
 # ---------- 防休眠（多后端安全：只认自己状态文件里记录的 PID） ----------
 sp_pid=""

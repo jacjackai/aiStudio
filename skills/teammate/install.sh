@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# agent-team 技能安装：真源 ~/myProject/gpt-novel/skills/agent-team/ → 安装位 ~/.agents/skills/agent-team/ + ~/.qoder/skills/agent-team/
+# teammate 技能安装：真源 ~/myProject/gpt-novel/skills/teammate/ → 安装位 ~/.agents/skills/teammate/ + ~/.qoder/skills/teammate/
 # 2026-11-29 新建：作者令「做一个技能——lead／员工／监督编成」（本会话 PR #76 七轮协作教训固化）。
 # 只写 .agents 与 .qoder 两处；不探测、不声明 Local Agent 运行时位。
 set -euo pipefail
-SRC="$(cd "$(dirname "$0")" && pwd)"; NAME="agent-team"
+SRC="$(cd "$(dirname "$0")" && pwd)"; NAME="teammate"
 PAYLOAD=(SKILL.md scripts)   # 技能根下全部要下发的顶层条目
 KEEP=()   # 登记保留的安装位文件（路径相对技能根）：清旧件时不动、比对时不计
 MODES=(0644:SKILL.md 0755:scripts/supervisor_loop.sh)   # 每个载荷文件的权限（四位八进制:相对路径）
@@ -96,4 +96,4 @@ sync_to() {  # 安装位目录由参数给出
 for DST_ROOT in "$HOME/.agents/skills" "$HOME/.qoder/skills"; do
   sync_to "$DST_ROOT/$NAME"
 done
-echo "agent-team installed（/skills reload 或重启会话后生效）"
+echo "teammate installed（/skills reload 或重启会话后生效）"
