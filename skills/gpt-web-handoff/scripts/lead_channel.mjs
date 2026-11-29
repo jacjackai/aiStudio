@@ -4,8 +4,10 @@
 // composer 正文读取、全等校验、思考开关一律复用 chatgpt-web-composer-inject/scripts/composer_verify.js，
 // 不重造。
 //
-// 【轮次锚点：按 DOM 结构，不按消息原文】（2026-11-29 真页面核对）每一轮的开头是一个 <h4>，文字恰为
-// 「你说：」或「ChatGPT 说：」，轮次正文与它挂在同一个容器里。本模块一律按这个结构数轮次、取正文，
+// 【轮次锚点：按 DOM 结构，不按消息原文】（2026-11-29 真页面三次核对）每轮的开头是一个「叶子元素、
+// 文字恰为『你说：』或『ChatGPT 说：』」的元素——它会在 <h4 class="sr-only"> 与
+// <span class="…conversation-print…sr-only"> 之间变，标签名不可依赖，每轮恰好一个这样的元素。
+// 轮次正文与标签挂在同一个容器里。本模块一律按这个结构数轮次、取正文，
 // 不拿消息原文去页面正文里找——页面按 Markdown 渲染会改写原文（加粗、行内代码、自动链接），
 // 新对话的标题就是第一条消息（原文在正文里出现三次）。找不到这套结构就显式报错，不退化成猜。
 // 页面只会卸载「较早」的轮次，所以送达证据只看末尾：最后一个回复之后有几个用户轮次。
@@ -99,17 +101,18 @@ export const pageFns = {
     };
   },
 
-  // 按结构读轮次：<h4> 文字恰为「你说：」／「ChatGPT 说：」的是轮次标签，按文档顺序排成角色序列。
+  // 按结构读轮次：轮次标签是「叶子元素、文字恰为『你说：』／『ChatGPT 说：』」的元素——2026-11-29 真页面
+  // 两次核对发现它会在 <h4 class="sr-only"> 与 <span class="…conversation-print…sr-only"> 之间变，
+  // 标签名不可依赖；每轮恰好一个这样的元素。按文档顺序排成角色序列。
   // repliesAfterLastUser＝最后一个用户轮次之后有几条回复（waitForReply 的基线与命中都看它）；
   // userTurnsAfterLastReply＝最后一个回复之后有几个用户轮次（sendVerified 的送达证据看它）。
   readTurns: function readTurns() {
     const U = "你说：";
     const A = "ChatGPT 说：";
-    const labelOf = (h) => {
-      const t = (h.textContent || "").trim();
-      return t === U ? "U" : t === A ? "A" : null;
-    };
-    const labels = Array.from(document.querySelectorAll("h4")).filter((h) => labelOf(h) !== null);
+    const labelOf = (t) => (t === U ? "U" : t === A ? "A" : null);
+    const labels = Array.from(document.querySelectorAll("body *")).filter(
+      (e) => e.children.length === 0 && labelOf((e.textContent || "").trim()) !== null
+    );
     // 轮次正文＝最近一个「只含这一个标签、且不只是标签」的祖先的 innerText，去掉开头那行标签。
     // 爬进了多个标签共用的大容器 → null（结构不对，调用方按不正常处理）。
     const textOf = (h, label) => {
@@ -122,7 +125,7 @@ export const pageFns = {
       }
       return null;
     };
-    const roles = labels.map(labelOf);
+    const roles = labels.map((h) => labelOf((h.textContent || "").trim()));
     const turns = roles.join("");
     const lastUser = turns.lastIndexOf("U");
     const lastReply = turns.lastIndexOf("A");
@@ -367,40 +370,110 @@ function evidenceExhausted(d, evStart, polls) {
 // ---------- 发送锁（单写者） ----------
 
 async function acquireSendLock(d) {
+  // 三个原子门保证「最多一个持锁者」：open(wx)＝无锁时创建；fs.rename＝过期锁的独占清场；
+  // fs.link＝把我的 claim 原子放到 lockFile（目标已存在即 EEXIST）——清场与落位之间的窗口
+  // 也只有一个竞争者能把内容放到位（LEAD 2026-11-29 二审 P2）。
   const token = process.pid + "." + d.wallNow() + "." + Math.random().toString(36).slice(2, 8);
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  const claimTmp = d.lockFile + ".claim." + token;
+  const sidecar = d.lockFile + ".stale." + token;
+  const content = JSON.stringify({ token, at: d.wallNow(), pid: process.pid });
+  const writeClaim = async () => {
+    await fs.writeFile(claimTmp, content, { mode: 0o600 });
+  };
+  // 落位：link 成功＝我得到锁；EEXIST＝别人已把锁放到位（新鲜）——读过内容后按 SEND_LOCKED 退出
+  const placeClaim = async () => {
+    await writeClaim();
     try {
-      const fh = await fs.open(d.lockFile, "wx", 0o600);
-      try {
-        await fh.writeFile(JSON.stringify({ token, at: d.wallNow(), pid: process.pid }), "utf8");
-      } finally {
-        await fh.close();
-      }
+      await fs.link(claimTmp, d.lockFile);
+    } catch (err) {
+      if (err && err.code === "EEXIST") return false;
+      throw err;
+    }
+    await fs.unlink(claimTmp);
+    return true;
+  };
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      await fs.open(d.lockFile, "wx", 0o600).then(async (fh) => {
+        try {
+          await fh.writeFile(content, "utf8");
+        } finally {
+          await fh.close();
+        }
+      });
       return token;
     } catch (err) {
       if (!err || err.code !== "EEXIST") throw channelError("sendLock", err, { pressed: false });
-      let ageMs;
+      // 新鲜度以锁内容里的 at 为权威（读不到内容再退回 mtime）
+      let fresh = true;
+      let gone = false;
       try {
-        ageMs = d.wallNow() - (await fs.stat(d.lockFile)).mtimeMs;
+        const holder = JSON.parse(await fs.readFile(d.lockFile, "utf8"));
+        fresh = !(typeof holder.at === "number" && d.wallNow() - holder.at >= d.lockStaleMs);
       } catch (err2) {
-        if (err2 && err2.code === "ENOENT") continue; // 持锁者刚好放锁：再试一次
-        throw channelError("sendLock", err2, { pressed: false });
+        if (err2 && err2.code === "ENOENT") gone = true; // 被别人清场了还没落位
+        else {
+          try {
+            fresh = d.wallNow() - (await fs.stat(d.lockFile)).mtimeMs < d.lockStaleMs;
+          } catch (err3) {
+            if (err3 && err3.code === "ENOENT") gone = true;
+            else throw channelError("sendLock", err3, { pressed: false });
+          }
+        }
       }
-      if (ageMs < d.lockStaleMs) {
+      if (fresh && !gone) {
         throw failErr("SEND_LOCKED", "另一个发送流程正在用这个通道（锁未过期）——不并发写同一个 composer", {
           lockFile: d.lockFile,
-          ageMs: Math.round(ageMs),
         });
       }
+      if (!gone) {
+        // 过期锁：rename 原子清场（只会有一个竞争者搬走成功；没抢到的按 gone 路径走 link 门）
+        try {
+          await fs.rename(d.lockFile, sidecar);
+        } catch (err4) {
+          if (err4 && err4.code === "ENOENT") {
+            gone = true;
+          } else {
+            throw channelError("sendLock", err4, { pressed: false });
+          }
+        }
+      }
+      // 场清干净了（我搬走的，或别人搬走的）：走 link 门落位——原子，得手者唯一
+      let placed = false;
       try {
-        await fs.unlink(d.lockFile); // 过期锁（持锁的内核多半已异常退出）：清掉再抢一次
-      } catch (err3) {
-        if (!err3 || err3.code !== "ENOENT") throw channelError("sendLock", err3, { pressed: false });
+        placed = await placeClaim();
+      } catch (err5) {
+        throw channelError("sendLock", err5, { pressed: false });
+      }
+      if (placed) {
+        try {
+          await fs.unlink(sidecar); // 我搬走的旧锁，清掉（best-effort；别人搬走的那份归他们清）
+        } catch {
+          // 不存在就算了
+        }
+        return token;
+      }
+      // link 时别人已把锁放到位：读内容确认新鲜（确认不了就按新鲜处理——fail-closed）
+      try {
+        const holder = JSON.parse(await fs.readFile(d.lockFile, "utf8"));
+        if (!(typeof holder.at === "number" && d.wallNow() - holder.at >= d.lockStaleMs)) {
+          throw failErr("SEND_LOCKED", "另一个发送流程正在用这个通道（锁未过期）——不并发写同一个 composer", {
+            lockFile: d.lockFile,
+          });
+        }
+        // 竟然还是过期的（理论上不该发生）：再来一轮
+        continue;
+      } catch (err6) {
+        if (err6 && err6.code === "SEND_LOCKED") throw err6;
+        throw failErr("SEND_LOCKED", "锁内容读不出来——不发送", { lockFile: d.lockFile });
       }
     }
   }
-  throw failErr("SEND_LOCKED", "抢锁两次都没拿到——不发送", { lockFile: d.lockFile });
+  throw failErr("SEND_LOCKED", "抢锁三次都没拿到——不发送", { lockFile: d.lockFile });
 }
+
+// 导出锁原语供并发竞争测试直用（生产路径只经 sendVerified）。
+export { acquireSendLock, releaseSendLock };
 
 async function releaseSendLock(d, token) {
   try {
@@ -587,7 +660,7 @@ async function sendLocked(tab, msg, d) {
           userTurns,
           elapsedMs: Math.round(d.monotonicNow() - evStart),
         },
-        anchor: { userTextHead: after.lastUserText.slice(0, 80), userTurns: after.userTurns },
+        anchor: { userText: after.lastUserText, userTurns: after.userTurns }, // 全文锚点：waitForReply／extractReply 每轮核对
       };
     }
     if (evidenceExhausted(d, evStart, polls)) {
@@ -710,12 +783,12 @@ async function readTurnsChecked(tab, stage, anchor) {
   if (!turns.containersOk) {
     throw failErr("TURN_STRUCTURE_UNEXPECTED", "页面上的轮次容器结构不正常（有标签与别的标签同处一个容器，或找不到自己的容器）——不猜", turns);
   }
-  if (anchor && typeof anchor.userTextHead === "string") {
-    const head = typeof turns.lastUserText === "string" ? turns.lastUserText.slice(0, anchor.userTextHead.length) : null;
-    if (head !== anchor.userTextHead) {
+  if (anchor && typeof anchor.userText === "string") {
+    // 全文全等：80 字前缀会碰撞（连续的格式化敲门消息前缀常相同）——锚点存全文（LEAD 2026-11-29 二审 P1）
+    if (turns.lastUserText !== anchor.userText) {
       throw failErr("ANCHOR_MISMATCH", "页面上最后一个用户轮次不是 anchor 指的那一条（别的写入者插了话，或页面换了对话）——不按它等回复", {
-        anchorUserTextHead: anchor.userTextHead,
-        lastUserTextHead: head === null ? null : head.slice(0, 80),
+        anchorUserTextHead: anchor.userText.slice(0, 80),
+        lastUserTextHead: typeof turns.lastUserText === "string" ? turns.lastUserText.slice(0, 80) : null,
       });
     }
   }
@@ -793,14 +866,18 @@ export async function waitForReply(tab, opts, deps) {
     let turns;
     try {
       state = await tab.evaluate(pageFns.readThreadState);
-      turns = await tab.evaluate(pageFns.readTurns);
+      // 锚点与结构每轮都核对（LEAD 2026-11-29 二审 P1）：等待期间别写入者插话就立刻如实报，不认领别人的回复
+      turns = await readTurnsChecked(tab, "waitForReplyCheck", o.anchor);
     } catch (err) {
+      // 模块自身的判别错误 → 如实带 reason 返回；其余一律是页面通道异常 → CHANNEL_ERROR，绝不吞成「没有回复」。
+      const code = err && err.code;
+      if (code === "ANCHOR_MISMATCH" || code === "TURN_LABELS_NOT_FOUND" || code === "TURN_STRUCTURE_UNEXPECTED") {
+        return { done: false, reason: code === "ANCHOR_MISMATCH" ? "anchorMismatch" : code, checkTimesMs };
+      }
       // W4 读失败 ≠ 没有回复：显式通道错误，不吞。
       return { done: false, code: "CHANNEL_ERROR", stage: "waitForReplyCheck", checkTimesMs, lastReplyAfterLastUser: lastSeen.reply };
     }
     if (state.banner) return { done: false, reason: "banner", checkTimesMs };
-    if (!turns || turns.labels === 0) return { done: false, reason: "TURN_LABELS_NOT_FOUND", checkTimesMs };
-    if (!turns.containersOk) return { done: false, reason: "TURN_STRUCTURE_UNEXPECTED", checkTimesMs };
     lastSeen = { reply: turns.lastReply, repliesAfterLastUser: turns.repliesAfterLastUser };
     // 命中＝最后一个用户轮次之后的回复条数超过基线＋生成已结束＋回复内容连续两次读数相同。
     if (
@@ -936,14 +1013,19 @@ export function createWatchdog(options = {}) {
 
   // 停掉本模块登记的那个进程，三步都不省：探测 → 核身份 → SIGTERM 后轮询确认退出。
   // 返回 { stopped:true, how } / { stopped:false, how }（发了信号没确认退出）/ { uncertain:true, how }（探测不了或身份核不了：没杀）。
-  // 绝不按名字批量杀（不用 pkill/pgrep），身份对不上绝不杀。
+  // 绝不按名字批量杀（不用 pkill/pgrep）。expectedIdentity 是登记在本模块状态里的完整命令行：
+  // 没有登记身份就绝不杀（LEAD 2026-11-29 二审 P1——通用的 caffeinate 命令行不足以认亲，
+  // 没登记＝无法确认是本模块的，保留现场交人工）；对不上＝pid 被复用，也绝不杀。
   async function stopOwned(pid, expectedIdentity) {
+    if (typeof expectedIdentity !== "string" || expectedIdentity.length === 0) {
+      return { uncertain: true, how: "identity-unregistered" };
+    }
     const alive = await d.probe(pid);
     if (alive === "unknown") return { uncertain: true, how: "probe-unknown" };
     if (alive === "gone") return { stopped: true, how: "already-gone" };
     const identity = await d.identityOf(pid);
     if (identity === null) return { uncertain: true, how: "identity-unreadable" };
-    if (!isCaffeinate(identity) || (expectedIdentity && identity !== expectedIdentity)) {
+    if (!isCaffeinate(identity) || identity !== expectedIdentity) {
       // pid 已经被别的进程复用：本模块的 caffeinate 早已退出，这个 pid 不是我们的，不杀
       return { stopped: true, how: "pid-reused" };
     }
@@ -1047,8 +1129,9 @@ export function createWatchdog(options = {}) {
     assertCheckShape(prev);
 
     // ① 防休眠进程还在吗？活着还要身份一致（pid 没被复用）。任何一种不正常都显式报告并计违规。
+    //    没有 PID（没 arm、状态被清）同样不算健康——防休眠没有在跑就是异常（LEAD 2026-11-29 二审 P1）。
     //    身份没登记或核不到 ≠ 被替换——分开报「unverified／unknown」，不冤枉也不放过。
-    let caffeinate = "none";
+    let caffeinate = "missing";
     if (Number.isInteger(prev.caffeinatePid) && prev.caffeinatePid > 0) {
       const alive = await d.probe(prev.caffeinatePid);
       if (alive !== "alive") caffeinate = alive; // gone / unknown
@@ -1061,7 +1144,7 @@ export function createWatchdog(options = {}) {
         else caffeinate = "alive";
       }
     }
-    const caffeinateGone = caffeinate !== "alive" && caffeinate !== "none";
+    const caffeinateGone = caffeinate !== "alive";
 
     // ② 相邻检查的实际间隔：以单调钟为主判据，墙钟与「扣除睡眠的时间」做交叉核对。
     const nowWall = d.wallNow();
@@ -1128,13 +1211,13 @@ export function createWatchdog(options = {}) {
 
 // 信号路径（LEAD 2026-11-29 复审 P1）：SIGINT／SIGTERM 到达时，精确收尾本轮 caffeinate（等它退出并确认），
 // 再把控制权交回宿主——宿主原有的信号处理器原样装回并执行；原来没有，就按默认行为重发同一个信号。
-// caffeinate 是 detached＋unref，宿主被信号终止时不会跟着死；TTL 只是崩溃兜底，不能替代这条路径。
+// 收尾确认完成之前，拦截器持续接管重复信号（第二个 SIGTERM 不至于在 caffeinate 确认退出前把进程带走）；
+// 宿主原有的 once 监听器在装回时保留一次性语义。
 export function installSignalCleanup(watchdog, options = {}) {
   const d = withDeps(options.deps);
   const signals = Array.isArray(options.signals) && options.signals.length ? options.signals : ["SIGINT", "SIGTERM"];
-  const handlers = [];
-  const saved = {};
-  const state = { signal: null, releaseResult: null, error: null, done: null };
+  const saved = {}; // sig → [{ listener, once }]（宿主原有处理器及其一次性语义）
+  const state = { signal: null, releaseResult: null, error: null, done: null, intercepting: true };
   let notify;
   const fired = new Promise((resolve) => {
     notify = resolve;
@@ -1143,18 +1226,29 @@ export function installSignalCleanup(watchdog, options = {}) {
   const restoreHost = () => {
     if (restored) return;
     restored = true;
-    for (const sig of signals) for (const l of saved[sig] || []) d.onSignal(sig, l);
-  };
-  const uninstall = () => {
-    for (const [sig, h] of handlers) d.offSignal(sig, h);
-    handlers.length = 0;
-    restoreHost(); // 不管走哪条路退出，宿主自己的处理器都得装回去
+    state.intercepting = false;
+    for (const sig of signals) {
+      for (const { listener, once } of saved[sig] || []) {
+        // once 监听器装回后仍只触发一次：包一层，触发即自摘
+        const wrapper = once
+          ? (s) => {
+              d.offSignal(sig, wrapper);
+              d.callListener(listener, s);
+            }
+          : listener;
+        d.onSignal(sig, wrapper);
+      }
+    }
   };
   const onSignal = (sig) => {
-    if (state.signal) return; // 已经在收尾了：不重复
+    if (state.signal) {
+      // 收尾确认完成之前持续接管：第二个信号不交给任何人（release 还没确认，宿主处理器此时接管可能直接终止进程）
+      if (state.intercepting) return;
+      return;
+    }
     state.signal = sig;
     notify(sig);
-    uninstall();
+    // 我的拦截器保持装着（重复信号继续被吞），release 确认完成后再卸下并装回宿主
     state.done = (async () => {
       try {
         state.releaseResult = await watchdog.release();
@@ -1162,19 +1256,27 @@ export function installSignalCleanup(watchdog, options = {}) {
       } catch (err) {
         state.error = err;
       }
-      // 交回控制权：宿主处理器已装回；本次信号原来没有宿主处理器 → 按默认行为重发同一个信号
+      for (const [sig2, h] of handlers) d.offSignal(sig2, h);
+      restoreHost(); // release 确认完成后才交回控制权
+      // 本次信号原来没有宿主处理器 → 按默认行为重发同一个信号；有 → 代为调用（once 语义保留）
       const mine = saved[sig] || [];
       if (mine.length === 0) d.reraise(sig);
-      else for (const l of mine) d.callListener(l, sig);
+      else for (const { listener } of mine) d.callListener(listener, sig);
     })();
   };
+  const handlers = [];
   for (const sig of signals) {
-    saved[sig] = d.listenersOf(sig);
+    saved[sig] = (d.listenersOf(sig) || []).map((l) => ({ listener: l, once: false }));
     d.removeAllListeners(sig); // 收尾完成前，既有处理器不能先把进程带走
     const h = () => onSignal(sig);
     handlers.push([sig, h]);
     d.onSignal(sig, h);
   }
+  const uninstall = () => {
+    for (const [sig, h] of handlers) d.offSignal(sig, h);
+    handlers.length = 0;
+    restoreHost();
+  };
   return { uninstall, signals, fired, state };
 }
 

@@ -8,6 +8,9 @@ import vm from "node:vm";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { fileURLToPath } from "node:url";
 import {
   pageFns,
   sendVerified,
@@ -17,6 +20,8 @@ import {
   createWatchdog,
   withWatchdog,
   installSignalCleanup,
+  acquireSendLock,
+  releaseSendLock,
 } from "./lead_channel.mjs";
 import composerVerify from "../../chatgpt-web-composer-inject/scripts/composer_verify.js";
 const { readComposerDom, turnThinkingOn } = composerVerify;
@@ -63,22 +68,25 @@ const autolinkOf = (href) =>
     tnode(href),
   ]);
 
-// 一条轮次：<h4>标签 + 正文 div，包在同一个容器里（真页面结构：标签是 h4，正文与它同容器）。
-// opts.strayHeading＝在正文里塞一个文字恰为另一标签的 h4（模拟消息里出现「#### 你说：」这类 Markdown 标题）。
+// 一条轮次：标签元素（真页面在 <h4 class="sr-only"> 与 <span> 之间变——模块按叶子＋恰文判定，不看标签名）
+// ＋正文 div，包在同一个容器里。opts.strayHeading＝在正文里塞一个文字恰为另一标签的元素。
+// opts.tag＝标签元素用哪个标签名（默认 "h4"）。
 function turnBlock(page, role, bodyText, opts = {}) {
   const label = role === "U" ? "你说：" : "ChatGPT 说：";
-  const h4 = el("h4", {}, [tnode(label)]);
-  const body = el("div", {}, opts.strayHeading ? [tnode(bodyText)] : [tnode(bodyText)]);
-  const inner = el("div", {}, [h4, body]);
-  h4.parentElement = inner;
+  const labelEl = el(opts.tag || "h4", {}, [tnode(label)]);
+  const body = el("div", {}, [tnode(bodyText)]);
+  const inner = el("div", {}, [labelEl, body]);
+  labelEl.parentElement = inner;
   body.parentElement = inner;
+  page._scanEls.push(labelEl);
+  page.headings.push(labelEl);
   if (opts.strayHeading) {
-    const stray = el("h4", {}, [tnode(role === "U" ? "ChatGPT 说：" : "你说：")]);
+    const stray = el(opts.strayTag || "h4", {}, [tnode(role === "U" ? "ChatGPT 说：" : "你说：")]);
     body.childNodes.push(stray);
     stray.parentElement = body;
+    page._scanEls.push(stray);
     page.headings.push(stray);
   }
-  page.headings.push(h4);
   return inner;
 }
 
@@ -165,6 +173,7 @@ function makePage(opts = {}) {
     buttons: opts.buttons || [],
     composers: opts.composers || [],
     headings: [],
+    _scanEls: [],
     thread: [],
     evaluateError: opts.evaluateError || null, // 值或 (reads)=>err
     fillError: null,
@@ -190,7 +199,7 @@ function makePage(opts = {}) {
     },
     querySelectorAll: (sel) => {
       if (sel === "button") return page.buttons;
-      if (sel === "h4") return page.headings.filter((h) => h.tagName === "H4");
+      if (sel === "body *") return page._scanEls; // 轮次扫描用
       if (sel === "h1,h2,h3,h4,h5,h6") return page.headings;
       if (sel === '[contenteditable="true"][aria-label="询问 ChatGPT"]') return page.composers;
       return [];
@@ -421,6 +430,34 @@ test("readTurns 经假 tab 读取：轮次序列、最后一个回复之后的�
   assert.equal(r4.containersOk, false);
 });
 
+test("readTurns 不依赖标签名：同一页面 h4 与 span 混排（真页面 2026-11-29 实测标签元素会换标签名）也认得出", async () => {
+  const page = makePage({ thread: [
+    { role: "U", body: "第一条消息", opts: { tag: "h4" } },
+    { role: "A", body: "第一条回复", opts: { tag: "span" } },
+    { role: "U", body: "第二条消息", opts: { tag: "span" } },
+  ] });
+  const r = await makeTab(page).evaluate(pageFns.readTurns);
+  assert.deepEqual(plain(r), {
+    labels: 3,
+    turns: "UAU",
+    userTurns: 2,
+    userTurnsAfterLastReply: 1,
+    repliesAfterLastUser: 0,
+    lastUserText: "第二条消息",
+    lastReply: null,
+    containersOk: true,
+  });
+  // 全 span 的页面（当前真页面形态）也认得出
+  const page2 = makePage({ thread: [
+    { role: "U", body: "消息", opts: { tag: "span" } },
+    { role: "A", body: "回复", opts: { tag: "span" } },
+  ] });
+  const r2 = await makeTab(page2).evaluate(pageFns.readTurns);
+  assert.equal(r2.labels, 2);
+  assert.equal(r2.lastReply, "回复");
+  assert.equal(r2.containersOk, true);
+});
+
 test("countBannerNewChat／clickBannerNewChat：只认横幅容器里的目标；容器定位不了就一个都不认", async () => {
   // 横幅内 1 个 → count 1
   const page = makePage({ thread: null, text: "……聊天上下文已用完……" });
@@ -581,7 +618,7 @@ test("S5a 思考开关已开：不调 turnThinkingOn；发送成功返回 sent:t
     assert.equal(r.evidence.userTurns, 1);
     assert.equal(typeof r.evidence.elapsedMs, "number");
     assert.equal(r.anchor.userTurns, 1); // 总数：旧回复轮 0 个 U ＋ 新 1 个
-    assert.equal(r.anchor.userTextHead, MSG.slice(0, 80));
+    assert.equal(r.anchor.userText, MSG);
     assert.equal(page.evaluateCalls.includes("turnThinkingOn"), false);
     assert.deepEqual(page.locatorPress, ["Enter"]); // Enter 恰好一次
     assert.deepEqual(page.pageClicks, []);
@@ -609,7 +646,7 @@ test("S8 送达证据成立（URL 自动链接归一化＋渲染后与原文不�
     assert.equal(r.sent, true);
     assert.equal(r.thinkingWasClicked, true);
     assert.equal(r.removedNewlines, 1);
-    assert.equal(r.anchor.userTextHead, rendered.slice(0, 80)); // 锚点＝渲染后的正文开头，不是原文
+    assert.equal(r.anchor.userText, rendered); // 锚点＝渲染后的全文，不是原文
     assert.equal(page.evaluateCalls.includes("turnThinkingOn"), true);
     assert.equal(page.thinkBtn.attrs["aria-pressed"], "true");
     assert.equal(page.locatorPress.length, 1);
@@ -738,7 +775,7 @@ test("S8 回复先挂出（证据窗口里回复就到了）：how=last-user-cha
     assert.equal(r.sent, true);
     assert.equal(r.evidence.how, "last-user-changed");
     assert.equal(r.evidence.userTurns, 0);
-    assert.equal(r.anchor.userTextHead, MSG.slice(0, 80));
+    assert.equal(r.anchor.userText, MSG);
     // 连续两条相同的消息：最后一条用户轮次文本没变、总数没变（旧轮被卸载）→ 证据分不出来
     const page2 = makePage({ thread: [{ role: "U", body: MSG }, { role: "A", body: "旧回复" }] });
     const comp2 = makeComposer(page2, { paras: [paraOf(tnode(MSG))], innerText: MSG });
@@ -939,16 +976,14 @@ test("发送锁（单写者）：拿到才发、成功与失败都放锁、新�
     await sendVerified(makeTab(page), MSG, { lockFile: lf, stableIntervalMs: 1, stableMaxReads: 2 });
     assert.equal(fs.existsSync(lf), false, "发送成功后锁应已释放");
     // 新鲜锁：拒绝发送
-    fs.writeFileSync(lf, JSON.stringify({ token: "someone-else", at: Date.now(), pid: 1 }));
+    fs.writeFileSync(lf, JSON.stringify({ token: "someone-else", at: Date.now(), pid: 1 })); // 新鲜：内容里的 at 是现在
     const page2 = makePage();
     const comp2 = makeComposer(page2, { paras: [paraOf(tnode(MSG))], innerText: MSG });
     page2.composers = [comp2];
-    await rejectsCode(sendVerified(makeTab(page2), MSG, { lockFile: lf, stableIntervalMs: 1, stableMaxReads: 2, evidenceMaxMs: 0, evidenceStepMs: 1 }), "SEND_LOCKED", (err) => {
-      assert.ok(err.detail.ageMs < 1000);
-    });
+    await rejectsCode(sendVerified(makeTab(page2), MSG, { lockFile: lf, stableIntervalMs: 1, stableMaxReads: 2, evidenceMaxMs: 0, evidenceStepMs: 1 }), "SEND_LOCKED");
     assert.equal(page2.getByRoleCalls, 0, "拿不到锁就不碰页面");
     // 过期锁：接管并发送
-    fs.utimesSync(lf, new Date(Date.now() - 660000), new Date(Date.now() - 660000));
+    fs.writeFileSync(lf, JSON.stringify({ token: "someone-else", at: Date.now() - 660000, pid: 1 })); // 过期：内容里的 at 是 11 分钟前
     wireSend(page2, comp2, MSG);
     await sendVerified(makeTab(page2), MSG, { lockFile: lf, lockStaleMs: 600000, stableIntervalMs: 1, stableMaxReads: 2, evidenceMaxMs: 0, evidenceStepMs: 1 });
     assert.equal(fs.existsSync(lf), false);
@@ -1168,7 +1203,7 @@ test("W2c 带锚点：最后一个用户轮次不是锚指的那一条 → ancho
   const clock = makeClock();
   const page = replyPage([{ role: "U", body: "别人的消息" }, { role: "A", body: "旧回复" }]);
   page.afterEvaluate = () => clock.advance(2);
-  const anchor = { userTextHead: MSG.slice(0, 80), userTurns: 1 };
+  const anchor = { userText: MSG, userTurns: 1 };
   const r = await waitForReply(makeTab(page), { maxMs: 1000, stepMs: 10, anchor },
                                { monotonicNow: () => clock.t, sleep: async (ms) => clock.advance(ms) });
   assert.equal(r.done, false);
@@ -1253,6 +1288,7 @@ test("W5 等待期间出现横幅 → reason:'banner'；轮次结构认不出来
       emptied = true;
       page5.thread.length = 0;
       page5.headings.length = 0;
+      page5._scanEls.length = 0; // 页面把轮次元素全卸了
     }
     clock5.advance(2);
   };
@@ -1275,7 +1311,8 @@ test("W5 等待期间出现横幅 → reason:'banner'；轮次结构认不出来
       const stray = el("h4", {}, [tnode("你说：")]);
       body.childNodes.push(stray);
       stray.parentElement = body;
-      page4.headings.push(stray); // 页面查询能看到它
+      page4._scanEls.push(stray); // 页面扫描能看到它
+      page4.headings.push(stray);
     }
     clock4.advance(2);
   };
@@ -1297,7 +1334,7 @@ test("extractReply：取最后一个用户轮次之后的最后一条回复；�
   const r = await extractReply(makeTab(page), {});
   assert.deepEqual(plain(r), { reply: "回复2", repliesAfterLastUser: 2, userTurns: 1, lastUserText: MSG });
   // 锚点匹配
-  const anchor = { userTextHead: MSG.slice(0, 80), userTurns: 1 };
+  const anchor = { userText: MSG, userTurns: 1 };
   const r2 = await extractReply(makeTab(page), { anchor });
   assert.equal(r2.reply, "回复2");
   // 锚点不匹配（插了话）
@@ -1804,30 +1841,38 @@ test("信号路径：SIGINT／SIGTERM 到达 → 先精确收尾自己的 caffei
     assert.deepEqual(p1.kills, [[999, "SIGTERM"]]);
     assert.deepEqual(p1.reraised, ["SIGINT"]);
     assert.deepEqual(p1.signals.SIGINT, [], "收尾完成后我的处理器已卸下");
-    // 有宿主处理器：装回并代为调用，不重发默认行为
+    // 有宿主处理器：装回并代为调用，不重发默认行为。顺序也要对：release 确认完成后宿主才被调用。
     const sf2 = path.join(dir, "b.json");
     seedState(sf2, { caffeinatePid: 999 });
     const p2 = makeProc();
     p2.cmdlines[999] = "Thu Nov 27 00:00:00 2026 /usr/bin/caffeinate -dims -t 600";
     p2.cmdlines[1000] = "Thu Nov 27 00:00:01 2026 /usr/bin/caffeinate -dims -t 600";
-    p2.signals.SIGTERM = [() => p2.hostCalled = true]; // 宿主自己的
+    p2.order = [];
     const wd2 = createWatchdog({ stateFile: sf2, deps: makeProcDeps(p2, makeClock()) });
+    const origRelease2 = wd2.release.bind(wd2);
+    wd2.release = async () => { const r = await origRelease2(); p2.order.push("release-done"); return r; };
+    p2.signals.SIGTERM = [() => p2.order.push("host")]; // 宿主自己的
     const deps2 = makeProcDeps(p2, makeClock());
     const cleanup2 = installSignalCleanup(wd2, { deps: deps2 });
     deps2.callListener(p2.signals.SIGTERM[0], "SIGTERM"); // 触发我装的处理器
     await cleanup2.state.done;
-    assert.equal(p2.hostCalled, true, "宿主处理器被原样调用");
+    assert.equal(p2.hostCalled !== undefined || p2.order.includes("host"), true, "宿主处理器被原样调用");
+    assert.deepEqual(p2.order, ["release-done", "host"], "release 确认完成后宿主处理器才被调用");
     assert.deepEqual(p2.reraised || [], [], "没重发默认行为");
     assert.equal(p2.signals.SIGTERM.length, 1, "宿主处理器已装回");
-    // 重复触发忽略
-    const cleanup3 = installSignalCleanup(wd2, { deps: deps2 });
-    cleanup3.fired.then(() => {});
-    const h3 = p2.signals.SIGTERM[p2.signals.SIGTERM.length - 1];
-    deps2.callListener(h3, "SIGTERM");
-    deps2.callListener(h3, "SIGTERM"); // 第二次：忽略
-    await cleanup3.state.done;
-    assert.equal(cleanup3.state.signal, "SIGTERM");
-    assert.equal(cleanup3.state.releaseResult.stopped, true);
+    // 重复触发忽略：收尾期间第二个信号被拦截器吞掉，release 只跑一次
+    const sf3 = path.join(dir, "c.json");
+    seedState(sf3, { caffeinatePid: 999, caffeinateIdentity: "Thu Nov 27 00:00:00 2026 /usr/bin/caffeinate -dims -t 600" });
+    const p3 = makeProc(); p3.alive.add(999); p3.cmdlines[999] = "Thu Nov 27 00:00:00 2026 /usr/bin/caffeinate -dims -t 600";
+    const wd3 = createWatchdog({ stateFile: sf3, deps: makeProcDeps(p3, makeClock()) });
+    const deps3 = makeProcDeps(p3, makeClock());
+    const cleanup5 = installSignalCleanup(wd3, { deps: deps3 });
+    cleanup5.fired.then(() => {});
+    const h5 = p3.signals.SIGINT[0];
+    deps3.callListener(h5, "SIGINT");
+    deps3.callListener(h5, "SIGINT"); // 第二次：拦截器必须吞掉
+    await cleanup5.state.done;
+    assert.deepEqual(p3.kills, [[999, "SIGTERM"]], "release 只做一次");
     // uninstall：我的处理器卸下、宿主的装回（安装时宿主的被收起，不是并存）
     const hostRef = p2.signals.SIGTERM[0];
     const cleanup4 = installSignalCleanup(wd2, { deps: deps2 });
@@ -1878,5 +1923,147 @@ test("K7b withWatchdog 被信号打断：走信号路径收尾后抛 INTERRUPTED
     assert.deepEqual(p.reraised, ["SIGINT"]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---------- 二审判词（2026-11-29 PR 评论）要求的补充用例 ----------
+
+test("K2c 状态里没有 caffeinate PID：签到显式报 missing 并计违规，不报健康", async () => {
+  const dir = tmpDir();
+  try {
+    const sf = path.join(dir, "no-pid.json");
+    seedState(sf, { caffeinatePid: null, lastCheckWallMs: 0, lastCheckMonoMs: 0, lastCheckAwakeMs: 0 });
+    const clock = makeClock();
+    clock.advance(1000);
+    const r = await createWatchdog({ stateFile: sf, deps: makeProcDeps(makeProc(), clock) }).checkIn();
+    assert.equal(r.caffeinate, "missing");
+    assert.equal(r.caffeinateGone, true);
+    assert.equal(r.late, true); // 防休眠没有在跑就是异常
+    assert.equal(r.violations, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("K5b 状态里没有登记身份：绝不杀——release 与 arm 都停下来交人工，PID 保留", async () => {
+  const dir = tmpDir();
+  try {
+    // release：pid 活着、命令行含 caffeinate 签名，但状态里没登记身份 → 不杀
+    const sf1 = path.join(dir, "a.json");
+    seedState(sf1, { caffeinateIdentity: undefined });
+    const p1 = makeProc(); p1.alive.add(999); p1.cmdlines[999] = "Thu Nov 27 00:00:00 2026 /usr/bin/caffeinate -dims -t 600";
+    const wd1 = createWatchdog({ stateFile: sf1, deps: makeProcDeps(p1, makeClock()) });
+    await rejectsCode(wd1.release(), "RELEASE_UNCONFIRMED", (err) => {
+      assert.equal(err.detail.how, "identity-unregistered");
+      assert.equal(err.detail.pid, 999);
+    });
+    assert.deepEqual(p1.kills, [], "没登记身份绝不杀");
+    assert.equal(JSON.parse(fs.readFileSync(sf1, "utf8")).caffeinatePid, 999, "PID 保留");
+    // arm 收尾残留：同样停下来，不起第二个
+    const sf2 = path.join(dir, "b.json");
+    seedState(sf2, { caffeinateIdentity: undefined });
+    const p2 = makeProc(); p2.alive.add(999); p2.cmdlines[999] = "Thu Nov 27 00:00:00 2026 /usr/bin/caffeinate -dims -t 600"; p2.cmdlines[1000] = "Thu Nov 27 00:00:01 2026 /usr/bin/caffeinate -dims -t 600";
+    const wd2 = createWatchdog({ stateFile: sf2, deps: makeProcDeps(p2, makeClock()) });
+    await rejectsCode(wd2.arm(), "STALE_STOP_UNCONFIRMED", (err) => {
+      assert.equal(err.detail.how, "identity-unregistered");
+    });
+    assert.deepEqual(p2.kills, []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("W2d 锚点对抗：基线后插入前 80 字相同、后缀不同的用户消息 → anchorMismatch，不认领它的回复", async () => {
+  const clock = makeClock();
+  const page = replyPage([{ role: "U", body: MSG }, { role: "A", body: "旧回复" }]);
+  const anchor = { userText: MSG, userTurns: 1 };
+  page.afterEvaluate = () => {
+    if (page.reads >= 3) {
+      // 插话者发了一条前 80 字相同、后缀不同的消息＋一条回复
+      page.thread.push(turnBlock(page, "U", MSG.slice(0, 80) + "（插话者的后缀完全不同）"));
+      page.thread.push(turnBlock(page, "A", "插话者的回复"));
+    }
+    clock.advance(2);
+  };
+  const r = await waitForReply(makeTab(page), { maxMs: 1000, stepMs: 10, anchor },
+                               { monotonicNow: () => clock.t, sleep: async (ms) => clock.advance(ms) });
+  assert.equal(r.done, false);
+  assert.equal(r.reason, "anchorMismatch"); // 80 字前缀碰撞被全文锚点识破
+});
+
+test("发送锁并发竞争：过期锁被多个发送者同时接管时，最多一个得手（持有者不撒手）", async () => {
+  const dir = tmpDir();
+  try {
+    const lf = path.join(dir, "send.lock");
+    fs.writeFileSync(lf, JSON.stringify({ token: "someone-else", at: Date.now() - 660000, pid: 1 })); // 过期锁
+    const deps = { lockFile: lf, lockStaleMs: 600000, wallNow: () => Date.now(), sleep: (ms) => new Promise((r) => setTimeout(r, ms)) };
+    // 8 个竞争者同时接管过期锁，赢家持锁不放：恰好一个得手
+    const results = await Promise.allSettled(
+      Array.from({ length: 8 }, () => acquireSendLock(deps))
+    );
+    const winners = results.filter((r) => r.status === "fulfilled");
+    const locked = results.filter((r) => r.status === "rejected" && r.reason.code === "SEND_LOCKED");
+    assert.equal(winners.length, 1, `恰好一个得手（实得 ${winners.length}）`);
+    assert.equal(locked.length, 7, `其余 7 个 SEND_LOCKED（实得 ${locked.length}）`);
+    assert.equal(results.filter((r) => r.status === "rejected" && r.reason.code !== "SEND_LOCKED").length, 0, "不应有别的失败形态");
+    const st = JSON.parse(fs.readFileSync(lf, "utf8"));
+    assert.equal(st.token, winners[0].value, "锁里登记的是赢家的 token");
+    // 赢家放锁后，下一个竞争者能正常拿到
+    await releaseSendLock(deps, winners[0].value);
+    const next = await acquireSendLock(deps);
+    assert.notEqual(next, winners[0].value);
+    await releaseSendLock(deps, next);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("K8 信号路径（真实独立子进程）：先收尾确认自己的 caffeinate 退出，再交回控制权", { timeout: 60000 }, async () => {
+  const childScript = path.join(path.dirname(fileURLToPath(import.meta.url)), "test_lead_channel_signal_child.mjs");
+  const realProbe = (await import("./lead_channel.mjs")).defaultDeps().probe;
+  for (const sig of ["SIGINT", "SIGTERM"]) {
+    // 变体A：没有宿主处理器 → 收尾确认完成后按默认行为死于该信号；caffeinate 在进程死掉前已确认退出
+    const dirA = tmpDir();
+    try {
+      const sfA = path.join(dirA, "a.json");
+      const childA = spawn(process.execPath, [childScript, sig, sfA], { stdio: "ignore" });
+      let pid = null;
+      for (let i = 0; i < 100 && !pid; i += 1) {
+        await new Promise((r) => setTimeout(r, 50));
+        try { pid = JSON.parse(fs.readFileSync(sfA, "utf8")).caffeinatePid; } catch { /* 还没 arm */ }
+      }
+      assert.ok(Number.isInteger(pid) && pid > 0, `${sig} 变体A：子进程应已 arm 出替身进程`);
+      assert.equal(await realProbe(pid), "alive");
+      childA.kill(sig);
+      const [codeA, signalA] = await once(childA, "exit");
+      assert.equal(signalA, sig, `${sig} 变体A：应死于被重发的默认信号（而不是被宿主处理器带走）`);
+      assert.equal(await realProbe(pid), "gone", `${sig} 变体A：caffeinate 替身应在子进程死掉前就被确认退出`);
+      const stA = JSON.parse(fs.readFileSync(sfA, "utf8"));
+      assert.equal(stA.caffeinatePid, null);
+      assert.equal(stA.release.how, "sigterm-confirmed");
+    } finally {
+      fs.rmSync(dirA, { recursive: true, force: true });
+    }
+    // 变体B：有宿主处理器 → 收尾确认完成后被代为调用，release 结果经结果文件带回
+    const dirB = tmpDir();
+    try {
+      const sfB = path.join(dirB, "b.json");
+      const childB = spawn(process.execPath, [childScript, sig, sfB, "--expect-host"], { stdio: "ignore" });
+      let pid = null;
+      for (let i = 0; i < 100 && !pid; i += 1) {
+        await new Promise((r) => setTimeout(r, 50));
+        try { pid = JSON.parse(fs.readFileSync(sfB, "utf8")).caffeinatePid; } catch { /* 还没 arm */ }
+      }
+      assert.ok(Number.isInteger(pid) && pid > 0, `${sig} 变体B：子进程应已 arm 出替身进程`);
+      childB.kill(sig);
+      const [codeB] = await once(childB, "exit");
+      assert.equal(codeB, 0, `${sig} 变体B：宿主处理器接管后正常退出`);
+      const result = JSON.parse(fs.readFileSync(sfB + ".result", "utf8"));
+      assert.equal(result.hostCalled, true);
+      assert.equal(result.release.stopped, true);
+      assert.equal(result.release.pid, pid);
+    } finally {
+      fs.rmSync(dirB, { recursive: true, force: true });
+    }
   }
 });
