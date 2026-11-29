@@ -7,12 +7,61 @@
 # 每轮 CHECK_CMD 自带超时（240 秒；macOS 无 GNU timeout，用后台＋轮询＋击杀实现，
 # 并顺带杀直接子进程——套件挂死不会把本环拖死）。
 # 用法：supervisor_loop.sh <CHECK_CMD> [INTERVAL秒=180] [MAX_ROUNDS=15] [STOP_FILE] [ALERT_FILE]
+#
+# 【防休眠（作者 2026-11-29 令：监督进程自己也要管电脑休眠）】开班起**自己的**
+# caffeinate -dims（TTL 覆盖整班＋余量），退出（含告警退出／停止文件／INT／TERM／被杀）只收
+# 自己记录的这个 PID；绝不用 pkill 按名字清场——别的组件（看门狗、别的班次、人工）各有的
+# caffeinate 一律不碰（多后端安全）。本环被 SIGKILL 时 caffeinate 由 TTL 兜底自然过期（防休眠
+# 反而多撑一阵，无害）。崩溃残留的 caffeinate：下次开班读状态文件里的 PID，存活且命令行确为
+# caffeinate -dims 才 TERM 收掉，否则不动。
 set -uo pipefail
 CHECK_CMD="${1:?用法：supervisor_loop.sh <CHECK_CMD> [INTERVAL] [MAX_ROUNDS] [STOP_FILE] [ALERT_FILE]}"
 INTERVAL="${2:-180}"
 MAX_ROUNDS="${3:-15}"
 STOP_FILE="${4:-}"
 ALERT_FILE="${5:-}"
+CAFFEINATE_BIN="/usr/bin/caffeinate"
+SP_STATE="${ALERT_FILE:+${ALERT_FILE}.sp}"
+SP_STATE="${SP_STATE:-/tmp/agent-team-supervisor.sp}"
+
+# ---------- 防休眠（多后端安全：只认自己状态文件里记录的 PID） ----------
+sp_pid=""
+sp_release() {  # 只 TERM 自己记录的 PID；别人的 caffeinate 一律不碰
+  [ -n "$sp_pid" ] || return 0
+  if kill -0 "$sp_pid" 2>/dev/null; then
+    kill -TERM "$sp_pid" 2>/dev/null
+    for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$sp_pid" 2>/dev/null || break; sleep 1; done
+    kill -0 "$sp_pid" 2>/dev/null && kill -9 "$sp_pid" 2>/dev/null
+  fi
+  sp_pid=""
+}
+sp_release_done() { sp_release; rm -f "$SP_STATE"; }
+sp_reap_stale() {  # 上班残留：状态文件里有记录、还活着、命令行确为 caffeinate -dims 才收；否则不动
+  [ -f "$SP_STATE" ] || return 0
+  prev=$(cat "$SP_STATE" 2>/dev/null)
+  case "$prev" in ''|*[!0-9]*) rm -f "$SP_STATE"; return 0 ;; esac
+  if kill -0 "$prev" 2>/dev/null; then
+    cmdline=$(ps -p "$prev" -o command= 2>/dev/null)
+    case "$cmdline" in
+      *caffeinate\ -dims*) kill -TERM "$prev" 2>/dev/null; echo "  收掉上班残留的 caffeinate（pid ${prev}）" ;;
+      *) echo "  上班记录的 pid ${prev} 已被别的进程复用，不碰" ;;
+    esac
+  fi
+  rm -f "$SP_STATE"
+}
+sp_arm() {  # TTL 覆盖整班（轮数×（间隔＋单轮超时））＋30 分钟余量；被 SIGKILL 时 TTL 兜底
+  ttl=$((MAX_ROUNDS * (INTERVAL + 240) + 1800))
+  "$CAFFEINATE_BIN" -dims -t "$ttl" >/dev/null 2>&1 &
+  sp_pid=$!
+  printf '%s' "$sp_pid" > "$SP_STATE"
+  echo "  防休眠：本班自己的 caffeinate（pid ${sp_pid}，TTL ${ttl}s）——退出只收这个"
+}
+
+sp_reap_stale
+sp_arm
+trap 'sp_release_done' EXIT
+trap 'sp_release_done; exit 130' INT
+trap 'sp_release_done; exit 143' TERM
 
 run_check() {  # 跑一轮检查；告警文本写 $round_out，返回 rc（124＝超时击杀）
   round_out="$(mktemp)"
