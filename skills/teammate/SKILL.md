@@ -1,6 +1,6 @@
 ---
 name: teammate
-description: 多代理协作编成——主会话任 lead，按任务判定员工编制，必配班次制监督 agent；含任务书模板与校准版监督规则
+description: 多代理协作编成——主会话任 lead，按任务判定员工编制，必配分层监督（检测环后台进程＋按需 triage agent）；含任务书模板与校准版监督规则
 ---
 
 # teammate · 多代理协作编成
@@ -66,7 +66,7 @@ description: 多代理协作编成——主会话任 lead，按任务判定员�
 **检测层＝后台进程**（`scripts/supervisor_loop.sh`，作者 2026-11-29 问「会不会也挂掉」后定案）：监督 agent 会死于额度超限（班次五实证），而校准后的监督规则本来就是固定条件——固定条件交给零额度的后台检测环。lead 按当班任务写好 CHECK_CMD（机械检查：进程年龄／泄漏计数／日志 mtime／指纹 grep／CI 时间戳，POSIX 文本输出非零 rc＝告警），然后：
 
 ```bash
-bash skills/agent-team/scripts/supervisor_loop.sh "<CHECK_CMD>" [间隔秒=180] [最大轮数=15] [STOP_FILE] [ALERT_FILE]
+bash skills/teammate/scripts/supervisor_loop.sh "<CHECK_CMD>" [间隔秒=180] [最大轮数=15] [STOP_FILE] [ALERT_FILE]
 ```
 
 后台起它：告警 fires → 环立即退出 1 并写 ALERT_FILE，**完成通知即告警回到 lead**；安静跑满轮数 → 退出 0 收班。每轮自带 240 秒超时＋击杀（macOS 无 GNU timeout，用后台＋轮询＋杀直接子进程实现），套件挂死拖不死检测环。
@@ -85,6 +85,8 @@ bash skills/agent-team/scripts/supervisor_loop.sh "<CHECK_CMD>" [间隔秒=180] 
 4. 监督告警 → lead 处置（杀／还原／重跑），监督永不自行处置；
 5. 关键运行结束 → 监督换班；全部收口 → 停班次、回收资源；
 6. 事故 → 当轮如实披露＋机制化整改（不靠自觉）。
+7. 完整 SHA 一律从 `git rev-parse` 原样复制粘贴，禁止手写补全（本轮事故实证）。
+8. 先做安全提交，再启动磁盘变异／模糊测试；运行期间禁止任何提交（变异状态入 main＝CI 红两次实证）。
 
 ## 6. 事故预案
 

@@ -71,7 +71,10 @@ sync_to() {  # 安装位目录由参数给出
       chmod "$(mode_of "$item")" "$DST/$item" 2>/dev/null || { echo "  FAIL 设置权限失败 → $DST/${item}（应为 $(mode_of "$item")）"; exit 1; }
     fi
   done
-  find "$DST" -type d \( -name __pycache__ -o -name .pytest_cache \) -prune -exec rm -rf {} + 2>/dev/null || true
+  # 缓存清理仅限载荷管辖范围（LEAD 七审 teammate 审阅第 5 条：不得越出自己承诺的范围）
+  for item in "${PAYLOAD[@]}"; do
+    if [ -d "$DST/$item" ]; then find "$DST/$item" -type d \( -name __pycache__ -o -name .pytest_cache \) -prune -exec rm -rf {} + 2>/dev/null; fi
+  done || true
   if ! head -1 "$DST/SKILL.md" | grep -q '^---$'; then echo "  FAIL 缺 frontmatter → $DST"; exit 1; fi
   # 逐件比对：按整相对路径逐文件 cmp（不按文件名排除，别处的同名文件照常比对）；
   # 运行期缓存与登记保留的文件不在比对内；权限必须与权限表完全一致
