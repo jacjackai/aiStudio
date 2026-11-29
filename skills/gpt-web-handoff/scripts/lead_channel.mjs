@@ -386,7 +386,7 @@ function evidenceExhausted(d, evStart, polls) {
 //   mkdir＝目录在位必 EEXIST。
 // io＝{ renameSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync }（全部同步——接管是
 // 「核验→动作」的连续序列，异步跳窗会把间隙暴露给别的进程）；
-// a＝{ lockDir, trashDir, holderPath, judgedToken, judgedAt, lockStaleMs, wallNow, myContent }，
+// a＝{ lockDir, trashDir, holderPath, judgedToken, judgedAt, judgedIno, lockStaleMs, wallNow, myContent }，
 // holderPath 是 lockDir 下的 holder.json 绝对路径；目录被搬走时它跟着走，trash 下的同名件按
 // 「trashDir ＋ holderPath 去掉 lockDir 前缀」推出来。
 // 返回 { won, how, theirs }：won=false 时 how ∈
@@ -397,7 +397,16 @@ function evidenceExhausted(d, evStart, polls) {
 function takeOverStaleDirLock(io, a) {
   const trashHolder = a.trashDir + a.holderPath.slice(a.lockDir.length);
   // ① 原子搬走：此后别人要么自己 mkdir 落位、要么 rename 落 ENOENT——没有第三种。
+  //    搬走后立刻 stat trash 里的目录 inode：与初判不一致＝搬走的已是别人的新目录 → restore
+  //    （LEAD 六审：无 holder 残件目录的 stale-snapshot 竞态靠 inode 指纹堵住）。
   io.renameSync(a.lockDir, a.trashDir);
+  let trashStat = null;
+  try {
+    trashStat = io.statSync(a.trashDir);
+  } catch {
+    trashStat = null;
+  }
+  const inoMatches = a.judgedIno !== null && trashStat !== null && trashStat.ino === a.judgedIno;
   // ② 门内核验：搬来的必须还是我判定时的那把过期锁（迟到者搬走的可能是创建者的新目录）。
   let holder = null;
   if (io.existsSync(trashHolder)) {
@@ -408,9 +417,10 @@ function takeOverStaleDirLock(io, a) {
     }
   }
   const verified =
-    holder && typeof holder.at === "number"
+    inoMatches &&
+    (holder && typeof holder.at === "number"
       ? holder.token === a.judgedToken && a.wallNow() - holder.at >= a.lockStaleMs // token 与过期都要成立
-      : a.judgedToken === null && a.wallNow() - a.judgedAt >= a.lockStaleMs; // 两边都读不到：按判定时的 mtime 复核仍过期
+      : a.judgedToken === null && a.wallNow() - a.judgedAt >= a.lockStaleMs); // 两边都读不到：按判定时的 mtime 复核仍过期
   if (!verified) {
     // ③ 迟到者恢复：把目录搬回原位。原位是创建者的非空目录 → ENOTEMPTY（创建者已写 holder，持有成立）；
     //    原位不存在／是空目录（创建者还没写完）→ rename 覆盖成功，目录物归原主，创建者随后的 holder
@@ -479,6 +489,7 @@ async function acquireSendLock(d) {
     readFileSync: fsSync.readFileSync,
     rmSync: fsSync.rmSync,
     existsSync: fsSync.existsSync,
+    statSync: fsSync.statSync,
   };
   // 读方判新鲜：holder.json 的 at 为权威；读不到按目录 mtime（年轻＝创建中窗口，不当可回收）；目录没了 →
   // gone。token/at 原样带回，交给接管核心做门内核验（读不到时 token=null、at=目录 mtime）。
@@ -492,17 +503,17 @@ async function acquireSendLock(d) {
       if (code && code !== "ENOENT" && code !== "ENOTDIR") throw channelError("sendLock", err, { pressed: false });
       holder = null;
     }
-    if (holder && typeof holder.at === "number") {
-      return { state: d.wallNow() - holder.at >= d.lockStaleMs ? "stale" : "fresh", token: holder.token, at: holder.at };
-    }
-    let mtimeMs;
+    let st;
     try {
-      mtimeMs = (await fs.stat(lockDir)).mtimeMs;
+      st = await fs.stat(lockDir); // 目录 inode：接管核验要确认搬走的仍是初判那一代（LEAD 六审）
     } catch (err2) {
-      if (err2 && err2.code === "ENOENT") return { state: "gone", token: null, at: null };
+      if (err2 && err2.code === "ENOENT") return { state: "gone", token: null, at: null, ino: null };
       throw channelError("sendLock", err2, { pressed: false });
     }
-    return { state: d.wallNow() - mtimeMs >= d.lockStaleMs ? "stale" : "fresh", token: null, at: mtimeMs };
+    if (holder && typeof holder.at === "number") {
+      return { state: d.wallNow() - holder.at >= d.lockStaleMs ? "stale" : "fresh", token: holder.token, at: holder.at, ino: st.ino };
+    }
+    return { state: d.wallNow() - st.mtimeMs >= d.lockStaleMs ? "stale" : "fresh", token: null, at: st.mtimeMs, ino: st.ino };
   };
   // 门死活：内容里的 at 距今 >gateStaleMs＝持门进程死亡（心跳随之死）→ unlink 收回；空／坏 JSON（崩溃残留）
   // 同样 unlink——多个回收者同时收也安全：unlink 只有一个成功，其余 ENOENT 照样走重占。
@@ -625,6 +636,7 @@ async function acquireSendLock(d) {
         holderPath,
         judgedToken: j2.token,
         judgedAt: j2.at,
+        judgedIno: j2.ino ?? null,
         lockStaleMs: d.lockStaleMs,
         wallNow: d.wallNow,
         myContent: content,
@@ -1357,7 +1369,7 @@ export function createWatchdog(options = {}) {
     const gapMs = monoGapMs === null ? wallGapMs : monoGapMs;
     const gapLate = gapMs >= prev.maxGapMs; // 严格小于才算按时：恰好等于上限也算迟到
     const late = gapLate || clockSkew !== false || caffeinateGone;
-    const violations = prev.violations + 0;
+    const violations = prev.violations + (late ? 1 : 0);
 
     const next = {
       ...prev,

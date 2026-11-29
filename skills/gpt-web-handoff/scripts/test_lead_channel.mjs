@@ -2147,6 +2147,11 @@ function makeMemIo(world, hooks = {}) {
   const nonEmpty = (p) => subtree(p).some((k) => k !== p);
   return {
     existsSync: (p) => world.has(p),
+    statSync: (p) => {
+      const e = world.get(p);
+      if (!e) throw errOf("ENOENT");
+      return { ino: e.type === "dir" ? 1 : 2, mtimeMs: 0 };
+    },
     mkdirSync: (p) => {
       if (hooks.mkdir) hooks.mkdir(p);
       if (world.has(p)) throw errOf("EEXIST");
@@ -2195,6 +2200,7 @@ const LOCK_A = {
   holderPath: "/w/send.lock/holder.json",
   judgedToken: "old",
   judgedAt: 340000, // 1000000 - 660000：按权威 at 判过期
+  judgedIno: 1, // makeMemIo 里目录的 inode 约定（rename 不改 inode）
   lockStaleMs: 600000,
   wallNow: () => 1000000,
   myContent: JSON.stringify({ token: "A", at: 1000000, pid: 1 }),
@@ -2274,7 +2280,7 @@ test("接管核心交错 d：正常接管——token 与过期都对 → A 得�
 test("接管核心交错 e：残件目录（holder 读不到、按目录 mtime 判过期）→ 接管成立，恰一个持有者", () => {
   const world = new Map();
   world.set(LOCK_A.lockDir, { type: "dir" }); // 崩溃残件：有目录、没 holder
-  const a = { ...LOCK_A, judgedToken: null, judgedAt: 340000 }; // judgedAt＝判定时的目录 mtime
+  const a = { ...LOCK_A, judgedToken: null, judgedAt: 340000, judgedIno: 1 }; // judgedAt＝判定时的目录 mtime
   const r = takeOverStaleDirLock(makeMemIo(world), a);
   assert.equal(r.won, true);
   assert.equal(JSON.parse(world.get(LOCK_A.holderPath).content).token, "A");
