@@ -2142,6 +2142,7 @@ test("门心跳与自身所有权：放门后 interval 全部清掉，门文件�
 // hooks＝{ mkdir/read/rename/rm/write: 在对应操作前先执行（用例在里面编排别人的交错动作） }。
 function makeMemIo(world, hooks = {}) {
   const errOf = (code) => Object.assign(new Error(code), { code });
+  let nextIno = 1000; // 每个 in-world 目录／文件分配不同 inode：rename 保留原 ino（LEAD 七审：statSync 必须能区分旧目录与新目录）
   const isDir = (p) => world.get(p) && world.get(p).type === "dir";
   const subtree = (p) => [...world.keys()].filter((k) => k === p || k.startsWith(p + "/"));
   const nonEmpty = (p) => subtree(p).some((k) => k !== p);
@@ -2150,16 +2151,16 @@ function makeMemIo(world, hooks = {}) {
     statSync: (p) => {
       const e = world.get(p);
       if (!e) throw errOf("ENOENT");
-      return { ino: e.type === "dir" ? 1 : 2, mtimeMs: 0 };
+      return { ino: e.ino ?? null, mtimeMs: 0 };
     },
     mkdirSync: (p) => {
       if (hooks.mkdir) hooks.mkdir(p);
       if (world.has(p)) throw errOf("EEXIST");
-      world.set(p, { type: "dir" });
+      world.set(p, { type: "dir", ino: nextIno++ });
     },
     writeFileSync: (p, content) => {
       if (hooks.write) hooks.write(p, content);
-      world.set(p, { type: "file", content: String(content) });
+      world.set(p, { type: "file", content: String(content), ino: nextIno++ });
     },
     readFileSync: (p) => {
       if (hooks.read) hooks.read(p);
@@ -2189,8 +2190,8 @@ function makeMemIo(world, hooks = {}) {
 
 // 世界里放一把锁：锁目录＋holder.json
 function seedLock(world, lockDir, holder) {
-  world.set(lockDir, { type: "dir" });
-  world.set(lockDir + "/holder.json", { type: "file", content: JSON.stringify(holder) });
+  world.set(lockDir, { type: "dir", ino: 1 }); // seed 的旧锁目录固定 ino=1（＝LOCK_A.judgedIno）
+  world.set(lockDir + "/holder.json", { type: "file", content: JSON.stringify(holder), ino: 2 });
 }
 
 // 交错用例的公共参数：A＝接管者（myContent 的 token 是 "A"），judged＝它判定时的那把过期锁
@@ -2214,7 +2215,7 @@ test("接管核心交错 a（LEAD 五审判词原交错）：A 搬走后在 mkdi
   const io = makeMemIo(world, {
     mkdir: (p) => {
       if (p === LOCK_A.lockDir) {
-        world.set(LOCK_A.lockDir, { type: "dir" });
+        world.set(LOCK_A.lockDir, { type: "dir", ino: 200 });
         world.set(LOCK_A.holderPath, { type: "file", content: JSON.stringify({ token: "B", at: 1000000, pid: 2 }) });
       }
     },
@@ -2235,7 +2236,7 @@ test("接管核心交错 b：A 迟到搬走 B 的新目录 → restore 遇非空
   const io = makeMemIo(world, {
     read: (p) => {
       if (p === LOCK_A.trashDir + "/holder.json") {
-        world.set(LOCK_A.lockDir, { type: "dir" });
+        world.set(LOCK_A.lockDir, { type: "dir", ino: 201 });
         world.set(LOCK_A.holderPath, { type: "file", content: JSON.stringify({ token: "B2", at: 1000000, pid: 2 }) });
       }
     },
@@ -2254,7 +2255,7 @@ test("接管核心交错 c：restore 遇空目录（创建者还没写完）→ 
   // A 的读钩子（暂停点）：模拟 B 重建了空目录（mkdir 了、holder 还没写）
   const io = makeMemIo(world, {
     read: (p) => {
-      if (p === LOCK_A.trashDir + "/holder.json") world.set(LOCK_A.lockDir, { type: "dir" }); // 空：没有 holder
+      if (p === LOCK_A.trashDir + "/holder.json") world.set(LOCK_A.lockDir, { type: "dir", ino: 202 }); // 空：没有 holder
     },
   });
   const r = takeOverStaleDirLock(io, LOCK_A);
@@ -2279,8 +2280,8 @@ test("接管核心交错 d：正常接管——token 与过期都对 → A 得�
 
 test("接管核心交错 e：残件目录（holder 读不到、按目录 mtime 判过期）→ 接管成立，恰一个持有者", () => {
   const world = new Map();
-  world.set(LOCK_A.lockDir, { type: "dir" }); // 崩溃残件：有目录、没 holder
-  const a = { ...LOCK_A, judgedToken: null, judgedAt: 340000, judgedIno: 1 }; // judgedAt＝判定时的目录 mtime
+  world.set(LOCK_A.lockDir, { type: "dir", ino: 1 }); // 崩溃残件：有目录（ino 与快照一致）、没 holder
+  const a = { ...LOCK_A, judgedToken: null, judgedAt: 340000, judgedIno: 1 }; // judgedIno＝seed 旧目录的 inode
   const r = takeOverStaleDirLock(makeMemIo(world), a);
   assert.equal(r.won, true);
   assert.equal(JSON.parse(world.get(LOCK_A.holderPath).content).token, "A");
@@ -2332,14 +2333,40 @@ test("接管核心：restore 抛非 ENOTEMPTY 错误 → 原样抛出，不吞�
   );
 });
 
+test("接管核心交错 f（LEAD 七审点名的交错）：A 判定 holderless 旧目录过期后，B 换上新空目录、A 带旧快照接管 → inode 不符让位，恰一个持有者", () => {
+  const world = new Map();
+  // 交错的起点：A 已判定一把「无 holder 的旧目录」（ino=100）过期，快照 {judgedToken:null, judgedAt, judgedIno:100}；
+  // 随后 B 搬走旧目录、在原位创建了**新空目录**（ino=200，holder 还没写）——这就是 A 接管时面对的世界。
+  world.set(LOCK_A.lockDir, { type: "dir", ino: 200 }); // B 的新空目录：没有 holder
+  const a = { ...LOCK_A, judgedToken: null, judgedAt: 340000, judgedIno: 100 }; // A 的旧快照指向已不存在的 ino=100
+  const io = makeMemIo(world);
+  const r = takeOverStaleDirLock(io, a);
+  // A stat trash：ino=200 ≠ 快照的 100 → 拒绝接管、restore（lockDir 已被 A 搬空 → rename 物归原主）
+  assert.equal(r.won, false);
+  assert.equal(r.how, "restore-empty");
+  // B 的新目录完好回到原位，随后 B 写入自己的 holder → 恰一个持有者（B）
+  assert.equal(world.get(LOCK_A.lockDir).ino, 200);
+  world.set(LOCK_A.holderPath, { type: "file", content: JSON.stringify({ token: "B-final", at: 1000000, pid: 2 }), ino: 300 });
+  assert.equal(JSON.parse(world.get(LOCK_A.holderPath).content).token, "B-final");
+  assert.equal(trashLeft(world), false, "A 的 trash 被清");
+});
+
 test("锁跨进程竞争（LEAD 四审 P2）：5 个独立进程同时接管同一把过期锁——恰好 1 个得手，无残件", { timeout: 120000 }, async () => {
   const childScript = path.join(path.dirname(fileURLToPath(import.meta.url)), "test_lead_channel_lock_child.mjs");
-  for (let round = 0; round < 3; round += 1) {
+  for (let round = 0; round < 6; round += 1) {
     const dir = tmpDir();
     try {
       const lf = path.join(dir, "send.lock");
-      fs.mkdirSync(lf);
-      fs.writeFileSync(path.join(lf, "holder.json"), JSON.stringify({ token: "someone-else.r" + round, at: Date.now() - 660000, pid: 1 }));
+      if (round % 2 === 0) {
+        // 偶数轮：带有效 holder 的过期锁
+        fs.mkdirSync(lf);
+        fs.writeFileSync(path.join(lf, "holder.json"), JSON.stringify({ token: "someone-else.r" + round, at: Date.now() - 660000, pid: 1 }));
+      } else {
+        // 奇数轮（LEAD 七审要求的真实文件系统 holderless 竞争）：崩溃残件——有目录、没 holder、mtime 过期
+        fs.mkdirSync(lf);
+        const oldM = new Date(Date.now() - 660000);
+        fs.utimesSync(lf, oldM, oldM);
+      }
       const stopFile = path.join(dir, "stop");
       const children = Array.from({ length: 5 }, (_, i) =>
         spawn(process.execPath, [childScript, lf, path.join(dir, `r${i}.json`), stopFile], { stdio: "ignore" })
