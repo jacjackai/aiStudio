@@ -27,15 +27,20 @@ CAFFEINATE_BIN="/usr/bin/caffeinate"
 SP_STATE="${ALERT_FILE:+${ALERT_FILE}.sp.$$}"
 SP_STATE="${SP_STATE:-/tmp/teammate-supervisor.$$.sp}"
 
-sp_pid=""; sp_identity=""; sp_cleaned=0
+sp_pid=""; sp_identity=""; sp_lstart=""; sp_cleaned=0
 check_pid=""; check_group=""; round_out=""
 
-sp_alive_verified() {  # pid 存活且命令行仍是本模块记录的那只 caffeinate（每次发信号前重核）
+sp_alive_verified() {  # pid 存活＋命令行仍是 caffeinate -dims＋启动时刻与记录一致（每次发信号前重核）。
+  # 只比对命令行前缀挡不住「同命令行的另一只 caffeinate 复用了 PID」——lstart（进程启动时刻）才是
+  # 能区分实例的身份（LEAD 八审 1：PID 相同不等于还是原来的进程）。
   kill -0 "$1" 2>/dev/null || return 1
-  local cl; cl=$(ps -p "$1" -o command= 2>/dev/null) || return 1
-  case "$cl" in "$CAFFEINATE_BIN"\ -dims*) return 0 ;; *) return 1 ;; esac
+  local cl ls
+  cl=$(ps -p "$1" -o command= 2>/dev/null) || return 1
+  case "$cl" in "$CAFFEINATE_BIN"\ -dims*) ;; *) return 1 ;; esac
+  ls=$(ps -p "$1" -o lstart= 2>/dev/null) || return 1
+  [ -n "$sp_lstart" ] && [ "$ls" = "$sp_lstart" ]
 }
-sp_signal_own() {  # 发信号前重核身份；TERM → 轮询 → 仍存活且身份仍符才 KILL
+sp_signal_own() {  # 每次发信号前都经 sp_alive_verified 重核（PID＋命令行＋lstart 三重）
   local sig="$1"
   sp_alive_verified "$sp_pid" || return 0
   kill -"$sig" "$sp_pid" 2>/dev/null
@@ -44,16 +49,15 @@ sp_signal_own() {  # 发信号前重核身份；TERM → 轮询 → 仍存活且
   sp_alive_verified "$sp_pid" && kill -9 "$sp_pid" 2>/dev/null
   return 0
 }
-sp_kill_check_tree() {  # 按组击杀检查任务（含孙进程）；临时文件一并清
-  [ -n "$check_pid" ] || return 0
-  if kill -0 "$check_pid" 2>/dev/null; then
-    kill -TERM -- -"$check_group" 2>/dev/null
-    sleep 2
-    kill -9 -- -"$check_group" 2>/dev/null
-    wait "$check_pid" 2>/dev/null
-  fi
+sp_kill_check_tree() {  # 按组击杀检查任务；清理依据＝进程组，不看主进程是否还活着
+  #（LEAD 八审 2：CHECK_CMD 启动后台子进程后自行退出时，主进程没了、组内后代还在——
+  #  只看 check_pid 会整段跳过清理。组空时信号返回 ESRCH，无害。）
+  [ -n "$check_group" ] || return 0
+  kill -TERM -- -"$check_group" 2>/dev/null
+  sleep 2
+  kill -9 -- -"$check_group" 2>/dev/null
   [ -n "$round_out" ] && rm -f "$round_out"
-  check_pid=""
+  check_pid=""; check_group=""
 }
 sp_cleanup() {
   [ "$sp_cleaned" -eq 0 ] || return 0
@@ -72,7 +76,8 @@ sp_arm() {  # TTL 覆盖整班（轮数×（间隔＋单轮超时））＋30 分
   "$CAFFEINATE_BIN" -dims -t "$ttl" >/dev/null 2>&1 &
   sp_pid=$!
   sp_identity=$(ps -p "$sp_pid" -o command= 2>/dev/null)
-  printf 'pid=%s\nidentity=%s\n' "$sp_pid" "$sp_identity" > "$SP_STATE"
+  sp_lstart=$(ps -p "$sp_pid" -o lstart= 2>/dev/null)
+  printf 'pid=%s\nidentity=%s\nlstart=%s\n' "$sp_pid" "$sp_identity" "$sp_lstart" > "$SP_STATE"
   echo "  防休眠：本班自己的 caffeinate（pid ${sp_pid}，TTL ${ttl}s，身份已记录）——退出只收这个"
 }
 sp_arm
@@ -98,7 +103,12 @@ run_check() {  # 独立进程组跑一轮检查；告警文本写 $round_out，�
   fi
   wait "$check_pid" 2>/dev/null
   local rc=$?
-  check_pid=""
+  # 主进程退了不等于后代退了（CHECK_CMD 可后台 spawn 后正常退出，LEAD 八审 2 实证）：
+  # 按组清扫一遍——组空时信号返回 ESRCH，无害
+  kill -TERM -- -"$check_group" 2>/dev/null
+  sleep 1
+  kill -9 -- -"$check_group" 2>/dev/null
+  check_pid=""; check_group=""
   return $rc
 }
 

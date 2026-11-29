@@ -6,7 +6,7 @@ set -euo pipefail
 SRC="$(cd "$(dirname "$0")" && pwd)"; NAME="teammate"
 PAYLOAD=(SKILL.md scripts)   # 技能根下全部要下发的顶层条目
 KEEP=()   # 登记保留的安装位文件（路径相对技能根）：清旧件时不动、比对时不计
-MODES=(0644:SKILL.md 0755:scripts/supervisor_loop.sh)   # 每个载荷文件的权限（四位八进制:相对路径）
+MODES=(0644:SKILL.md 0755:scripts/supervisor_loop.sh 0755:scripts/test_supervisor_loop.sh)   # 每个载荷文件的权限（四位八进制:相对路径）
 # git 只保存可执行位，不保存 0600 与 0644 的区别：干净 checkout 后由安装器按这张表 chmod 还原。
 # 载荷文件必须逐个登记；表与载荷文件对不上，在动安装位之前就拒绝。
 
