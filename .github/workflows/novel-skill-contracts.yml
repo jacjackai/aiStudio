@@ -95,6 +95,9 @@ jobs:
       - name: Run composer pre-send verification tests
         run: node --test skills/chatgpt-web-composer-inject/scripts/test_composer_verify.js
 
+      - name: Run lead channel flow and watchdog tests
+        run: node --test skills/gpt-web-handoff/scripts/test_lead_channel.mjs
+
       - name: Check bash variable boundaries (bash 3.2 + UTF-8 locale)
         run: python scripts/check_bash_var_boundary.py
 
