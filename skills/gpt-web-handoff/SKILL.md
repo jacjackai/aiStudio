@@ -218,18 +218,19 @@ BSK_SCOPE=bjql bsk step --session bjql --context <ctx> --action click --params "
 1. **轮次锚点按 DOM 结构，不按消息原文，也不依赖标签名**。每轮开头是一个「叶子元素、文字恰为『你说：』／『ChatGPT 说：』」的元素（真页面 2026-11-29 三次核对：它会在 `<h4 class="sr-only">` 与 `<span class="…conversation-print…sr-only">` 之间变），每轮恰好一个，正文与标签同容器；找不到这套结构就显式报错（`TURN_LABELS_NOT_FOUND`／`TURN_STRUCTURE_UNEXPECTED`），不退化成猜。`sendVerified` 返回 `anchor`（`anchor.userText`＝最后一个用户轮次的正文**全文**，不截 80 字——前缀会碰撞），`waitForReply`／`extractReply` 每轮轮询都带它核对「最后一个用户轮次确实是那条」；对抗用例：基线后插入前 80 字相同、后缀不同的消息 → `anchorMismatch`，不认领它的回复。消息里**别出现单独成行的「你说：」／「ChatGPT 说：」**（会渲染成标题、破坏轮次判定，模块 fail-closed）；**不要连续重发两条完全相同的消息**（送达证据分不出来）。
 2. **送达证据**＝composer 已清空＋（最后一个回复之后的用户轮次比发送前多 1，或回复已挂出且最后一个用户轮次确实是新的一条）；取证要「时间预算用尽**且**至少看够 3 轮」。证据不成立 → `SEND_UNCONFIRMED`，绝不重发。
 3. **发送锁的接管是三重原子门**：`fs.rename` 独占清场（过期锁一次只许一人搬走）＋ claim 临时件（内容先写好）＋ `fs.link` 原子落位（目标已存在即 EEXIST）——清场与落位之间的窗口也只有一个竞争者能把内容放到位。
-4. **续接只认横幅容器**：先定位「聊天上下文已用完」标题（恰好一个），从它往上找含「新聊天」的最近容器，只在该容器里数和点；标题不唯一／容器定位不到／目标不唯一都有独立错误码。
-5. **看门狗时钟**：`os.uptime()` 在 macOS 是墙钟算的（`time(NULL) − KERN_BOOTTIME`），机器睡它也走——不能用它判休眠。签到经 python3 读 `CLOCK_MONOTONIC`（记相邻检查的实际起始，跨进程可比）与 `CLOCK_UPTIME_RAW`（手册语义：睡眠时不增长）交叉核对；对不上（或读不到）→ `clockSkew`，一律计违规。**如实边界**：「睡眠时不增长」是手册语义，本机这次开机以来没睡过、无法实证——`clockSkew:false` 表示「没发现对不上」，不是「机器一定没睡过」。防休眠靠 caffeinate，不靠这条检测。`platformClockProbe()` 用多个独立 python3 进程核「跨进程可比、增量与墙钟一致」。
-6. **间隔纪律（T5 严格小于）**：`maxGapMs` 默认 240000，配置值必须 <300000（恰好等于也算迟到）；`pollMs` 是给调用方排程的建议值，必须 <maxGap。每次签到还核验 caffeinate：没有有效 PID（缺失／非法）显式报 `missing` 并计违规，不报健康；PID 在时核验进程仍在、命令行身份与登记一致（不在／探测不了／被替换／没登记身份都显式报告并计违规）。
-7. **收尾三步不省**（arm 对残留、release、信号路径同一套 `stopOwned`）：探测（僵尸＝已退出）→ 核身份（没有登记身份绝不杀——`identity-unregistered`，PID 保留交人工；对不上＝pid 被复用，也绝不杀）→ SIGTERM 后轮询确认退出；确认不了就保留 PID 与现场并报 `RELEASE_UNCONFIRMED`，绝不假装成功；`withWatchdog` 把清理失败当失败（fn 的错为主、清理的错挂 `suppressed`）。SIGINT／SIGTERM 到达先精确收尾本轮 caffeinate：release 确认完成之前拦截器持续吞掉重复信号，确认完成后才卸下拦截、装回宿主原有处理器并代为调用（原来没有就重发默认信号）。如实限制：`process.listeners` 认不出 once 语义，装回一律按普通处理器。caffeinate 由 `arm` 起自己的（绝对路径 `/usr/bin/caffeinate`，等 spawn 事件确认），TTL 只是崩溃兜底。
+4. **过期锁清场是带屏障的原子件 `clearStaleLock`**：rename 搬走后**同步**核验搬走的确实是当初判定过期的那一份（token 与过期时间都对得上），不是就**同步原路放回**并报「迟到清场」；读核验与放回之间没有 await，同线程竞争者插不进来——堵住「迟到的清场搬走别人刚落位的新锁」的 TOCTOU（三审 P2）。清场与落位失败路径都会清掉 `.claim.*`／`.stale.*` 残件。
+5. **续接只认横幅容器**：先定位「聊天上下文已用完」标题（恰好一个），从它往上找含「新聊天」的最近容器，只在该容器里数和点；标题不唯一／容器定位不到／目标不唯一都有独立错误码。
+6. **看门狗时钟**：`os.uptime()` 在 macOS 是墙钟算的（`time(NULL) − KERN_BOOTTIME`），机器睡它也走——不能用它判休眠。签到经 python3 读 `CLOCK_MONOTONIC`（记相邻检查的实际起始，跨进程可比）与 `CLOCK_UPTIME_RAW`（手册语义：睡眠时不增长）交叉核对；对不上（或读不到）→ `clockSkew`，一律计违规。**如实边界**：「睡眠时不增长」是手册语义，本机这次开机以来没睡过、无法实证——`clockSkew:false` 表示「没发现对不上」，不是「机器一定没睡过」。防休眠靠 caffeinate，不靠这条检测。`platformClockProbe()` 用多个独立 python3 进程核「跨进程可比、增量与墙钟一致」。
+7. **间隔纪律（T5 严格小于）**：`maxGapMs` 默认 240000，配置值必须 <300000（恰好等于也算迟到）；`pollMs` 是给调用方排程的建议值，必须 <maxGap。每次签到还核验 caffeinate：没有有效 PID（缺失／非法）显式报 `missing` 并计违规，不报健康；PID 在时核验进程仍在、命令行身份与登记一致（不在／探测不了／被替换／没登记身份都显式报告并计违规）。
+8. **收尾三步不省**（arm 对残留、release、信号路径同一套 `stopOwned`）：探测（僵尸＝已退出）→ 核身份（没有登记身份绝不杀——`identity-unregistered`，PID 保留交人工；对不上＝pid 被复用，也绝不杀）→ SIGTERM 后轮询确认退出；确认不了就保留 PID 与现场并报 `RELEASE_UNCONFIRMED`，绝不假装成功；`withWatchdog` 把清理失败当失败（fn 的错为主、清理的错挂 `suppressed`）。SIGINT／SIGTERM 到达先精确收尾本轮 caffeinate：release 确认完成之前拦截器持续吞掉重复信号；**release 未能确认退出时控制权不交回**——保留拦截器、保留 PID 与现场、显式报错、不转发信号（把清理尝试当清理成功是三审点名的缺陷）；确认完成后才卸下拦截、装回宿主原有处理器并代为调用（原来没有就重发默认信号）。宿主处理器用 `process.rawListeners` 保存与装回，`once()` 的一次性语义原样保留（三审 P1 点名「文档承认未实现不等于满足要求」，现已实现并有真实子进程 once 变体测试）。caffeinate 由 `arm` 起自己的（绝对路径 `/usr/bin/caffeinate`，等 spawn 事件确认），TTL 只是崩溃兜底。
 
 **真页面实测记录**（EXEC 在 LEAD 线程上实测，逐次追加）：
 
 | 路径 | 实测结果 |
 |---|---|
-| `sendVerified`（返工后） | 2026-11-29 通过：新对话首条消息 `sent:true`（思考开关默认关，模块打开并复读确认；两个 URL 被链接化、正文归一化；总耗时 1.7 秒）。同日第二次真实敲门（01b38ac 版）报 `SEND_UNCONFIRMED`——消息其实送达一次、模块没重发，根因是该页面状态下 `<h4>` 标签整个从 DOM 消失（轮次结构认不出，fail-closed 正确），由此做了标签名无关的第三次修正；修正版 `sendVerified` 本身未在真页面再跑（合并前补）。 |
+| `sendVerified`（返工后） | 2026-11-29 通过：新对话首条消息 `sent:true`（思考开关默认关，模块打开并复读确认；两个 URL 被链接化、正文归一化；总耗时 1.7 秒）。同日第二次真实敲门（01b38ac 版）报 `SEND_UNCONFIRMED`——消息其实送达一次、模块没重发，根因是该页面状态下 `<h4>` 标签整个从 DOM 消失（轮次结构认不出，fail-closed 正确），由此做了标签名无关的第三次修正；修正版（683c755）已在真页面一次通过：`sent:true`、证据 `how=turn-after-last-reply`、全文 anchor 取出、总耗时约 4 秒——即 LEAD 三审判词认可的「本条消息已抵达」那次发送的对账三件套。 |
 | `continueThread` | 2026-11-29 通过（返工前的实现）：横幅「新聊天」恰好 1 个 → 点击 → 2.5 秒后 URL 变、页面出现「接续自」。返工后限定容器版本未在真页面再跑。 |
-| `waitForReply` | 2026-11-29 通过（返工前的文本锚点实现）：56 秒命中、取回 1838 字回复；遇横幅立即返回 `banner`。返工后的结构锚点版本未在真页面再跑（合并前补）。 |
+| `waitForReply` | 2026-11-29 用全文锚点在真页面等 LEAD 第三轮复审的真实到达窗口：跨两次调用共 28 次检查，流式生成中与一次瞬时结构异常期间两处如实 fail-closed（未猜、未误判命中），回复完成后用同一锚点 `extractReply` 交叉提取成功（2183 字）。「等一条真正新到达的回复并 done:true 命中」待下一轮回复（LEAD 四审）补。 |
 | `readTurns`（标签名无关版） | 2026-11-29 在真页面核对：labels 4、轮次序列 UAUA、`containersOk` true、锚点取出敲门全文。 |
 | 看门狗 | 2026-11-29 真进程六步全绿：release（真 SIGTERM＋确认退出、`already-gone` 如实报）、arm（真 caffeinate＋核身份＋记时钟）、checkIn（按时、mono/awake 与墙钟三方吻合）。签到超时 1 次（间隔 683 秒，如实计违规——那次是 EXEC 前台跑了一条十几分钟的命令）。`installSignalCleanup` 未在真页面宿主进程上实测——真实独立子进程信号测试已覆盖（SIGINT／SIGTERM × 有／无宿主处理器，CI 可跑）。 |
 | `platformClockProbe` | 2026-11-29 通过：4 个独立 python3 进程，mono／awake 与墙钟最大偏差 13.75ms。 |
@@ -243,8 +244,9 @@ BSK_SCOPE=bjql bsk step --session bjql --context <ctx> --action click --params "
 5. 新对话的标题就是第一条消息（消息原文在正文里会出现三次）；发出第一条消息后 URL 还会再变一次。
 6. 新对话的思考开关默认是关的；消息里的 URL 会被链接化（发送前按 composer_verify 规则归一化）。
 7. 页面 DOM 上没有稳定的角色标记（`data-message-author-role` 等）——轮次锚点只能靠「叶子元素＋文字恰为『你说：／ChatGPT 说：』」的结构，不靠标签名。
+8. LEAD 的回复流式生成期间，轮次容器结构可能瞬时异常（`containersOk` 短暂为 false，流完恢复）——模块如实 fail-closed，`waitForReply` 会带 reason 返回而不是猜。
 
-**操作口径**（有了模块仍然成立）：`SEND_UNCONFIRMED` 不等于没发出——先只读核对现场（`extractReply`／`readThreadState`），绝不重发；可能超过一两分钟的命令放后台跑，否则会挡住 5 分钟签到；每一步先 `tab.url()` 核对。**等信号的裸脚本必须自己撑住事件循环**：arm 会 unref 它的 caffeinate 句柄、被包裹的 fn 是 pending promise——一个除信号外没有其他活句柄的裸脚本等信号时，事件循环会排空（Node 打 unsettled top-level await 警告进入空转），此后外部信号不再被处理；要自己加 interval 或真实工作撑住循环。**看门狗签到纪律已机械化**：深调试也会错过 5 分钟窗口（实测违规 6 次），改用后台每 180 秒自动签到的循环——机制管，不靠人记（作者令「工作多就多分几个 agent／机械化」精神）。
+**操作口径**（有了模块仍然成立）：`SEND_UNCONFIRMED` 不等于没发出——先只读核对现场（`extractReply`／`readThreadState`），绝不重发；可能超过一两分钟的命令放后台跑，否则会挡住 5 分钟签到；每一步先 `tab.url()` 核对。**等信号的裸脚本必须自己撑住事件循环**：arm 会 unref 它的 caffeinate 句柄、被包裹的 fn 是 pending promise——一个除信号外没有其他活句柄的裸脚本等信号时，事件循环会排空（Node 打 unsettled top-level await 警告进入空转），此后外部信号不再被处理；要自己加 interval 或真实工作撑住循环。**看门狗签到纪律已机械化**：深调试也会错过 5 分钟窗口（实测违规 6 次），改用后台每 180 秒自动签到的循环——机制管，不靠人记（作者令「工作多就多分几个 agent／机械化」精神）。**信号收尾若未能确认 caffeinate 退出**：拦截器会一直保留（外部信号被吞、进程保持存活、错误经 `INTERRUPTED` 的 `suppressed` 显式抛出）——调用方拿到这个错误后自行决定退出方式；这是防止「把清理尝试当清理成功」的代价。
 
 **从哪里导入模块**：仓库 `skills/gpt-web-handoff/scripts/` 或 `~/.agents/skills/gpt-web-handoff/scripts/`，用 `file://` 绝对路径。模块相对引用同级的 `chatgpt-web-composer-inject/scripts/composer_verify.js`，Local Agent 运行时位没有那个技能——别从运行时位导入。
 

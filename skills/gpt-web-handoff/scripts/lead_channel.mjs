@@ -62,6 +62,7 @@ import composerVerify from "../../chatgpt-web-composer-inject/scripts/composer_v
 import os from "node:os";
 import path from "node:path";
 import fs from "node:fs/promises";
+import fsSync from "node:fs";
 import { spawn as nodeSpawn, execFile } from "node:child_process";
 
 const { readComposerDom, verifyComposer, thinkingOn, readUntilStable, turnThinkingOn } = composerVerify;
@@ -272,6 +273,9 @@ export function defaultDeps() {
     onSignal: (sig, handler) => process.on(sig, handler),
     offSignal: (sig, handler) => process.off(sig, handler),
     listenersOf: (sig) => process.listeners(sig),
+    // rawListeners：once() 监听器拿到的包装器带着一次性语义——保存与装回都用它，宿主的 once 才不丢
+    //（LEAD 三审 P1；process.listeners 拿到的是裸监听器，装回会把 once 变成 on）
+    rawListenersOf: (sig) => process.rawListeners(sig),
     removeAllListeners: (sig) => process.removeAllListeners(sig),
     callListener: (listener, sig) => listener(sig),
     reraise: (sig) => process.kill(process.pid, sig),
@@ -369,6 +373,32 @@ function evidenceExhausted(d, evStart, polls) {
 
 // ---------- 发送锁（单写者） ----------
 
+// 过期锁清场（LEAD 三审 P2 的屏障件）：把 lockFile 搬到 sidecar 之后**同步**核验搬走的确实是
+// 当初判定过期的那一份（token 相同且已过期）——不是就**同步原路放回**并报「迟到清场」。
+// 读核验与放回之间没有 await，同一线程里其他竞争者插不进来；这就堵住了「迟到的清场搬走
+// 别人刚落位的新锁」的 TOCTOU。返回 true＝清场权成立（搬走的是过期锁）；false＝已原路放回。
+export function clearStaleLock(lockFile, sidecar, judgedToken, lockStaleMs, wallNow) {
+  fsSync.renameSync(lockFile, sidecar);
+  let moved;
+  try {
+    moved = JSON.parse(fsSync.readFileSync(sidecar, "utf8"));
+  } catch {
+    // 读不出＝不是当初判定的那一份：原路放回再报
+    if (!fsSync.existsSync(lockFile)) fsSync.renameSync(sidecar, lockFile);
+    else fsSync.unlinkSync(sidecar); // 有人已经落位：这份残件丢弃
+    return false;
+  }
+  const isJudgedStale =
+    moved && typeof moved.token === "string" && moved.token === judgedToken &&
+    typeof moved.at === "number" && wallNow() - moved.at >= lockStaleMs;
+  if (!isJudgedStale) {
+    if (!fsSync.existsSync(lockFile)) fsSync.renameSync(sidecar, lockFile);
+    else fsSync.unlinkSync(sidecar);
+    return false;
+  }
+  return true;
+}
+
 async function acquireSendLock(d) {
   // 三个原子门保证「最多一个持锁者」：open(wx)＝无锁时创建；fs.rename＝过期锁的独占清场；
   // fs.link＝把我的 claim 原子放到 lockFile（目标已存在即 EEXIST）——清场与落位之间的窗口
@@ -407,8 +437,10 @@ async function acquireSendLock(d) {
       // 新鲜度以锁内容里的 at 为权威（读不到内容再退回 mtime）
       let fresh = true;
       let gone = false;
+      let judgedToken = null;
       try {
         const holder = JSON.parse(await fs.readFile(d.lockFile, "utf8"));
+        judgedToken = typeof holder.token === "string" ? holder.token : null;
         fresh = !(typeof holder.at === "number" && d.wallNow() - holder.at >= d.lockStaleMs);
       } catch (err2) {
         if (err2 && err2.code === "ENOENT") gone = true; // 被别人清场了还没落位
@@ -427,15 +459,23 @@ async function acquireSendLock(d) {
         });
       }
       if (!gone) {
-        // 过期锁：rename 原子清场（只会有一个竞争者搬走成功；没抢到的按 gone 路径走 link 门）
+        // 过期锁：清场＝rename＋同步核验＋必要时原路放回（LEAD 三审 P2：迟到的清场不许搬走别人的新锁）
+        // 只会有一个竞争者搬走成功且搬走的确是过期锁；没抢到的按 gone 路径走 link 门
+        let cleared = false;
         try {
-          await fs.rename(d.lockFile, sidecar);
+          cleared = clearStaleLock(d.lockFile, sidecar, judgedToken, d.lockStaleMs, d.wallNow);
         } catch (err4) {
           if (err4 && err4.code === "ENOENT") {
-            gone = true;
+            gone = true; // 别的竞争者已经清场：走 link 门落位
           } else {
             throw channelError("sendLock", err4, { pressed: false });
           }
+        }
+        if (!gone && !cleared) {
+          throw failErr("SEND_LOCKED", "迟到的过期清场撞上了别人刚落位的新锁——已原路放回，不发送", {
+            lockFile: d.lockFile,
+            how: "late-clear-restored",
+          });
         }
       }
       // 场清干净了（我搬走的，或别人搬走的）：走 link 门落位——原子，得手者唯一
@@ -443,25 +483,50 @@ async function acquireSendLock(d) {
       try {
         placed = await placeClaim();
       } catch (err5) {
+        try {
+          await fs.unlink(claimTmp); // 失败路径清掉 claim 残件
+        } catch {
+          // 不存在就算了
+        }
         throw channelError("sendLock", err5, { pressed: false });
       }
       if (placed) {
         try {
-          await fs.unlink(sidecar); // 我搬走的旧锁，清掉（best-effort；别人搬走的那份归他们清）
+          await fs.unlink(sidecar); // 我搬走的过期锁，清掉（best-effort）
         } catch {
           // 不存在就算了
         }
         return token;
       }
-      // link 时别人已把锁放到位：读内容确认新鲜（确认不了就按新鲜处理——fail-closed）
+      // link 时别人已把锁放到位：同步读内容——是我的 token＝迟到清场者把我原路放回的场景，我已是持锁者；
+      // 别人的新鲜锁 → 清残件、SEND_LOCKED；竟然还是过期 → 再来一轮
       try {
-        const holder = JSON.parse(await fs.readFile(d.lockFile, "utf8"));
-        if (!(typeof holder.at === "number" && d.wallNow() - holder.at >= d.lockStaleMs)) {
+        const holder = JSON.parse(fs.readFileSync(d.lockFile, "utf8"));
+        if (holder && holder.token === token) {
+          try {
+            await fs.unlink(sidecar); // 我搬走的过期锁，清掉
+          } catch {
+            // 不存在就算了
+          }
+          return token;
+        }
+        if (typeof holder.at === "number" && d.wallNow() - holder.at < d.lockStaleMs) {
+          try {
+            await fs.unlink(sidecar); // 我搬走的过期锁残件，清掉
+          } catch {
+            // 不存在就算了
+          }
           throw failErr("SEND_LOCKED", "另一个发送流程正在用这个通道（锁未过期）——不并发写同一个 composer", {
             lockFile: d.lockFile,
           });
         }
-        // 竟然还是过期的（理论上不该发生）：再来一轮
+        // 竟然还是过期的（理论上不该发生）：清残件后再来一轮
+        try {
+          await fs.unlink(claimTmp);
+          await fs.unlink(sidecar);
+        } catch {
+          // 不存在就算了
+        }
         continue;
       } catch (err6) {
         if (err6 && err6.code === "SEND_LOCKED") throw err6;
@@ -1216,8 +1281,8 @@ export function createWatchdog(options = {}) {
 export function installSignalCleanup(watchdog, options = {}) {
   const d = withDeps(options.deps);
   const signals = Array.isArray(options.signals) && options.signals.length ? options.signals : ["SIGINT", "SIGTERM"];
-  const saved = {}; // sig → [{ listener, once }]（宿主原有处理器及其一次性语义）
-  const state = { signal: null, releaseResult: null, error: null, done: null, intercepting: true };
+  const saved = {}; // sig → raw listener（含 once 包装器——装回后一次性语义原样保留，LEAD 三审 P1）
+  const state = { signal: null, releaseResult: null, error: null, done: null, intercepting: true, releasePromise: null };
   let notify;
   const fired = new Promise((resolve) => {
     notify = resolve;
@@ -1227,18 +1292,25 @@ export function installSignalCleanup(watchdog, options = {}) {
     if (restored) return;
     restored = true;
     state.intercepting = false;
-    for (const sig of signals) {
-      for (const { listener, once } of saved[sig] || []) {
-        // once 监听器装回后仍只触发一次：包一层，触发即自摘
-        const wrapper = once
-          ? (s) => {
-              d.offSignal(sig, wrapper);
-              d.callListener(listener, s);
-            }
-          : listener;
-        d.onSignal(sig, wrapper);
-      }
+    for (const sig of signals) for (const raw of saved[sig] || []) d.onSignal(sig, raw);
+  };
+  // release 协调器：正常路径与信号路径共用同一次 release——谁先到谁执行，另一个等同一个结果，
+  // 不会出现重复 release；结果与错误都记进 state。
+  const releaseOnce = () => {
+    if (!state.releasePromise) {
+      state.releasePromise = (async () => {
+        try {
+          const r = await watchdog.release();
+          state.releaseResult = r;
+          if (r && r.stopped === false) state.error = releaseUnconfirmedError(r);
+          return r;
+        } catch (err) {
+          state.error = err;
+          throw err;
+        }
+      })();
     }
+    return state.releasePromise;
   };
   const onSignal = (sig) => {
     if (state.signal) {
@@ -1248,25 +1320,30 @@ export function installSignalCleanup(watchdog, options = {}) {
     }
     state.signal = sig;
     notify(sig);
-    // 我的拦截器保持装着（重复信号继续被吞），release 确认完成后再卸下并装回宿主
     state.done = (async () => {
+      let confirmed = false;
       try {
-        state.releaseResult = await watchdog.release();
-        if (state.releaseResult && state.releaseResult.stopped === false) state.error = releaseUnconfirmedError(state.releaseResult);
-      } catch (err) {
-        state.error = err;
+        const r = await releaseOnce();
+        confirmed = !!(r && r.stopped === true);
+      } catch {
+        // state.error 已记录；未确认＝不能交回控制权
+      }
+      if (!confirmed) {
+        // LEAD 三审 P1：未确认本模块的进程退出就转发信号＝把清理尝试当清理成功。
+        // 保留拦截器、保留 PID 与现场、显式报错；控制权不交回。
+        return;
       }
       for (const [sig2, h] of handlers) d.offSignal(sig2, h);
       restoreHost(); // release 确认完成后才交回控制权
-      // 本次信号原来没有宿主处理器 → 按默认行为重发同一个信号；有 → 代为调用（once 语义保留）
+      // 本次信号原来没有宿主处理器 → 按默认行为重发同一个信号；有 → 代为调用（raw 包装器，once 语义保留）
       const mine = saved[sig] || [];
       if (mine.length === 0) d.reraise(sig);
-      else for (const { listener } of mine) d.callListener(listener, sig);
+      else for (const raw of mine) d.callListener(raw, sig);
     })();
   };
   const handlers = [];
   for (const sig of signals) {
-    saved[sig] = (d.listenersOf(sig) || []).map((l) => ({ listener: l, once: false }));
+    saved[sig] = d.rawListenersOf(sig) || [];
     d.removeAllListeners(sig); // 收尾完成前，既有处理器不能先把进程带走
     const h = () => onSignal(sig);
     handlers.push([sig, h]);
@@ -1277,12 +1354,9 @@ export function installSignalCleanup(watchdog, options = {}) {
     handlers.length = 0;
     restoreHost();
   };
-  return { uninstall, signals, fired, state };
+  return { uninstall, releaseOnce, signals, fired, state };
 }
 
-// K7：withWatchdog(watchdog, fn)＝arm → 装信号清理 → 跑 fn → 卸信号清理 → release。
-// fn 正常返回或抛错都会 release；release 确认不了退出是失败（RELEASE_UNCONFIRMED），不返回 fn 的正常结果；
-// fn 的错为主，release 的错挂在 suppressed 上一起抛；被 SIGINT／SIGTERM 打断时走信号路径收尾并抛 INTERRUPTED。
 export async function withWatchdog(watchdog, fn, options = {}) {
   await watchdog.arm();
   const cleanup = installSignalCleanup(watchdog, options);
@@ -1294,8 +1368,8 @@ export async function withWatchdog(watchdog, fn, options = {}) {
     );
   const outcome = await Promise.race([run, cleanup.fired.then((signal) => ({ signal }))]);
   if (outcome.signal) {
-    await cleanup.state.done; // 信号路径收尾（release、交回控制权）完成后才返回
-    const err = failErr("INTERRUPTED", "被 " + outcome.signal + " 打断；本轮 caffeinate 已按信号路径收尾", {
+    await cleanup.state.done; // 信号路径收尾（确认退出并交回，或显式保留现场）完成后才返回
+    const err = failErr("INTERRUPTED", "被 " + outcome.signal + " 打断；本轮 caffeinate 的收尾结果见 release／suppressed", {
       signal: outcome.signal,
       release: cleanup.state.releaseResult,
     });
@@ -1305,18 +1379,19 @@ export async function withWatchdog(watchdog, fn, options = {}) {
     });
     throw err;
   }
-  cleanup.uninstall();
-  // 清理失败时，fn 的错为主、清理的错挂 suppressed（LEAD 2026-11-29 判词：保留原始错误并附带清理错误）；
-  // fn 没抛错时清理的错原样抛。
-  let relErr = null;
+  // 正常路径：先 release 并确认退出（LEAD 三审 P1——确认之后才恢复宿主处理器），
+  // 与信号路径共用同一次 release（releaseOnce 去重）。
   let rel = null;
+  let relErr = null;
   try {
-    rel = await watchdog.release();
+    rel = await cleanup.releaseOnce();
   } catch (err) {
     relErr = err;
   }
-  if (relErr || !rel || rel.stopped !== true) {
-    const cleanupFailure = relErr || releaseUnconfirmedError(rel);
+  const confirmed = !relErr && rel && rel.stopped === true;
+  const cleanupFailure = relErr || (confirmed ? null : releaseUnconfirmedError(rel));
+  cleanup.uninstall(); // 成功＝确认后才恢复宿主处理器；失败＝进程还要继续报错，不能让信号永远被吞（错误已如实抛出）
+  if (cleanupFailure) {
     if (outcome.err) {
       outcome.err.suppressed = [...(outcome.err.suppressed || []), cleanupFailure];
       throw outcome.err;

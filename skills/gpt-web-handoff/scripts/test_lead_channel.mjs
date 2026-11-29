@@ -22,6 +22,7 @@ import {
   installSignalCleanup,
   acquireSendLock,
   releaseSendLock,
+  clearStaleLock,
 } from "./lead_channel.mjs";
 import composerVerify from "../../chatgpt-web-composer-inject/scripts/composer_verify.js";
 const { readComposerDom, turnThinkingOn } = composerVerify;
@@ -340,6 +341,7 @@ function makeProcDeps(proc, clock, extra = {}) {
       onSignal: (sig, h) => { (proc.signals[sig] = proc.signals[sig] || []).push(h); },
       offSignal: (sig, h) => { proc.signals[sig] = (proc.signals[sig] || []).filter((x) => x !== h); },
       listenersOf: (sig) => proc.signals[sig] || [],
+      rawListenersOf: (sig) => proc.signals[sig] || [],
       removeAllListeners: (sig) => { proc.signals[sig] = []; },
       callListener: (h, sig) => h(sig),
       reraise: (sig) => { proc.reraised = (proc.reraised || []).concat(sig); },
@@ -1782,18 +1784,21 @@ test("K7 withWatchdog：全程收口；fn 抛错仍 release；release 假成功�
     // 正常路径
     const sf1 = path.join(dir, "a.json");
     const p1 = makeProc(); p1.alive.add(1000); p1.cmdlines[1000] = "Thu Nov 27 00:00:00 2026 /usr/bin/caffeinate -dims -t 600";
+    const deps1 = makeProcDeps(p1, makeClock());
     const out1 = await withWatchdog(
-      createWatchdog({ stateFile: sf1, deps: makeProcDeps(p1, makeClock()) }),
-      async () => 42
+      createWatchdog({ stateFile: sf1, deps: deps1 }),
+      async () => 42,
+      { deps: deps1 } // 信号收尾也走同一套假总线（不传就装到真进程上）
     );
     assert.equal(out1, 42);
     assert.deepEqual(p1.kills, [[1000, "SIGTERM"]]);
     assert.equal(JSON.parse(fs.readFileSync(sf1, "utf8")).caffeinatePid, null);
+    assert.deepEqual(p1.signals.SIGINT, [], "withWatchdog 返回后拦截器已卸下（宿主处理器已装回）");
     // fn 抛错仍 release，fn 的错为主
     const sf2 = path.join(dir, "b.json");
     const p2 = makeProc(); p2.cmdlines[1000] = "Thu Nov 27 00:00:00 2026 /usr/bin/caffeinate -dims -t 600";
     await assert.rejects(
-      withWatchdog(createWatchdog({ stateFile: sf2, deps: makeProcDeps(p2, makeClock()) }), async () => { throw new Error("fn 炸了"); }),
+      withWatchdog(createWatchdog({ stateFile: sf2, deps: makeProcDeps(p2, makeClock()) }), async () => { throw new Error("fn 炸了"); }, { deps: makeProcDeps(p2, makeClock()) }),
       /fn 炸了/
     );
     assert.deepEqual(p2.kills, [[1000, "SIGTERM"]]);
@@ -1801,14 +1806,14 @@ test("K7 withWatchdog：全程收口；fn 抛错仍 release；release 假成功�
     const sf3 = path.join(dir, "c.json");
     const p3 = makeProc(); p3.alive.add(1000); p3.cmdlines[1000] = "Thu Nov 27 00:00:00 2026 /usr/bin/caffeinate -dims -t 600"; p3.killLeavesAlive = true;
     await rejectsCode(
-      withWatchdog(createWatchdog({ stateFile: sf3, deps: makeProcDeps(p3, makeClock(), { releaseAttempts: 2, releasePollMs: 1 }) }), async () => "不该拿到这个"),
+      withWatchdog(createWatchdog({ stateFile: sf3, deps: makeProcDeps(p3, makeClock(), { releaseAttempts: 2, releasePollMs: 1 }) }), async () => "不该拿到这个", { deps: makeProcDeps(p3, makeClock(), { releaseAttempts: 2, releasePollMs: 1 }) }),
       "RELEASE_UNCONFIRMED"
     );
     // release 抛错（探测不了）且 fn 也抛错：fn 的错为主，release 的错挂 suppressed
     const sf4 = path.join(dir, "d.json");
     const p4 = makeProc(); p4.alive.add(1000); p4.cmdlines[1000] = "Thu Nov 27 00:00:00 2026 /usr/bin/caffeinate -dims -t 600"; p4.probeMode = "unknown";
     await assert.rejects(
-      withWatchdog(createWatchdog({ stateFile: sf4, deps: makeProcDeps(p4, makeClock()) }), async () => { throw new Error("fn 的错"); }),
+      withWatchdog(createWatchdog({ stateFile: sf4, deps: makeProcDeps(p4, makeClock()) }), async () => { throw new Error("fn 的错"); }, { deps: makeProcDeps(p4, makeClock()) }),
       (err) => {
         assert.ok(/fn 的错/.test(err.message), "fn 的错应为主：" + err.message);
         assert.equal(err.suppressed.length, 1);
@@ -1873,6 +1878,39 @@ test("信号路径：SIGINT／SIGTERM 到达 → 先精确收尾自己的 caffei
     deps3.callListener(h5, "SIGINT"); // 第二次：拦截器必须吞掉
     await cleanup5.state.done;
     assert.deepEqual(p3.kills, [[999, "SIGTERM"]], "release 只做一次");
+    // release 未确认退出：拦截器保留、宿主不被调用、信号不转发（LEAD 三审 P1——不能把清理尝试当清理成功）
+    const sf4 = path.join(dir, "d.json");
+    seedState(sf4, { caffeinatePid: 999 });
+    const p4 = makeProc(); p4.alive.add(999); p4.cmdlines[999] = "Thu Nov 27 00:00:00 2026 /usr/bin/caffeinate -dims -t 600"; p4.killLeavesAlive = true;
+    const wd4 = createWatchdog({ stateFile: sf4, deps: makeProcDeps(p4, makeClock(), { releaseAttempts: 2, releasePollMs: 1 }) });
+    const deps4 = makeProcDeps(p4, makeClock());
+    const cleanup6 = installSignalCleanup(wd4, { deps: deps4 });
+    cleanup6.fired.then(() => {});
+    deps4.callListener(p4.signals.SIGINT[0], "SIGINT");
+    await cleanup6.state.done;
+    assert.equal(cleanup6.state.error && cleanup6.state.error.code, "RELEASE_UNCONFIRMED");
+    assert.deepEqual(p4.reraised || [], [], "未确认退出就不转发信号");
+    assert.equal(p4.signals.SIGINT.length, 1, "拦截器保留（现场保留）");
+    // once 语义：宿主用「自摘包装器」模拟 process.once——保存与装回保留一次性语义（LEAD 三审 P1）
+    const sf5 = path.join(dir, "e.json");
+    seedState(sf5, { caffeinatePid: 999 });
+    const p5 = makeProc();
+    p5.cmdlines[999] = "Thu Nov 27 00:00:00 2026 /usr/bin/caffeinate -dims -t 600";
+    p5.cmdlines[1000] = "Thu Nov 27 00:00:01 2026 /usr/bin/caffeinate -dims -t 600";
+    const inner5 = () => { p5.hostOnceFired = (p5.hostOnceFired || 0) + 1; };
+    const onceWrapper5 = (sig) => {
+      p5.signals[sig] = p5.signals[sig].filter((x) => x !== onceWrapper5); // once：触发即自摘
+      inner5();
+    };
+    onceWrapper5.listener = inner5; // Node raw wrapper 的形状
+    p5.signals.SIGTERM = [onceWrapper5];
+    const wd5 = createWatchdog({ stateFile: sf5, deps: makeProcDeps(p5, makeClock()) });
+    const deps5 = makeProcDeps(p5, makeClock());
+    const cleanup7 = installSignalCleanup(wd5, { deps: deps5 });
+    deps5.callListener(p5.signals.SIGTERM[0], "SIGTERM");
+    await cleanup7.state.done;
+    assert.equal(p5.hostOnceFired, 1, "宿主 once 处理器被调用一次");
+    assert.equal(p5.signals.SIGTERM.length, 0, "once 包装器触发后自摘（一次性语义保留）");
     // uninstall：我的处理器卸下、宿主的装回（安装时宿主的被收起，不是并存）
     const hostRef = p2.signals.SIGTERM[0];
     const cleanup4 = installSignalCleanup(wd2, { deps: deps2 });
@@ -2018,6 +2056,79 @@ test("发送锁并发竞争：过期锁被多个发送者同时接管时，最�
   }
 });
 
+test("锁 TOCTOU 屏障（LEAD 三审 P2）：迟到的过期清场搬走别人的新锁 → 同步原路放回，持锁者不受影响", () => {
+  const dir = tmpDir();
+  try {
+    const lf = path.join(dir, "send.lock");
+    const staleToken = "someone-else.stale";
+    fs.writeFileSync(lf, JSON.stringify({ token: staleToken, at: Date.now() - 660000, pid: 1 }));
+    const wallNow = () => Date.now();
+    // A：正常接管过期锁（赢家）
+    const depsA = { lockFile: lf, lockStaleMs: 600000, wallNow, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) };
+    const aToken = "winner-a.1";
+    fs.writeFileSync(path.join(dir, "a-claim"), "");
+    // 直接构造 A 的落位：搬走过期锁 → placeClaim 的 link 等价物
+    assert.equal(clearStaleLock(lf, path.join(dir, "a.stale"), staleToken, 600000, wallNow), true, "A 清场成立（搬走的是过期锁）");
+    fs.copyFileSync(path.join(dir, "a-claim"), lf); // A 落位（内容不重要，token 用 aToken）
+    fs.writeFileSync(lf, JSON.stringify({ token: aToken, at: Date.now(), pid: 1 }));
+    const aContent = JSON.parse(fs.readFileSync(lf, "utf8"));
+    assert.equal(aContent.token, aToken, "A 的新锁在位");
+    // B：基于旧快照迟到清场——必须被屏障拦下、原路放回 A 的锁
+    const cleared = clearStaleLock(lf, path.join(dir, "b.stale"), staleToken, 600000, wallNow);
+    assert.equal(cleared, false, "B 的迟到清场被拦下（搬走的不是过期锁）");
+    const after = JSON.parse(fs.readFileSync(lf, "utf8"));
+    assert.equal(after.token, aToken, "A 的锁被原路放回、完好无损");
+    assert.equal(fs.readdirSync(dir).filter((f) => f.includes(".stale.")).length, 0, "没有 .stale 残件");
+    // 对照：真过期锁的清场成立
+    fs.writeFileSync(lf, JSON.stringify({ token: staleToken, at: Date.now() - 660000, pid: 1 }));
+    assert.equal(clearStaleLock(lf, path.join(dir, "c.stale"), staleToken, 600000, wallNow), true, "真过期锁清场成立");
+    assert.equal(fs.existsSync(lf), false, "过期锁已被搬走");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("release 协调器：正常 release 进行中到达信号只 release 一次（LEAD 三审 P1 的延迟窗口）", async () => {
+  const dir = tmpDir();
+  try {
+    const sf = path.join(dir, "a.json");
+    const clock = makeClock();
+    const p = makeProc();
+    p.alive.add(1000);
+    p.cmdlines[1000] = "Thu Nov 27 00:00:00 2026 /usr/bin/caffeinate -dims -t 600";
+    const deps = makeProcDeps(p, clock);
+    const wd = createWatchdog({ stateFile: sf, deps });
+    const origRelease = wd.release.bind(wd);
+    const gates = [];
+    let releaseCalls = 0;
+    wd.release = async () => {
+      releaseCalls += 1; // 进入即计数：第二个 release 哪怕没跑完也能被发现
+      const r = await origRelease();
+      await new Promise((resolve) => { gates.push(resolve); }); // 每次 release 都停在门口
+      return r;
+    };
+    const pending = withWatchdog(wd, async () => 1, { deps }); // fn 立即完成 → 进入 release（被门挡住）
+    for (let i = 0; i < 100 && !(p.signals.SIGINT && p.signals.SIGINT.length); i += 1) {
+      await new Promise((r) => setTimeout(r, 10)); // 等 arm＋信号处理器装好（arm 的写盘是真实异步）
+    }
+    assert.ok(p.signals.SIGINT && p.signals.SIGINT.length, "信号处理器应已装上");
+    // release 进行中来信号：信号路径必须等同一个 release（不得再跑一次）
+    deps.callListener(p.signals.SIGINT[0], "SIGINT");
+    await new Promise((r) => setTimeout(r, 50)); // 沉淀：变异体此刻会启动第二次 release
+    assert.equal(releaseCalls, 1, `release 只进入一次（实得 ${releaseCalls}）`);
+    for (const g of gates) g(); // 放行所有到门口的 release
+    const settled = await Promise.race([
+      pending.then(() => "resolved", (e) => "rejected:" + e.code),
+      new Promise((r) => setTimeout(() => r("TIMEOUT"), 2000)),
+    ]);
+    assert.notEqual(settled, "TIMEOUT", "流程应已收口");
+    assert.equal(releaseCalls, 1, `release 恰好一次（实得 ${releaseCalls}）`);
+    assert.equal(JSON.parse(fs.readFileSync(sf, "utf8")).caffeinatePid, null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("K8 信号路径（真实独立子进程）：先收尾确认自己的 caffeinate 退出，再交回控制权", { timeout: 60000 }, async () => {
   const childScript = path.join(path.dirname(fileURLToPath(import.meta.url)), "test_lead_channel_signal_child.mjs");
   const realProbe = (await import("./lead_channel.mjs")).defaultDeps().probe;
@@ -2043,6 +2154,26 @@ test("K8 信号路径（真实独立子进程）：先收尾确认自己的 caff
       assert.equal(stA.release.how, "sigterm-confirmed");
     } finally {
       fs.rmSync(dirA, { recursive: true, force: true });
+    }
+    // 变体B'：宿主用 process.once——一次性语义必须保留（LEAD 三审 P1 的真实子进程验收）
+    const dirC = tmpDir();
+    try {
+      const sfC = path.join(dirC, "c.json");
+      const childC = spawn(process.execPath, [childScript, sig, sfC, "--expect-host-once"], { stdio: "ignore" });
+      let pid = null;
+      for (let n = 0; n < 100 && !pid; n += 1) {
+        await new Promise((r) => setTimeout(r, 50));
+        try { pid = JSON.parse(fs.readFileSync(sfC, "utf8")).caffeinatePid; } catch { /* 还没 arm */ }
+      }
+      assert.ok(Number.isInteger(pid) && pid > 0, `${sig} 变体B'：子进程应已 arm 出替身进程`);
+      childC.kill(sig);
+      const [codeC] = await once(childC, "exit");
+      assert.equal(codeC, 0, `${sig} 变体B'：宿主 once 处理器接管后正常退出`);
+      const result = JSON.parse(fs.readFileSync(sfC + ".result", "utf8"));
+      assert.equal(result.hostOnceCalled, true, `${sig} 变体B'：宿主 once 处理器被调用且一次性语义保留`);
+      assert.equal(result.listenerCountAfterFire, 0, `${sig} 变体B'：raw 包装器触发后自摘（once 语义真实保留；若被剥壳重装则为 1）`);
+    } finally {
+      fs.rmSync(dirC, { recursive: true, force: true });
     }
     // 变体B：有宿主处理器 → 收尾确认完成后被代为调用，release 结果经结果文件带回
     const dirB = tmpDir();

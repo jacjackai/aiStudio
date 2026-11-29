@@ -23,6 +23,19 @@ const deps = {
   identityOf: async (pid) => "Thu Jan 1 00:00:00 2026 /usr/bin/caffeinate -dims -t 600", // 合成身份：须含绝对路径签名
 };
 
+const expectHostOnce = process.argv.includes("--expect-host-once");
+if (expectHostOnce) {
+  // 宿主 once 处理器：真实 process.once——installSignalCleanup 必须保留它的一次性语义（LEAD 三审 P1）
+  process.once(signal, () => {
+    try {
+      const state = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+      fs.writeFileSync(stateFile + ".result", JSON.stringify({ hostOnceCalled: true, caffeinatePid: state.caffeinatePid, release: state.release, listenerCountAfterFire: process.listenerCount(signal) }));
+    } catch (e) {
+      fs.writeFileSync(stateFile + ".result", JSON.stringify({ hostOnceCalled: true, error: String(e) }));
+    }
+    process.exit(0);
+  });
+}
 if (expectHost) {
   process.on(signal, () => {
     // 宿主处理器：installSignalCleanup 在收尾确认完成后会代为调用这里
