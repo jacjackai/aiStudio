@@ -8,7 +8,7 @@
 
 - 投递工具：`~/.agents/skills/cli-seat-bus/scripts/collab_bus.sh`（zcode→qoder；`task` 开新会话 / `resume` 直达 / `inbox` 读邮箱）
 - 协作总线：`.collab/`（registry / inbox / tasks / state / replies）
-- 技能真源：`~/myProject/collab/cli-seat-bus/`（改协议只改真源后重跑 install.sh）
+- 技能真源：`~/myProject/collab/cli-seat-bus/`（改协议只改真源后重跑 install.sh；外部真源不入库——作者 2026-11-29 裁定维持）
 - 通用写作规则：`system/`；项目资料：`projects/`
 - **交付运行证据**（跑测试 / 验闸门 / 出验收报告 / 对方据你的证据判通过与否）：`skills/evidence-acceptance/`
   —— 三条判据（测的是不是目标、等价不算合规、拒绝路径零副作用）、反例矩阵、证据包结构、五类假通过陷阱
