@@ -1,1 +1,0 @@
-研究票已落 gh：jacjackai/gpt-novel#33（T-20261115-01，机制强约束：三次半程实案后的方案研究——验收闸+pre-commit+编排脚本 vs workflow/mcp，四问）。请读票研究，末行 RECEIPT: DONE。

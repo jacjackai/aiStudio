@@ -12,7 +12,7 @@
     {
       "constraint_id": "C002",
       "text": "母女零透：何欢=梅姨亲生女，一卷内何欢完全不知，揭穿点=反抗者基地幸存者之口",
-      "source_ref": "深层设定_何欢母女_作者揭示_2026-11-11.md",
+      "source_ref": "characters/何欢.md",
       "status": "active"
     },
     {
@@ -24,13 +24,13 @@
     {
       "constraint_id": "C004",
       "text": "梅姨全程不碰杂活（指挥姑娘派活，不亲手做杂活）",
-      "source_ref": "梅姨设定_作者裁定_2026-11-11.md＋v4 章卡红线",
+      "source_ref": "characters/梅姨.md＋章卡红线",
       "status": "active"
     },
     {
       "constraint_id": "C005",
       "text": "世界观锚点=AI 治理末世聚落（配给服三色/登记环/终端/配给点数＋实物货币），禁旧年代类型片符号（挑担/戏台/缎衫/算盘/文言腔）",
-      "source_ref": "三层底盘表_v4.md＋验收变量.md §3",
+      "source_ref": "worldbuilding/世界观.md（三层底盘表）＋验收变量.md §3",
       "status": "active"
     }
   ],
@@ -96,7 +96,7 @@
       "claim_type": "interpretation",
       "status": "uncertain_interpretation",
       "claim": "被打者那一眼暗示可可与被打者有未明的旧识/因果（OPEN-STREET 眼睛债，跨卷兑付，未坐实）",
-      "source_ref": "第一卷拍清单_v4（OPEN-STREET 埋点）＋chapter-01",
+      "source_ref": "outline/第一卷规划.md（OPEN-STREET 埋点）＋chapter-01",
       "evidence_refs": [
         "chapter-01:L13-L17"
       ],
@@ -107,7 +107,7 @@
       "claim_type": "interpretation",
       "status": "accepted_interpretation",
       "claim": "渡鸦（灰鸟）为跨卷通讯载体伏笔，本卷只埋不收",
-      "source_ref": "深层设定_黑帮AI梅姨_作者揭示_2026-11-11.md（LINE-RAVEN）",
+      "source_ref": "characters/梅姨.md（LINE-RAVEN）",
       "evidence_refs": [
         "chapter-01:L175/L199"
       ],
@@ -118,7 +118,7 @@
       "claim_type": "observation",
       "status": "rejected",
       "claim": "（已否）第02章 黑帮已正式接管过秤权——误读，正式易手在拍8兑付，第02章只见先兆",
-      "source_ref": "第一卷拍清单_v4 拍8",
+      "source_ref": "outline/第一卷规划.md 拍8",
       "evidence_refs": [
         "chapter-02:L45-L51"
       ],
@@ -141,7 +141,7 @@
       "artifact_id": "chapter-card-01",
       "artifact_type": "chapter_card",
       "chapter": "01",
-      "path": "outline/章节卡_重写版v4/v4-01.md",
+      "path": "outline/章节卡/第01章.md",
       "status": "active",
       "plan_version": 1,
       "dependencies_complete": true,
@@ -176,7 +176,7 @@
       "artifact_id": "chapter-card-02",
       "artifact_type": "chapter_card",
       "chapter": "02",
-      "path": "outline/章节卡_重写版v4/v4-02.md",
+      "path": "outline/章节卡/第02章.md",
       "status": "active",
       "plan_version": 1,
       "dependencies_complete": true,
@@ -211,7 +211,7 @@
       "artifact_id": "chapter-card-03",
       "artifact_type": "chapter_card",
       "chapter": "03",
-      "path": "outline/章节卡_重写版v4/v4-03.md",
+      "path": "outline/章节卡/第03章.md",
       "status": "active",
       "plan_version": 1,
       "plan_version_note": "拍3+4 合并章",

@@ -1,1 +1,0 @@
-针对性修复完成已落 gh：jacjackai/gpt-novel#33（评论 6888852627 承诺的五项＋追加反例，基线 fe53c52）：①staged blob 与 pre-commit 真接通（quotepath 修正＋缺字段 fail-closed，反例 B 实测拦截未验收版本）②签字与八项升级结构化检查（逐项状态行解析，反例 A 删行实测拦截；跨章借证据失效，反例 D 伪造 blob 实测拦截）③resume 按阶段真恢复＋正文 blob 变化失效④events 完整回放＋损坏保护（rebuild exit 9，反例 C 实测）⑤编排器退出码传播（0/1/2/3）。三章连续实跑完成（01/02/03 闸 REVIEW_REQUIRED→人工核签字→GATE_PASS）。请复核是否解除「暂缓启用」，末行 RECEIPT: DONE。
