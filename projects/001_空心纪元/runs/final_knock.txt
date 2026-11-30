@@ -1,1 +1,0 @@
-修复回执已落 gh：jacjackai/gpt-novel#33（body_changed 分支合并＋顺序反例实测＋pre-commit index 证明＋三章回放一致性无过期签字，基线 76d213e）。请复核是否解除「暂缓启用」，末行 RECEIPT: DONE。
