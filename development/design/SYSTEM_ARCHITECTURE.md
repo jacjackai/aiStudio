@@ -1,6 +1,6 @@
 # GPT Novel 系统架构（SYSTEM_ARCHITECTURE）
 
-> 现状考古 + 目标架构草案 v0.1，待作者审阅。基线：`main@85986cac563fae9c56c454c8aed405c72d3ae69a`。  
+> 现状考古 + 目标架构草案 v0.1，待作者审阅。考古基线：`main@85986cac563fae9c56c454c8aed405c72d3ae69a`（v0.1 历史基线，保留）；**2026-12-01 修订：现行 main `f94feb6`，本轮已刷新失效引用（缺口 3），未在新基线重新核验的条目不视为现行事实**。  
 > **AS-IS** 表示当前仓库能证明什么；**TO-BE** 表示目标需要什么，两者不得混写。
 
 ## 1. 目标架构：独立子系统 + 可选编排器
@@ -61,6 +61,18 @@ GPT Novel 不以单一固定流水线作为唯一产品入口，而由八类独�
 | 发布连载 | 在授权与技术条件允许时执行作品创建、发布、更新和核验 | 已适配作品包、账户授权、发布指令 | 发布记录、平台标识、结果和恢复信息 |
 
 以上子系统可以存在输入依赖，但每项须声明最小输入、可选输入、输出制品、版本依赖、授权边界和失败语义。缺少其职责所必需的输入时，只请求补充该项必需信息；不得要求用户无关地完成上游全流程。
+
+**现行实现映射（2026-12-01 补，main `f94feb6`；PR #79 r1 复审后按实际 19 项重盘）**：八类职责与 `skills/` 现行 **19** 个技能（带 SKILL.md 的目录）的对应只覆盖中段——创意开发、作品整理、平台适配、发布连载**零技能实现**（NOT_IMPLEMENTED，非当前版本承诺）。逐类映射：
+
+| 组 | 技能 | 定位 |
+|---|---|---|
+| 映射到功能职责（3） | `novel-spine-architect`（作品构建，自述职责偏宽、仅惊悚向已验证）／`novel-chapter-planner`（生产规划，完整分章独立层缺失，FR-04 NOT_IMPLEMENTED）／`novel-chapter-writer`（正文创作） | 按实际职责限定映射，不为了凑齐八类而外推 |
+| 独立审查（4） | `novel-chapter-review`／`novel-dialogue`／`general-acceptance-ten-questions`／`evidence-acceptance` | 4 项挤「独立审查」一类 |
+| 局部编排机制（1，单列） | `novel-chapter-collab` | 承担阶段路由、制品传递、脚本调用与暂停/恢复（§2.5），性质是章节级编排，不是客户端通道 |
+| 协作/客户端通道支持（9） | `dev-collab`、`teammate`、`opencode-worker`、`gpt-web-handoff`、`web-committee`、`web-llm-probe`、`chatgpt-github-connect`、`chatgpt-web-composer-inject`、`skill-edit-sync` | 席位/客户端通道维度（§2.1），与八类功能职责不同维，不并入映射 |
+| 专项支持工具（2） | `coder`（通用工程执行工具）／`person-calibrate`（人物设定专项支持） | 辅助工具；是否映射到八类功能系统按实际职责限定，不强行归入 |
+
+
 
 ### 2.4 规划层
 
@@ -142,7 +154,7 @@ GPT Novel 不以单一固定流水线作为唯一产品入口，而由八类独�
 1. 子系统的最小输入/输出契约、独立入口和独立验收尚未覆盖八类能力。
 
 2. spine-architect 仍偏宽，完整分章大纲独立层缺失。
-3. `novel-chapter-planner` 要求读取 `system/创作涌现评估协议.md`，该路径不在当前 main 的 system 树中；修复前不得假定引用有效。
+3. ~~`novel-chapter-planner` 要求读取 `system/创作涌现评估协议.md`，该路径不在 main~~（2026-12-01 刷新：该协议已以英文名 `system/creative-emergence-evaluation-protocol.md` 在 main 恢复并对齐 SYS-DEC-009；planner SKILL 现行引用即英文名，引用有效，本缺口关闭）。
 4. 当前主要覆盖章节生产、审查和入库；全稿装配、平台适配、发布和连载更新未实现。
 5. 两个项目目录存在，但通用项目索引与跨项目隔离验收不完整。
 6. spine 技能自述高压生存向参数包较完整；言情、奇幻、文学仍未验证。

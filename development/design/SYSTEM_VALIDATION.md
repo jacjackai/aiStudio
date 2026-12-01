@@ -1,6 +1,6 @@
 # GPT Novel 系统验证策略（SYSTEM_VALIDATION）
 
-> 验证基线草案 v0.1，待作者审阅。现状基线：`main@85986cac563fae9c56c454c8aed405c72d3ae69a`。
+> 验证基线草案 v0.1，待作者审阅。现状基线：`main@85986cac563fae9c56c454c8aed405c72d3ae69a` （v0.1 历史基线，保留）；**2026-12-01 修订：现行 main `f94feb6`，未在新基线重新核验的条目不视为现行事实**。
 
 ## 1. 验证层级
 
@@ -57,9 +57,9 @@ V0–V2 通过不能代替 V3–V4。脚本通过不证明小说有读者吸引�
 
 ### 4.1 技能契约 CI
 - 工作流：`.github/workflows/novel-skill-contracts.yml`
-- main 基线：`85986cac563fae9c56c454c8aed405c72d3ae69a`
-- GitHub Actions Run ID `45318218075`：结论 `success`，2026-11-24。
-- 覆盖 planning contract、兼容入口、dispatch/delivery checks、review-record gate、P0 lift、residual coverage、shell syntax 和 CI coverage。
+- 历史基线：`85986cac563fae9c56c454c8aed405c72d3ae69a`，Run `45318218075`（`success`，2026-11-24）
+- **现行基线（2026-12-01 刷新）**：main `f94feb6981317218ab760f6bc75bd2d0f2bc1909`，Run `46623407217`（`success`；distribution 闭包回归 job 自 #59 合入起纳入同一工作流）
+- 覆盖 planning contract、兼容入口、dispatch/delivery checks、review-record gate、P0 lift、residual coverage、shell syntax、CI coverage＋distribution 闭包回归。
 - 边界：这是技能/脚本契约 CI，不是整部小说生产或平台发布 E2E。
 
 ### 4.2 项目/技能全面审查
@@ -70,7 +70,7 @@ Issue #37：P0 状态机解除“暂缓启用”复审 PASS。`projects/001_空�
 
 ### 4.4 规划状态与章节协作 E2E
 - Issue #44：限定集成候选关闭验收 PASS，覆盖规划依赖、审查记录 gate、正负向路径和拒绝副作用等指定范围。
-- main 集成提交 `85986cac563fae9c56c454c8aed405c72d3ae69a` 的提交说明明确保留：G §2.2 item 8 为 PARTIAL，等待专项样本验证。
+- 历史集成提交 `85986cac563fae9c56c454c8aed405c72d3ae69a`（#44 时点基线；现行 main 已前进至 `f94feb6`）的提交说明明确保留：G §2.2 item 8 为 PARTIAL，等待专项样本验证。
 - #44 关闭记录要求未覆盖项不得外推；后续回归补充部分 residual coverage，但 G §2.2 item 8 仍为 PARTIAL。
 
 ### 4.5 实际作品章节
@@ -82,7 +82,7 @@ Issue #37：P0 状态机解除“暂缓启用”复审 PASS。`projects/001_空�
 
 | 能力 | 判定 | 不得外推为 |
 |---|---|---|
-| 技能与脚本契约 | VERIFIED（main@85986，限 CI） | 运行时自动加载技能 |
+| 技能与脚本契约 | VERIFIED（main@`f94feb6`／Run 46623407217，限 CI；`main@85986` 为历史基线，非现行证据） | 运行时自动加载技能 |
 | 章节卡结构闸 | VERIFIED（限 checker 测试） | 卡片语义质量 |
 | review-record / 状态机 | VERIFIED（限 #37/#44 指定范围） | 所有项目和生产状态 |
 | 章节级写作与审查 | PARTIAL | 整卷/整本小说自动完成 |
