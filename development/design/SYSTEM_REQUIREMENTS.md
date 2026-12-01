@@ -1,6 +1,6 @@
 # GPT Novel 系统需求（SYSTEM_REQUIREMENTS）
 
-> 基线草案 v0.1，待作者审阅。基线：`main@85986cac563fae9c56c454c8aed405c72d3ae69a`。
+> 基线草案 v0.1，待作者审阅。基线：`main@85986cac563fae9c56c454c8aed405c72d3ae69a` （v0.1 历史基线，保留）；**2026-12-01 修订：现行 main `f94feb6`，未在新基线重新核验的条目不视为现行事实**。
 
 ## 1. 状态词表
 
@@ -17,8 +17,8 @@
 | FR-01 | 接收创意、约束、目标读者和平台意向，形成项目输入 | CONFIRMED | PARTIAL | 项目有原始构想；无统一项目创建入口 |
 | FR-02 | 作品/系列规划：定位、核心承诺、人物关系、世界法则、全书弧线 | CONFIRMED | PARTIAL | `novel-spine-architect` 有相关方法，职责过宽 |
 | FR-03 | 卷级规划及卷间承诺、节奏和结构边界 | CONFIRMED | PARTIAL | spine 技能有卷级方法，尚未成为清晰独立职责 |
-| FR-04 | 完整分章大纲，与单章规划分离 | CONFIRMED | NOT_IMPLEMENTED | 作者 2026-11-17 明确要求分层；当前无独立 chapter-outline 技能 |
-| FR-05 | 上层规划转为单章执行卡，含事实、行动、边界、自由区和版本依赖 | CONFIRMED | PARTIAL | `novel-chapter-planner` 存在，但引用的 `system/创作涌现评估协议.md` 不在 main 树中 |
+| FR-04 | 完整分章大纲，与单章规划分离 | CONFIRMED（记录处 UNKNOWN：001 裁定录与 issue 均无 11-17 层级原句，仅文档转述，按票面「不得把建议写成已批准决策」标注） | NOT_IMPLEMENTED | 分层规划要求；当前无独立 chapter-outline 技能 |
+| FR-05 | 上层规划转为单章执行卡，含事实、行动、边界、自由区和版本依赖 | CONFIRMED | PARTIAL | `novel-chapter-planner` 存在；其引用 `system/creative-emergence-evaluation-protocol.md` 已以英文名在 main（855093d 恢复），引用有效（2026-12-01 刷新，旧记「中文路径不在 main」已过时） |
 | FR-06 | 按卡写完整正文，正文外不强制附加审查附件 | CONFIRMED | IMPLEMENTED_UNVERIFIED | writer 技能明确唯一交付正文；正式运行时调用仍须有证据 |
 | FR-07 | 独立审查当前正文版本，输出证据与判词建议 | CONFIRMED | PARTIAL | reviewer 技能和版本绑定已定义；全书级审查未证明 |
 | FR-08 | 授权 F 级修订并使旧审查失效 | CONFIRMED | VERIFIED（限管线指定范围） | collab、review-record gate、Issue #44 限定范围 PASS |

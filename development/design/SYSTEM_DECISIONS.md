@@ -28,7 +28,7 @@
 ## SYS-DEC-002 — Support both author-selected and system-selected platforms
 
 - **领域：** DESIGN
-- **状态：** CONFIRMED
+- **状态：** PROVISIONAL（工程基线转述；#58 票面与 001 裁定录均无作者确认原句——按「不得把建议写成已批准决策」原则降级，待作者确认后恢复 CONFIRMED）
 - **决策：** If the author specifies a platform, adapt to it. If not, analyze work characteristics and platform/audience fit, select or recommend a suitable platform, and record the rationale. Differentiated multi-platform adaptations may be supported where appropriate.
 - **依据：** The system must work both with explicit author direction and with autonomous platform selection.
 - **后果：** Platform strategy is a system capability, not a mandatory author input.
@@ -36,7 +36,7 @@
 ## SYS-DEC-003 — Routine platform selection may proceed without an approval gate
 
 - **领域：** DESIGN
-- **状态：** CONFIRMED
+- **状态：** PROVISIONAL（工程基线转述，无作者确认原句；降级待确认。注：与 SYS-DEC-004 的「重大外部动作须显式授权」并存——平台选择本身可自动，其后果性动作仍受控）
 - **决策：** When the author has not specified a platform, the system may select one and proceed into planning and creation without waiting for another approval. The author may override platform, readership positioning, or creative direction at any stage.
 - **依据：** Routine autonomous work should not be blocked by repeated confirmation requests.
 - **后果：** The workflow needs a visible override mechanism and a record of the selection rationale. Consequential external actions remain separately controlled.
@@ -53,7 +53,7 @@
 ## SYS-DEC-005 — Author assessment is the primary work-quality evaluation basis
 
 - **领域：** DESIGN
-- **状态：** CONFIRMED
+- **状态：** PROVISIONAL（工程基线转述；作者评估优先的质量观与 001 裁定录 §3 对话观方向一致，但本条表述未经作者对本文句确认——按票面原则降级，待作者确认后恢复 CONFIRMED）
 - **决策：** The author's structured assessment is the primary basis for evaluating the work. Reader feedback and platform analytics are optional supplementary evidence, not primary intrinsic-quality criteria or core system acceptance targets.
 - **依据：** Platform traffic and engagement are affected by account age, traffic support, promotions, platform events, and changing algorithms/rules; these confound attribution to work quality.
 - **后果：** System quality evaluation must be designed around author judgment and creative intent. Do not promise commercial success.
@@ -61,7 +61,7 @@
 ## SYS-DEC-006 — Defer the detailed evaluation rubric and autonomous revision authority
 
 - **领域：** DESIGN
-- **状态：** SUPERSEDED by SYS-DEC-009
+- **状态：** SUPERSEDED by SYS-DEC-009（本条原为 DEFERRED 历史决策，非作者确认项；保留为决策史。#58 复核注记：不得据本条或 009 的后续演进外推作者对评估细则的逐项批准）
 - **决策：** Detailed evaluation dimensions, definitions, scoring, weighting, and the system's default authority to diagnose and revise from author feedback were postponed to a later development phase.
 - **依据：** This was the earlier deferral; superseded because the end-to-end autonomous production target requires an operational evaluation and revision authority model.
 - **后果：** Retained for decision history only. The active rubric and delegated-authority policy are defined by SYS-DEC-009.
