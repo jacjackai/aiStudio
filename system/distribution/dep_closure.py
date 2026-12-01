@@ -35,6 +35,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -58,28 +59,73 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _normalize(rel: str) -> str:
-    return str(rel).replace("\\", "/").lstrip("/")
+def _normalize(rel: str, context: str) -> str:
+    """Normalize a declared path; reject anything that is not a clean
+    repository-relative path (absolute, home, or '..' segments) — an
+    absolute path must fail closed, never be rewritten into a plausible
+    relative one."""
+    s = str(rel).replace("\\", "/")
+    if s.startswith("/") or s.startswith("~"):
+        raise DependencyError(
+            "DEP_OUT_OF_BOUNDS",
+            f"{context}: path {rel!r} is absolute/home — declarations must "
+            f"be repository-relative under {list(ALLOWED_TOPS)}")
+    if ".." in s.split("/"):
+        raise DependencyError(
+            "DEP_OUT_OF_BOUNDS",
+            f"{context}: path {rel!r} contains a '..' segment")
+    return s
+
+
+_OWNER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+
+def _owner_guard(owner_key: str, root: Path, context: str) -> Path:
+    """Owner recursion may only follow a single-level skill id that resolves
+    to a direct child of ``root/skills/``. No absolute paths, no '/' or
+    '..' segments, no symlink escapes — violations raise DEP_OUT_OF_BOUNDS
+    (never silently skipped) BEFORE any owner manifest is read."""
+    if not _OWNER_RE.match(str(owner_key)):
+        raise DependencyError(
+            "DEP_OUT_OF_BOUNDS",
+            f"{context}: owner {owner_key!r} is not a single-level skill id "
+            f"(no paths, no '.'/'..' segments)")
+    skills_root = (root / "skills").resolve()
+    owner_dir = (root / "skills" / str(owner_key)).resolve()
+    if owner_dir.parent != skills_root or owner_dir == skills_root:
+        raise DependencyError(
+            "DEP_OUT_OF_BOUNDS",
+            f"{context}: owner {owner_key!r} does not resolve to a direct "
+            f"child of skills/")
+    return owner_dir
 
 
 def _resolve_in_bounds(root: Path, rel: str, context: str,
                        kind: str = REQUIRED) -> Path | None:
     """Resolve a declared path. Returns the Path, or None when the path is
-    simply absent — which is only legal for OPTIONAL entries. Raises
-    fail-closed: DEP_MISSING for a missing/invalid required path,
-    DEP_OUT_OF_BOUNDS when a path that EXISTS escapes the whitelist roots
-    (hard error for any kind — an existing file outside the whitelist is
-    mis-declared content, never something a closure may carry)."""
+    simply absent — which is only legal for OPTIONAL entries AND only when
+    the path is lexically inside the whitelist roots (optional may relax
+    "file absent", never the path boundary). Raises fail-closed:
+    DEP_MISSING for a missing/invalid required path, DEP_OUT_OF_BOUNDS when
+    a path escapes the whitelist roots lexically, or when an existing file
+    (or a symlink target) sits outside the whitelist — a hard error for
+    any kind."""
     tops = tuple(root / top for top in ALLOWED_TOPS)
-    target = (root / _normalize(rel)).resolve()
+    target = (root / rel).resolve()
     inside = any(target == top or top in target.parents for top in tops)
     exists = target.is_file()
+    lexical_inside = any(rel.startswith(f"{top}/") for top in ALLOWED_TOPS)
+    if not lexical_inside:
+        suffix = " (file exists outside the whitelist)" if exists else ""
+        raise DependencyError(
+            "DEP_OUT_OF_BOUNDS",
+            f"{context}: path {rel!r} is outside the whitelist roots "
+            f"{list(ALLOWED_TOPS)}{suffix}")
     if not inside and exists:
         raise DependencyError(
             "DEP_OUT_OF_BOUNDS",
-            f"{context}: path {rel!r} exists at {target} but escapes the "
-            f"whitelist roots {list(ALLOWED_TOPS)}",
-        )
+            f"{context}: path {rel!r} resolves to {target} outside the "
+            f"whitelist roots {list(ALLOWED_TOPS)} (symlink or traversal)")
     if not exists:
         if kind == OPTIONAL:
             return None  # optional skill simply not present in this checkout
@@ -110,18 +156,27 @@ def load_manifest(root: Path, skill_dir: Path) -> dict | None:
         if kind not in (REQUIRED, OPTIONAL):
             raise DependencyError(
                 "DEP_MISSING", f"manifest {path}: unsupported kind {kind!r}")
-        rel = _normalize(dep.get("path", ""))
-        if not rel or kind == REQUIRED:
-            if not rel:
-                raise DependencyError("DEP_MISSING", f"manifest {path}: empty path")
+        ctx = f"manifest {path}"
+        rel = _normalize(dep.get("path", ""), ctx)
+        if not rel:
+            raise DependencyError("DEP_MISSING", f"manifest {path}: empty path")
+        # Both kinds must clear the lexical whitelist boundary at manifest
+        # load time (optional may only later relax "file absent", never the
+        # boundary itself — enforced again at resolution).
+        if not any(rel.startswith(f"{top}/") for top in ALLOWED_TOPS):
+            raise DependencyError(
+                "DEP_OUT_OF_BOUNDS",
+                f"manifest {path}: path {rel!r} is outside the whitelist "
+                f"roots {list(ALLOWED_TOPS)}")
+        if kind == REQUIRED:
             target = (root / rel).resolve()
             inside = any(target == t or t in target.parents
                          for t in (root / top for top in ALLOWED_TOPS))
             if not inside:
                 raise DependencyError(
                     "DEP_OUT_OF_BOUNDS",
-                    f"manifest {path}: required path {rel!r} escapes the "
-                    f"whitelist roots {list(ALLOWED_TOPS)}",
+                    f"manifest {path}: required path {rel!r} resolves "
+                    f"outside the whitelist roots {list(ALLOWED_TOPS)}",
                 )
             if rel in seen_paths:
                 raise DependencyError(
@@ -156,7 +211,7 @@ def resolve_closure(root: Path, skill_dir: Path) -> dict:
             raise DependencyError("DEP_CYCLE", f"required dependency cycle: {chain}")
         stack = [*stack, owner]
         for dep in manifest["dependencies"]:
-            rel = _normalize(dep.get("path", ""))
+            rel = _normalize(dep.get("path", ""), f"manifest of {owner!r}")
             kind = dep.get("kind", REQUIRED)
             context = f"manifest of {owner!r}: entry {dep.get('id', rel)!r}"
             if kind == OPTIONAL:
@@ -192,8 +247,9 @@ def resolve_closure(root: Path, skill_dir: Path) -> dict:
         owner_key = entry["owner"]
         if owner_key == entry["source"]:
             return
-        owner_dir = root / "skills" / owner_key
-        if not owner_dir.is_dir() or not (owner_dir / MANIFEST_NAME).is_file():
+        ctx = f"manifest of {entry['source']!r}: owner of resource {entry['source_path']!r}"
+        owner_dir = _owner_guard(owner_key, root, ctx)
+        if not (owner_dir / MANIFEST_NAME).is_file():
             # Owner's manifest may be absent: nothing further to follow.
             # A missing owner skill is not itself an error unless its files
             # were declared REQUIRED (already checked in load_manifest).
@@ -204,9 +260,8 @@ def resolve_closure(root: Path, skill_dir: Path) -> dict:
         owner_key = entry["owner"]
         if owner_key == entry["source"]:
             return
-        owner_dir = root / "skills" / owner_key
-        if not owner_dir.is_dir():
-            return
+        ctx = f"manifest of {entry['source']!r}: owner of resource {entry['source_path']!r}"
+        owner_dir = _owner_guard(owner_key, root, ctx)
         if not (owner_dir / MANIFEST_NAME).is_file():
             return
         if owner_key in stack:

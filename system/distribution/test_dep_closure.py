@@ -169,6 +169,8 @@ class TestOutOfBounds(FixtureBase):
         self.assertEqual(ctx.exception.code, "DEP_OUT_OF_BOUNDS")
 
     def test_optional_outside_whitelist_absent_is_not_a_blocker(self):
+        # Lexically inside skills/ but the file is absent: legal "not
+        # installed in this checkout" — recorded, not a blocker.
         manifest = json.loads((self.root / "skills" / "alpha" / "dependencies.json").read_text())
         manifest["dependencies"].append(
             {"id": "external-skill", "path": "skills/not-instelled/SKILL.md", "owner": "not-instelled",
@@ -179,6 +181,116 @@ class TestOutOfBounds(FixtureBase):
         self.assertIn("external/system/protocol.md", res["resources"])
         self.assertEqual(res["optional_unresolved"], [
             {"path": "skills/not-instelled/SKILL.md", "source": "alpha", "owner": "not-instelled"}])
+
+    def test_optional_outside_whitelist_existing_is_DEP_OUT_OF_BOUNDS(self):
+        # An optional entry may relax "file absent" but NEVER the boundary:
+        # an existing file under projects/ must fail closed even as optional.
+        (self.root / "projects" / "001_x").mkdir(parents=True)
+        (self.root / "projects" / "001_x" / "note.md").write_text("runtime data", encoding="utf-8")
+        manifest = json.loads((self.root / "skills" / "alpha" / "dependencies.json").read_text())
+        manifest["dependencies"].append(
+            {"id": "runtime-opt", "path": "projects/001_x/note.md", "owner": "projects",
+             "purpose": "runtime data", "kind": "optional"})
+        (self.root / "skills" / "alpha" / "dependencies.json").write_text(
+            json.dumps(manifest), encoding="utf-8")
+        ctx = expect_error(self, self.root, "alpha", "DEP_OUT_OF_BOUNDS")
+        self.assertEqual(ctx.exception.code, "DEP_OUT_OF_BOUNDS")
+
+    def test_optional_outside_whitelist_absent_is_DEP_OUT_OF_BOUNDS(self):
+        # Absence does not excuse an out-of-whitelist path: boundary check
+        # runs before the existence check, for every kind.
+        manifest = json.loads((self.root / "skills" / "alpha" / "dependencies.json").read_text())
+        manifest["dependencies"].append(
+            {"id": "runtime-ghost", "path": "projects/001_x/ghost.md", "owner": "projects",
+             "purpose": "runtime data", "kind": "optional"})
+        (self.root / "skills" / "alpha" / "dependencies.json").write_text(
+            json.dumps(manifest), encoding="utf-8")
+        ctx = expect_error(self, self.root, "alpha", "DEP_OUT_OF_BOUNDS")
+        self.assertEqual(ctx.exception.code, "DEP_OUT_OF_BOUNDS")
+
+    def test_absolute_path_is_DEP_OUT_OF_BOUNDS(self):
+        # Absolute paths must be rejected, never rewritten into a
+        # plausible repository-relative path (no lstrip disguise).
+        manifest = json.loads((self.root / "skills" / "alpha" / "dependencies.json").read_text())
+        manifest["dependencies"].append(
+            {"id": "abs", "path": "/etc/hostname", "owner": "system",
+             "purpose": "absolute path", "kind": "required"})
+        (self.root / "skills" / "alpha" / "dependencies.json").write_text(
+            json.dumps(manifest), encoding="utf-8")
+        ctx = expect_error(self, self.root, "alpha", "DEP_OUT_OF_BOUNDS")
+        self.assertEqual(ctx.exception.code, "DEP_OUT_OF_BOUNDS")
+
+    def test_dotdot_path_is_DEP_OUT_OF_BOUNDS(self):
+        manifest = json.loads((self.root / "skills" / "alpha" / "dependencies.json").read_text())
+        manifest["dependencies"].append(
+            {"id": "trav", "path": "skills/alpha/../../projects/001_x/note.md",
+             "owner": "projects", "purpose": "component traversal", "kind": "required"})
+        (self.root / "skills" / "alpha" / "dependencies.json").write_text(
+            json.dumps(manifest), encoding="utf-8")
+        ctx = expect_error(self, self.root, "alpha", "DEP_OUT_OF_BOUNDS")
+        self.assertEqual(ctx.exception.code, "DEP_OUT_OF_BOUNDS")
+
+    def test_symlink_pointing_outside_whitelist_is_DEP_OUT_OF_BOUNDS(self):
+        (self.root / "projects" / "001_x").mkdir(parents=True)
+        (self.root / "projects" / "001_x" / "note.md").write_text("runtime data", encoding="utf-8")
+        link = self.root / "skills" / "alpha" / "note.md"
+        link.symlink_to(self.root / "projects" / "001_x" / "note.md")
+        manifest = json.loads((self.root / "skills" / "alpha" / "dependencies.json").read_text())
+        manifest["dependencies"].append(
+            {"id": "evil-link", "path": "skills/alpha/note.md", "owner": "alpha",
+             "purpose": "symlink escape", "kind": "required"})
+        (self.root / "skills" / "alpha" / "dependencies.json").write_text(
+            json.dumps(manifest), encoding="utf-8")
+        ctx = expect_error(self, self.root, "alpha", "DEP_OUT_OF_BOUNDS")
+        self.assertEqual(ctx.exception.code, "DEP_OUT_OF_BOUNDS")
+
+
+class TestOwnerRecursionGuard(FixtureBase):
+    """Owner-driven recursion must stay inside skills/: a declared owner can
+    never pull a manifest from projects/ or any other tree (LEAD #59 P1)."""
+
+    def _owner_manifest(self, owner_value: str):
+        (self.root / "system" / "owner-note.md").write_text("owned", encoding="utf-8")
+        manifest = json.loads((self.root / "skills" / "alpha" / "dependencies.json").read_text())
+        manifest["dependencies"].append(
+            {"id": "owner-note", "path": "system/owner-note.md", "owner": owner_value,
+             "purpose": "owner guard", "kind": "required"})
+        (self.root / "skills" / "alpha" / "dependencies.json").write_text(
+            json.dumps(manifest), encoding="utf-8")
+
+    def test_owner_path_segment_is_DEP_OUT_OF_BOUNDS_before_reading(self):
+        # Sentinel manifest under projects/: a slash-bearing owner must be
+        # rejected BEFORE the sentinel is ever read.
+        sentinel = "SENTINEL-OWNER-MANIFEST"
+        (self.root / "projects" / "001_x").mkdir(parents=True)
+        (self.root / "projects" / "001_x" / "dependencies.json").write_text(
+            json.dumps({"name": "sentinel", "contract_version": 1,
+                        "dependencies": []}), encoding="utf-8")
+        self._owner_manifest("projects/001_x")
+        ctx = expect_error(self, self.root, "alpha", "DEP_OUT_OF_BOUNDS")
+        self.assertEqual(ctx.exception.code, "DEP_OUT_OF_BOUNDS")
+        self.assertNotIn(sentinel, ctx.exception.detail)
+
+    def test_owner_dotdot_escape_is_DEP_OUT_OF_BOUNDS(self):
+        self._owner_manifest("../../projects/001_x")
+        expect_error(self, self.root, "alpha", "DEP_OUT_OF_BOUNDS")
+
+    def test_owner_absolute_is_DEP_OUT_OF_BOUNDS(self):
+        self._owner_manifest("/usr/local/share")
+        expect_error(self, self.root, "alpha", "DEP_OUT_OF_BOUNDS")
+
+    def test_owner_single_level_id_still_follows(self):
+        # The legitimate shape still works: owner is a plain skill id.
+        for name in ("beta",):
+            (self.root / "skills" / name).mkdir()
+            (self.root / "skills" / name / "SKILL.md").write_text("---\n", encoding="utf-8")
+            (self.root / "skills" / name / "dependencies.json").write_text(json.dumps(
+                {"name": name, "contract_version": 1, "dependencies": [
+                    {"id": "owner-note", "path": "system/owner-note.md", "owner": "beta",
+                     "purpose": "beta owns this", "kind": "required"}]}), encoding="utf-8")
+        self._owner_manifest("beta")
+        res = dep_closure.resolve_closure(self.root, skill_dir(self.root, "alpha"))
+        self.assertIn("external/system/owner-note.md", res["resources"])
 
 
 class TestDuplicateResource(FixtureBase):
