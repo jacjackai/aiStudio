@@ -244,6 +244,24 @@ class TestOutOfBounds(FixtureBase):
         ctx = expect_error(self, self.root, "alpha", "DEP_OUT_OF_BOUNDS")
         self.assertEqual(ctx.exception.code, "DEP_OUT_OF_BOUNDS")
 
+    def test_dangling_symlink_outside_whitelist_optional_is_DEP_OUT_OF_BOUNDS(self):
+        # A DANGLING symlink (lexically inside skills/, target absent,
+        # resolving outside the whitelist) must not be absorbed as an
+        # "optional missing" pass: the boundary is where the path RESOLVES
+        # to, not merely where its text points.
+        (self.root / "projects" / "001_x").mkdir(parents=True)
+        link = self.root / "skills" / "alpha" / "dangling.md"
+        link.symlink_to(self.root / "projects" / "001_x" / "never-created.md")
+        self.assertTrue(link.is_symlink() and not link.is_file())
+        manifest = json.loads((self.root / "skills" / "alpha" / "dependencies.json").read_text())
+        manifest["dependencies"].append(
+            {"id": "dangling-opt", "path": "skills/alpha/dangling.md", "owner": "alpha",
+             "purpose": "dangling symlink escape", "kind": "optional"})
+        (self.root / "skills" / "alpha" / "dependencies.json").write_text(
+            json.dumps(manifest), encoding="utf-8")
+        ctx = expect_error(self, self.root, "alpha", "DEP_OUT_OF_BOUNDS")
+        self.assertEqual(ctx.exception.code, "DEP_OUT_OF_BOUNDS")
+
 
 class TestOwnerRecursionGuard(FixtureBase):
     """Owner-driven recursion must stay inside skills/: a declared owner can

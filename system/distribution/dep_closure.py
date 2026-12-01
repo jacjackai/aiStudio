@@ -121,7 +121,12 @@ def _resolve_in_bounds(root: Path, rel: str, context: str,
             "DEP_OUT_OF_BOUNDS",
             f"{context}: path {rel!r} is outside the whitelist roots "
             f"{list(ALLOWED_TOPS)}{suffix}")
-    if not inside and exists:
+    if not inside:
+        # The resolved target escapes the whitelist (symlink or traversal).
+        # Reject regardless of existence and regardless of kind: a DANGLING
+        # symlink pointing outside must not be absorbed as an "optional
+        # missing" pass — optional may relax "file absent", never the
+        # boundary a path resolves to.
         raise DependencyError(
             "DEP_OUT_OF_BOUNDS",
             f"{context}: path {rel!r} resolves to {target} outside the "
