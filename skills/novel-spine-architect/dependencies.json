@@ -6,19 +6,36 @@
       "id": "novel-chapter-collab.dispatch-template",
       "path": "skills/novel-chapter-collab/templates/dispatch-sheet.md",
       "owner": "novel-chapter-collab",
-      "purpose": "唯一现行章节卡模板；本技能只引用，不复制或维护第二份 schema。"
+      "purpose": "唯一现行章节卡模板；本技能只引用，不复制或维护第二份 schema。",
+      "kind": "required"
     },
     {
       "id": "novel-chapter-collab.dispatch-gate",
       "path": "skills/novel-chapter-collab/scripts/check_dispatch.py",
       "owner": "novel-chapter-collab",
-      "purpose": "唯一现行卡面结构闸；本技能不复制卡面 checker。"
+      "purpose": "唯一现行卡面结构闸；本技能不复制卡面 checker。",
+      "kind": "required"
     },
     {
       "id": "writing-general-rules",
       "path": "system/写作总则.md",
       "owner": "system",
-      "purpose": "通用写作规则真源；本技能引用其规则，不复制正文。"
+      "purpose": "通用写作规则真源；本技能引用其规则，不复制正文。",
+      "kind": "required"
+    },
+    {
+      "id": "novel-chapter-collab.keywords-checker",
+      "path": "skills/novel-chapter-collab/scripts/check_keywords_vs_card.py",
+      "owner": "novel-chapter-collab",
+      "purpose": "卡面关键词机检。现行 SKILL.md 工作流只强制 check_dispatch.py；此引用现存在于 legacy/card-v2-history-20261118.md 的历史口径中，故声明为 optional：闭包随包携带供追溯，缺失只降级不阻断安装。收敛为具体脚本文件条目而非整目录打包，理由是依赖白名单必须可逐条 is_file 校验与逐文件哈希审计，目录级声明无法在缺失/漂移时给出确定性的错误定位。",
+      "kind": "optional"
+    },
+    {
+      "id": "novel-chapter-collab.pov-scene-table",
+      "path": "skills/novel-chapter-collab/templates/pov-scene-table.md",
+      "owner": "novel-chapter-collab",
+      "purpose": "collab 模板目录收敛声明的第二条目：当前五技能文档未直接引用本模板，声明为 optional 仅随闭包携带，保证「被引技能目录＋传递闭包」口径下 collab/templates/ 的引用被收敛为具体文件条目（不做整目录打包），而非漏项。",
+      "kind": "optional"
     }
   ]
 }

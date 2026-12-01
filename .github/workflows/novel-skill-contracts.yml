@@ -7,6 +7,7 @@ on:
       - "scripts/**"
       - "skills/**"
       - "system/**"
+      - "development/distribution/**"
       - "AGENTS.md"
       - "COLLAB.md"
   pull_request:
@@ -15,6 +16,7 @@ on:
       - "scripts/**"
       - "skills/**"
       - "system/**"
+      - "development/distribution/**"
       - "AGENTS.md"
       - "COLLAB.md"
   workflow_dispatch:
@@ -109,3 +111,29 @@ jobs:
 
       - name: Verify no test is left out of CI
         run: python scripts/check_ci_coverage.py
+
+  distribution:
+    # 分发引擎回归（#59）：导出引擎 + 依赖闭包 fail-closed 契约。
+    # 引擎源在 system/distribution/，本 job 全绿才算「引擎随仓可跑」。
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run distribution engine tests
+        run: python3 system/distribution/test_skillctl.py
+
+      - name: Run distribution client-target report tests
+        run: python3 system/distribution/test_client_target.py
+
+      - name: Run dependency-closure regression (five skills + fixtures)
+        run: python3 system/distribution/test_dep_closure.py
+
+      - name: Audit real-repo dependency manifests (fail closed)
+        run: python system/distribution/dep_closure.py --repo-root .

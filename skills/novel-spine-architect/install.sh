@@ -6,7 +6,10 @@ DST="$HOME/.agents/skills/$NAME"
 REPO_ROOT="$(cd "$SRC/../.." && pwd)"
 
 # Fail closed before touching the existing installation if sibling contracts are absent.
-python3 "$SRC/scripts/check_dependencies.py" --repo-root "$REPO_ROOT"
+# --closure: also resolve the transitive dependency closure (cycle / out-of-bounds /
+# duplicate checks) when the distribution resolver is present under the repo root;
+# at an installed location it degrades to the per-file preflight (still fail-closed).
+python3 "$SRC/scripts/check_dependencies.py" --repo-root "$REPO_ROOT" --closure
 
 mkdir -p "$DST"
 rm -rf "$DST/SKILL.md" "$DST/references" "$DST/scripts" "$DST/templates"
