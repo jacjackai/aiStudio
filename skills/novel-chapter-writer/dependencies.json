@@ -1,0 +1,13 @@
+{
+  "name": "novel-chapter-writer",
+  "contract_version": 1,
+  "dependencies": [
+    {
+      "id": "creative-emergence-protocol",
+      "path": "system/creative-emergence-evaluation-protocol.md",
+      "owner": "system",
+      "purpose": "写手发现潜在结构影响的新发展时，候选事实由审稿／规划按本协议评估（SKILL.md §5 明文）；写手只登记候选、不自行宣布，引用不复制。",
+      "kind": "required"
+    }
+  ]
+}

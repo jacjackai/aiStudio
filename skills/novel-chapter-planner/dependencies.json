@@ -1,0 +1,41 @@
+{
+  "name": "novel-chapter-planner",
+  "contract_version": 1,
+  "dependencies": [
+    {
+      "id": "vocabulary-index",
+      "path": "system/vocabulary/README.md",
+      "owner": "system",
+      "purpose": "规划席强制读取项（SKILL.md §1 明文）：词库／术语口径索引真源，引用不复制。",
+      "kind": "required"
+    },
+    {
+      "id": "creative-emergence-protocol",
+      "path": "system/creative-emergence-evaluation-protocol.md",
+      "owner": "system",
+      "purpose": "章节级涌现评估共同语义真源（六维与 A/B/C 比较），本技能可给章节级结论、不替代更高层级评估。",
+      "kind": "required"
+    },
+    {
+      "id": "novel-chapter-collab.dispatch-template",
+      "path": "skills/novel-chapter-collab/templates/dispatch-sheet.md",
+      "owner": "novel-chapter-collab",
+      "purpose": "章节卡唯一现行模板（SKILL.md §1.1 卡面资产边界明文指定），本技能不复制或另造第二套卡面 schema。",
+      "kind": "required"
+    },
+    {
+      "id": "novel-chapter-collab.dispatch-gate",
+      "path": "skills/novel-chapter-collab/scripts/check_dispatch.py",
+      "owner": "novel-chapter-collab",
+      "purpose": "章节卡唯一现行机械检查器（SKILL.md §1.1 明文指定），随包携带保证卡面闸可运行。",
+      "kind": "required"
+    },
+    {
+      "id": "novel-chapter-collab.refresh-planning-artifact",
+      "path": "skills/novel-chapter-collab/scripts/refresh_planning_artifact.py",
+      "owner": "novel-chapter-collab",
+      "purpose": "STALE 章节卡重规划后的卡面依赖刷新脚本（SKILL.md §4 明文调用），属 collab 执行真源，引用不复制。",
+      "kind": "required"
+    }
+  ]
+}

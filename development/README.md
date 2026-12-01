@@ -38,7 +38,7 @@
 
 模块专属规则与决策仍以模块文档为准，系统级文档只定义跨模块关系并链接到模块真源。当前已登记模块：
 
-- **Distribution**：跨客户端技能分发。其实现与开发文档属单独开发线，**未纳入当前 main 基线**（作者裁定，见仓库 issue #51）；本文件不留仓内链接。
+- **Distribution**：跨客户端技能分发，仓库归属＝实现 `system/distribution/`（引擎 `skillctl.py`、闭包解析器 `dep_closure.py`、客户端登记 `clients.json`），规范与开发文档 `development/distribution/`（入口 [README](distribution/README.md)：ARCHITECTURE / CLIENT_CONTRACT / CLIENT_REPORT / DECISIONS / DEVELOPMENT_RULES；issue #59 收口后正式纳入 main 基线）。
 
 ## 三、权威性规则
 
