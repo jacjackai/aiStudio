@@ -1,7 +1,7 @@
 # System Decisions — Design Layer (系统设计决策)
 
 > 状态：系统设计层决策登记。记录系统目标、产品架构、功能子系统、产品边界与验收语义等 **DESIGN** 决策。
-> 最后更新：2026-11-26
+> 最后更新：2026-12-01（#58 修订批：SYS-DEC-002/003/005 降级 PROVISIONAL、006/009 状态注记；此前 2026-11-26）
 > 规范源：本文件是设计层决策的规范正文。工程治理决策见 [`engineering/SYSTEM_DECISIONS.md`](../engineering/SYSTEM_DECISIONS.md)。
 >
 > **双层决策归属**：两层共用 `SYS-DEC` 统一编号空间，全局唯一、不重复。本文件只承载标注 **DESIGN** 的决策；标注 **ENGINEERING** 的决策正文在工程层。原设计层 `DEC-00x` 编号保留为历史引用、不重排、不复用；`SYS-DEC-010` 已退役、禁止复用。旧编号 → 新编号映射表见 [`development/README.md`](../README.md) 统一决策索引。
@@ -69,7 +69,7 @@
 ## SYS-DEC-009 — Adopt evidence-based creative evaluation and bounded autonomous planning authority
 
 - **领域：** DESIGN
-- **状态：** CONFIRMED
+- **状态：** CONFIRMED（限定：协议采纳与有界自主权限分句经确认；「作者结构化评估为首要质量输入」分句依赖 SYS-DEC-005（现 PROVISIONAL 未确认）——该分句随 005 状态，在 005 获作者确认前不得视为已批准决策，不得据此反向推定 005 已确认）
 - **决策：** Adopt `system/creative-emergence-evaluation-protocol.md` as the cross-skill evaluation and planning-decision protocol; its six evaluation dimensions, five evidence ratings, hard blockers, A/B/C counterfactual comparison, and ACCEPT / REJECT / HOLD dispositions are normative.
 - **决策：** Author structured assessment remains the primary work-quality input under SYS-DEC-005; the system must use it to diagnose quality gaps, compare corrective paths, and carry out routine revisions within delegated creative scope.
 - **决策：** Work-, volume-, and chapter-level planning roles may accept evidence-supported changes within their own remit without per-change author approval; they may not cross their remit, override accepted prose facts, or alter explicit author hard constraints.

@@ -62,7 +62,16 @@ GPT Novel 不以单一固定流水线作为唯一产品入口，而由八类独�
 
 以上子系统可以存在输入依赖，但每项须声明最小输入、可选输入、输出制品、版本依赖、授权边界和失败语义。缺少其职责所必需的输入时，只请求补充该项必需信息；不得要求用户无关地完成上游全流程。
 
-**现行实现映射（2026-12-01 补，main `f94feb6`）**：八类职责与 `skills/` 现行 18 个技能的对应只覆盖中段——创意开发、作品整理、平台适配、发布连载**零技能实现**（NOT_IMPLEMENTED，非当前版本承诺）；作品构建＝`novel-spine-architect`（自述职责偏宽、仅限惊悚向已验证）；生产规划＝`novel-chapter-planner`（完整分章独立层缺失，FR-04 NOT_IMPLEMENTED）；正文创作＝`novel-chapter-writer`；独立审查＝`novel-chapter-review`＋`novel-dialogue`＋`general-acceptance-ten-questions`＋`evidence-acceptance`（4 项挤 1 类）。协作/通道族技能（`novel-chapter-collab`、`dev-collab`、`teammate`、`opencode-worker`、`gpt-web-handoff`、`web-*`、`chatgpt-*`、`skill-edit-sync` 等 9 项）属席位/客户端通道维度，与八类功能职责是**不同维度**（§2.1 已声明），不并入本映射。
+**现行实现映射（2026-12-01 补，main `f94feb6`；PR #79 r1 复审后按实际 19 项重盘）**：八类职责与 `skills/` 现行 **19** 个技能（带 SKILL.md 的目录）的对应只覆盖中段——创意开发、作品整理、平台适配、发布连载**零技能实现**（NOT_IMPLEMENTED，非当前版本承诺）。逐类映射：
+
+| 组 | 技能 | 定位 |
+|---|---|---|
+| 映射到功能职责（3） | `novel-spine-architect`（作品构建，自述职责偏宽、仅惊悚向已验证）／`novel-chapter-planner`（生产规划，完整分章独立层缺失，FR-04 NOT_IMPLEMENTED）／`novel-chapter-writer`（正文创作） | 按实际职责限定映射，不为了凑齐八类而外推 |
+| 独立审查（4） | `novel-chapter-review`／`novel-dialogue`／`general-acceptance-ten-questions`／`evidence-acceptance` | 4 项挤「独立审查」一类 |
+| 局部编排机制（1，单列） | `novel-chapter-collab` | 承担阶段路由、制品传递、脚本调用与暂停/恢复（§2.5），性质是章节级编排，不是客户端通道 |
+| 协作/客户端通道支持（9） | `dev-collab`、`teammate`、`opencode-worker`、`gpt-web-handoff`、`web-committee`、`web-llm-probe`、`chatgpt-github-connect`、`chatgpt-web-composer-inject`、`skill-edit-sync` | 席位/客户端通道维度（§2.1），与八类功能职责不同维，不并入映射 |
+| 专项支持工具（2） | `coder`（通用工程执行工具）／`person-calibrate`（人物设定专项支持） | 辅助工具；是否映射到八类功能系统按实际职责限定，不强行归入 |
+
 
 
 ### 2.4 规划层
