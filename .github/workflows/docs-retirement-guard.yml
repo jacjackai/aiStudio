@@ -1,0 +1,25 @@
+name: Docs retirement guard
+
+# 独立闸门：不设 paths 过滤——任何路径的 push / pull_request 都必须运行。
+# 理由（LEAD 判词 comment 7352075047）：`paths` 是 workflow 级而非 job 级，
+# 名单外路径单独变更时整个 workflow 不启动，靠扩充名单永远堵不完这个结构性盲区。
+# 重型契约测试仍留在 novel-skill-contracts.yml（保留其 paths 优化）。
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  retirement-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Run retired-handbook-path guard (no live refs, no revived dir)
+        run: bash scripts/check_docs_path_retired.sh
