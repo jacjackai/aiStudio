@@ -1,5 +1,5 @@
 #!/bin/bash
-# browser-skill 微信快捷登录补丁核验（LEAD/作者裁定口径见 docs/seat-ops-handbook.md §1）：
+# browser-skill 微信快捷登录补丁核验（LEAD/作者裁定口径见 席位运维手册.md §1）：
 # 补丁＝~/.agents/skills/browser-skill/ 的 SKILL.md＋references/help-and-recovery.md 两文件手工改动
 # （哈希偏离官方 .bsk-source）。bsk update 会把补丁刷掉——升级后跑本脚本：
 #   输出 PATCH MISSING → 两文件被刷回官方版，须重打补丁（改动内容见 handbook §1 行）；
@@ -34,7 +34,7 @@ if ! head -5 "$DIR/SKILL.md" | grep -q '守护公约'; then
 fi
 
 if [ "$missing" -ne 0 ]; then
-  echo "PATCH MISSING——按 docs/seat-ops-handbook.md §1 重打补丁与警示块"
+  echo "PATCH MISSING——按 席位运维手册.md §1 重打补丁与警示块"
   exit 1
 fi
 echo "PATCH PRESENT——补丁与警示块均在位"

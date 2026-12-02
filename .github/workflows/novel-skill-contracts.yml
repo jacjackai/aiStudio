@@ -100,6 +100,9 @@ jobs:
       - name: Run lead channel flow and watchdog tests
         run: node --test skills/gpt-web-handoff/scripts/test_lead_channel.mjs
 
+      - name: Check docs/ retirement guard (no live refs to retired paths)
+        run: bash scripts/check_docs_path_retired.sh
+
       - name: Check bash variable boundaries (bash 3.2 + UTF-8 locale)
         run: python scripts/check_bash_var_boundary.py
 

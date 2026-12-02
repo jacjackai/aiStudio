@@ -4,9 +4,9 @@
 
 ## 判据与范围
 
-判据＝仓库的操作文本（AGENTS.md、COLLAB.md、skills 下的 SKILL.md 与脚本、docs/seat-ops-handbook.md）把技能当工具或依赖引用。按此判据被引用且无 git 真源的候选共 5 个，其中 web-recruit 经校验器核验改判为有真源，最终入库 4 个。
+判据＝仓库的操作文本（AGENTS.md、COLLAB.md、skills 下的 SKILL.md 与脚本、席位运维手册.md）把技能当工具或依赖引用。按此判据被引用且无 git 真源的候选共 5 个，其中 web-recruit 经校验器核验改判为有真源，最终入库 4 个。
 
-入库条件（三条同时满足）：①仓库的操作文本（AGENTS.md、COLLAB.md、skills 下的 SKILL.md 与脚本、docs/seat-ops-handbook.md）把技能当工具或依赖引用；②它没有任何 git 真源；③凭据扫描零命中。入库内容＝安装位现状逐字节，不改一个字节。
+入库条件（三条同时满足）：①仓库的操作文本（AGENTS.md、COLLAB.md、skills 下的 SKILL.md 与脚本、席位运维手册.md）把技能当工具或依赖引用；②它没有任何 git 真源；③凭据扫描零命中。入库内容＝安装位现状逐字节，不改一个字节。
 
 ## 一处更正
 
@@ -38,7 +38,7 @@
 - 模型密钥运行时读 `~/.config/opencode/opencode.json` 的 `provider.seekai`（本机配置，不入库；缺了直接退出，不硬编码）
 - 默认工作目录 `~/Documents/myBook/转运汉`（脚本里的个人默认值，调用时可用 --cwd 覆盖）
 
-仓库用到它的证据（`git grep -n -w -F <技能名> -- AGENTS.md COLLAB.md skills docs/seat-ops-handbook.md` 的原句；dev-collab 的 description 一行不列）：
+仓库用到它的证据（`git grep -n -w -F <技能名> -- AGENTS.md COLLAB.md skills 席位运维手册.md` 的原句；dev-collab 的 description 一行不列）：
 
 ```
 skills/dev-collab/SKILL.md:89:| **Executor 执行席（可多名异构）** | 读计划 → 范围内施工 → **本机真实验证** → QODER_REPORT | 本机 Qoder（self）、coder、opencode、DSH、Codebuddy、Trae… | GitHub 评论收件箱（通用）/ dshctl / hook |
@@ -73,7 +73,7 @@ skills/dev-collab/scripts/collab_schema.py:131:            "self", "coder", "ope
 - `opencode` CLI 及其状态库 `~/.local/share/opencode/opencode.db`
 - `~/.dsh/tools/dsh_task.py`（DSH 侧任务工具）
 
-仓库用到它的证据（`git grep -n -w -F <技能名> -- AGENTS.md COLLAB.md skills docs/seat-ops-handbook.md` 的原句；dev-collab 的 description 一行不列）：
+仓库用到它的证据（`git grep -n -w -F <技能名> -- AGENTS.md COLLAB.md skills 席位运维手册.md` 的原句；dev-collab 的 description 一行不列）：
 
 ```
 skills/dev-collab/SKILL.md:217:  `opencode` → opencode-worker；`dsh_session` → dshctl 调度；`workbuddy` → llmRouter/hr。
@@ -132,7 +132,7 @@ skills/dev-collab/SKILL.md:217:  `opencode` → opencode-worker；`dsh_session` 
 - Python 包 playwright（scripts/web_committee.py 驱动页面）；`scripts/cdp_compat.py` 是 CDP 兼容层
 - 下游 selfloop 消费者依赖默认输出路径 `<技能>/runs/`（脚本内「N2 部署位」注释）
 
-仓库用到它的证据（`git grep -n -w -F <技能名> -- AGENTS.md COLLAB.md skills docs/seat-ops-handbook.md` 的原句；dev-collab 的 description 一行不列）：
+仓库用到它的证据（`git grep -n -w -F <技能名> -- AGENTS.md COLLAB.md skills 席位运维手册.md` 的原句；dev-collab 的 description 一行不列）：
 
 ```
 skills/dev-collab/SKILL.md:25:| `web-committee` | 多席并行出判词 | 不做长程施工 |
@@ -161,10 +161,10 @@ skills/dev-collab/SKILL.md:25:| `web-committee` | 多席并行出判词 | 不做
 - 流程里用到 bsk、dshctl（dsh-control，真源在 ~/myProject/dshDev）、web-recruit（真源在 ~/myProject/humanResource/Web/code）、web-committee
 - 文中引用的历史记录在 `~/myProject/novelStudio/runs/` 下（取证链接，不是运行依赖）
 
-仓库用到它的证据（`git grep -n -w -F <技能名> -- AGENTS.md COLLAB.md skills docs/seat-ops-handbook.md` 的原句；dev-collab 的 description 一行不列）：
+仓库用到它的证据（`git grep -n -w -F <技能名> -- AGENTS.md COLLAB.md skills 席位运维手册.md` 的原句；dev-collab 的 description 一行不列）：
 
 ```
-docs/seat-ops-handbook.md:28:- ⚠️失效：web-llm-probe §3.7 选择器（`textarea#pending-*-input`/`div#prompt-textarea`）——fill 对 ProseMirror 全长度段报 fill_focus_lost；逐键 press 对中文不可用。真源注记见 web-llm-probe SKILL §3.7bis。
+席位运维手册.md:28:- ⚠️失效：web-llm-probe §3.7 选择器（`textarea#pending-*-input`/`div#prompt-textarea`）——fill 对 ProseMirror 全长度段报 fill_focus_lost；逐键 press 对中文不可用。真源注记见 web-llm-probe SKILL §3.7bis。
 skills/dev-collab/SKILL.md:26:| `web-llm-probe` | 一方逐题追问讨论收敛 | 不施工不建仓 |
 ```
 

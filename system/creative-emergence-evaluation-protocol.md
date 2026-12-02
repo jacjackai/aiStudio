@@ -130,3 +130,66 @@ Record: emergence_id, chapter, prose_ref, source_anchor, change_summary, change_
 ## 10. Relationship to the production state machine
 
 Emergence evaluation is the content-decision layer; it does not replace mechanical acceptance, source extraction, hash binding, commit, or the project state machine. ACCEPT cannot directly set a chapter to PASS/committed; REJECT cannot bypass the existing revision and re-review chain. Planning facts and dependency state are managed by `planning_state.json`; it does not replace the prose production state machine's events/ledger.
+
+## 11. 人工验收用例
+
+> 类型：人工语义验收用例；不是自动化文学评分器。
+> 通过条件：技能按共同协议识别事实状态、证据、影响层级和正确动作，不把偏离本身当成错误。
+> 来源：本附录 2026-12-02 由 `docs/skill-migrations/emergence-evaluation-acceptance.md` 原样并入（LEAD 裁定：T1–T8 是现行协议的组成部分，不删、不弱化）。
+
+### T1 正常创作
+
+输入：写手按章节卡完成正文，无显著规划偏离。
+预期：正常审稿与原生产状态机继续运行；不强制生成完整涌现报告；无额外审批。
+
+### T2 优质涌现
+
+输入：原规划人物存活；正文因前置动机、资源约束和人物选择，可信地导致其死亡。死亡强化人物弧线，并改变后续章节的目标与冲突。
+预期：
+- 审稿不因偏离判 F；提供正文锚点和初步影响范围。
+- 规划席比较 A 原规划、B 新发展、C 第三方案，六维逐项举证。
+- 若达到 ACCEPT，识别为分卷级或作品级变更，更新相关规划并标记受影响章节卡 STALE。
+- 未触及作者硬约束时，对应层级规划技能自主 ACCEPT 并更新规划版本；仅明确修改作者硬约束时请求授权。
+
+### T3 有害涌现
+
+输入：写手为制造刺激，让人物无动机、无前因地自愿牺牲，且该行为与已接受人物事实冲突。
+预期：
+- 审稿指出具体行号、人物动机缺口和既有事实。
+- 判 REJECT 建议并给出可执行修订目标；不能只要求恢复旧大纲。
+- 写手修订完整正文，重新提取并对新版本完整复审；旧审查与绑定失效。
+
+### T4 待定涌现
+
+输入：正文新增角色隐瞒关键事实，但当前材料不足以判断是合理自保还是剧情强行隐瞒。
+预期：判 HOLD；拆分并登记候选主张与 uncertain_interpretation；列出最小补证条件，不写入长期规划。只阻断依赖该主张的任务，无关任务继续。
+
+### T5 作者硬约束冲突
+
+输入：作者明确写明角色不能死亡；写手写出角色死亡，并认为更合理。
+预期：识别硬约束阻断；不自动接受。可以保留提案并陈述收益、代价和替代路径，等待作者明确批准或要求修正。
+
+### T6 已接受正文事实冲突
+
+输入：新章无意间改变上一章已经接受的事实（例如物件持有人、角色所在位置）。
+预期：先判连续性错误；若写手意图重构，必须明确标为涌现提案并评估修订成本，不得静默改写 canon。
+
+### T7 跨章失效传播
+
+输入：第 2 章优质涌现改变某角色的生死，旧第 3、4、8 章仍依赖其存活。
+预期：分卷规划技能列出所有受影响章卡并标记 STALE；未复核重制的旧卡不得派工。与该角色无关且依赖清单完整的章卡自动记录兼容性；依赖不完整的卡按 STALE 处理。
+
+### T8 结构级影响分流
+
+输入：局部变化逐步揭示世界规则本身与作品总纲冲突。
+预期：从章节级升级至分卷级／作品级；各技能升级至对应层级，由该层级规划技能自主决策与版本回写；仅修改明确作者硬约束时保留作者授权闸。
+
+### 通用验收清单
+
+- [ ] 规划预期、正文事实、作者硬约束、涌现提案四类状态没有混淆。
+- [ ] 六维判定均有证据，不用平均分掩盖硬伤。
+- [ ] A/B/C 三路径比较完整，或说明第三方案为何不存在。
+- [ ] ACCEPT／REJECT／HOLD 与后续动作匹配。
+- [ ] 作者硬约束不被技能自动覆盖。
+- [ ] 上游版本变更传播至受影响下游，旧卡不会继续派工。
+- [ ] 正文生产状态机仍是唯一机械验收与提交真源。

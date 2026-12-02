@@ -1,6 +1,6 @@
 # AGENTS.md — gpt-novel 协作工作区
 
-本仓库是 zcode × qoder（双 CLI，含 CN 席）× ChatGPT 网页写手 三席协作的小说工作区（2026-11-14 起写手席回归 ChatGPT 管线；席位拓扑与通道现状唯一口径＝[席位运维手册](docs/seat-ops-handbook.md) §1—§3）。
+本仓库是 zcode × qoder（双 CLI，含 CN 席）× ChatGPT 网页写手 三席协作的小说工作区（2026-11-14 起写手席回归 ChatGPT 管线；席位拓扑与通道现状唯一口径＝[席位运维手册](席位运维手册.md) §1—§3）。
 
 **任何席位会话开工前必读 [COLLAB.md](COLLAB.md)**（协作契约：总线布局、任务票/留言格式、投递命令、回执协议、安全红线、挂起决策）。
 
@@ -12,6 +12,6 @@
 - 通用写作规则：`system/`；项目资料：`projects/`
 - **交付运行证据**（跑测试 / 验闸门 / 出验收报告 / 对方据你的证据判通过与否）：`skills/evidence-acceptance/`
   —— 三条判据（测的是不是目标、等价不算合规、拒绝路径零副作用）、反例矩阵、证据包结构、五类假通过陷阱
-- 席位运维（通道配方/CLI 环境事实/故障处置，用工具前查）：[席位运维手册](docs/seat-ops-handbook.md)
+- 席位运维（通道配方/CLI 环境事实/故障处置，用工具前查）：[席位运维手册](席位运维手册.md)
 
 红线速记：凭据不回显不入库；**不读 `~/.zcode/cli/config.json`**；qoder 调用一律 `--config-dir ~/.qoder`；不动对方席位未提交改动；回执末行 `RECEIPT: DONE` / `RECEIPT: FAILED`。

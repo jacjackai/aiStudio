@@ -271,5 +271,5 @@
    "reason": "真源在 aiKeyNote 仓库；仓库只在 skill-edit-sync 里当措辞示例提到它。"
   }
  ],
- "scope_note": "判据＝仓库的操作文本（AGENTS.md、COLLAB.md、skills 下的 SKILL.md 与脚本、docs/seat-ops-handbook.md）把技能当工具或依赖引用。按此判据被引用且无 git 真源的候选共 5 个，其中 web-recruit 经校验器核验改判为有真源，最终入库 4 个。"
+ "scope_note": "判据＝仓库的操作文本（AGENTS.md、COLLAB.md、skills 下的 SKILL.md 与脚本、席位运维手册.md）把技能当工具或依赖引用。按此判据被引用且无 git 真源的候选共 5 个，其中 web-recruit 经校验器核验改判为有真源，最终入库 4 个。"
 }

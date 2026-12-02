@@ -68,7 +68,7 @@ nohup bash skills/gpt-web-handoff/scripts/wait-lead-reply.sh \
 |---|---|---|
 | 0 | 收到新回复，正文写入 `lead_reply.txt` | 读取并处理 |
 | 2 | 超时未收到 | 报告 LEAD 无响应，或延长超时重试一次 |
-| 3 | 会话/BSK 守护不可用 | 按 `docs/seat-ops-handbook.md` §2.1 修守护后重试 |
+| 3 | 会话/BSK 守护不可用 | 按 `席位运维手册.md` §2.1 修守护后重试 |
 | 75 | 已有等待实例在跑 | 先杀掉旧的，不要并发 |
 
 ## 2.5 插入前扫描：用户可能亲自插过话
@@ -320,7 +320,7 @@ await box.press("Enter");
 | 内置浏览器里 `fill` 报 `Timeout waiting for fill actionability (hidden)`，或截图／`domSnapshot` 超时 | 面板未渲染，页面视口 0×0（见 §3.5 C11） | 先量 `tab.evaluate(() => [innerWidth, innerHeight])`；为 0 就不发，回执落票并注明敲门未送达，面板恢复后在同一线程补发。视口检查要放在任何页面操作之前 |
 | `Browser tab '…' is unavailable` | 会话重开后旧标签页已不存在 | 按 §3.5 C3 重新列出；没有就 `tabs.new()` 重开线程 URL，不要反复重试旧 tab id |
 | 思考开关的检查通过，但读到的是隐藏表单那一份（可见开关其实关着） | 页面有两个同名输入框，`querySelector` 先取到隐藏表单的 composer | 按 §3.5 C10：只认可见 composer 所属表单里唯一、可见、未禁用的开关；关着用 `turnThinkingOn` 点开后复读确认，并在回车前复核正文 |
-| 桌面操作（computer-use）调用长时间无返回，也不报错 | 宿主没拉起辅助程序 | 处置见 `docs/seat-ops-handbook.md` §3「ZCode 桌面操作通道」 |
+| 桌面操作（computer-use）调用长时间无返回，也不报错 | 宿主没拉起辅助程序 | 处置见 `席位运维手册.md` §3「ZCode 桌面操作通道」 |
 | 看门狗长时间没动静 | ①gh 静默失败 ②只盯票面而 LEAD 回在线程 ③BSK 会话 5 分钟空闲死亡 ④会话重开时挂在会话上的进程被带走 | 逐项查事实：`gh` 通不通、线程有没有新的「ChatGPT 说：」、会话在不在、`pmset -g assertions \| grep caffeinate` 还在不在 |
 
 ## 4.5 分工边界：先让 LEAD 做完他能做的
@@ -407,7 +407,7 @@ Office Raccoon skills 根），因为它是**本地协作工具**，本机哪个
 
 ## 8. 与其他协作约定的关系
 
-- 席位拓扑、通道配方、故障处置：以仓库 `COLLAB.md` 与 `docs/seat-ops-handbook.md` 为真源，本技能不复制。
+- 席位拓扑、通道配方、故障处置：以仓库 `COLLAB.md` 与 `席位运维手册.md` 为真源，本技能不复制。
 - 本技能只管**本地 AI 驱动网页席时的会话时序纪律**：发完再等、一次性等待、不常驻。
 - 证据交付标准见 `evidence-acceptance`。
 

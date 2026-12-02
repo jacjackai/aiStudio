@@ -687,10 +687,10 @@ class OpencodeWorkerInstallerTests(BroughtInInstallerTests, unittest.TestCase):
 
 
 class BroughtInModeTableTests(unittest.TestCase):
-    """权限表（install.sh 的 MODES）与迁移清单（docs/skill-migrations/…manifest.json）必须一致：
+    """权限表（install.sh 的 MODES）与迁移清单（development/distribution/skill-migrations/…manifest.json）必须一致：
     清单记的是安装位原有的权限，是权限表的出处。表里写错一个值，上面按表核对的用例是看不出来的。"""
 
-    MANIFEST = SKILLS.parent / "docs/skill-migrations/used-skills-2026-11-29.manifest.json"
+    MANIFEST = SKILLS.parent / "development/distribution/skill-migrations/used-skills-2026-11-29.manifest.json"
     SKILLS_4 = ("web-committee", "web-llm-probe", "coder", "opencode-worker")
 
     def test_b9_mode_tables_equal_the_modes_recorded_in_the_migration_manifest(self):

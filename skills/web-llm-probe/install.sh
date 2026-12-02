@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # web-llm-probe 技能安装：真源 ~/myProject/gpt-novel/skills/web-llm-probe/ → 安装位 ~/.agents/skills/web-llm-probe/ + ~/.qoder/skills/web-llm-probe/
 # 2026-11-29 从安装位收进仓库：作者裁定「只要仓库有用就都进来」，LEAD 预审见 issue #51 评论 7242316413；
-# 来源与入库依据见 docs/skill-migrations/used-skills-2026-11-29.md。
+# 来源与入库依据见 development/distribution/skill-migrations/used-skills-2026-11-29.md。
 # 只写 .agents 与 .qoder 两处；不探测、不声明 Local Agent 运行时位。
 set -euo pipefail
 SRC="$(cd "$(dirname "$0")" && pwd)"; NAME="web-llm-probe"
