@@ -170,4 +170,4 @@ description: 小说单章生产编排器。负责在规划、写作、独立审�
 
 ## 8. 历史迁移
 
-拆分前 458 行版本完整归档于 `docs/skill-migrations/novel-chapter-collab-pre-split-783a201.md`。归档仅供追溯，不是现行指令源；与现行技能或作者裁定冲突时，以现行技能和项目作者裁定为准。
+拆分前 458 行版本保存在 Git 历史：提交 `783a201`（路径 `skills/novel-chapter-collab/SKILL.md`，blob `e8fc75c9e6`）；需追溯时用 `git show 783a201:skills/novel-chapter-collab/SKILL.md` 恢复（2026-12-02 LEAD 裁定：删除 `docs/skill-migrations/` 重复归档件，引用改写为本恢复指令）。历史件仅供追溯，不是现行指令源；与现行技能或作者裁定冲突时，以现行技能和项目作者裁定为准。
