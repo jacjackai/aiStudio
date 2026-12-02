@@ -18,12 +18,23 @@ fail=0
 # --untracked：新引用常在 commit 前出现，只扫 tracked 会让本地预检漏掉。
 # 排除自身：脚本里的 pattern 字面量不是引用。
 # core.quotePath=false：非 ASCII 文件名要按原样输出，否则白名单匹配的是八进制转义串。
-hits=$(git -c core.quotePath=false grep -n --untracked \
-  -e 'docs/seat-ops-handbook' -e 'docs/skill-migrations' \
+P1='docs/seat-ops-handbook'
+P2='docs/skill-migrations'
+wt_hits=$(git -c core.quotePath=false grep -n --untracked -e "$P1" -e "$P2" \
   -- . ":(exclude)${SELF}" | grep -Ev "^(${ALLOW}):" || true)
-if [ -n "$hits" ]; then
-  echo "FAIL 仍有指向已退役 docs/ 路径的引用："
-  echo "$hits"
+if [ -n "$wt_hits" ]; then
+  echo "FAIL 工作区仍有指向已退役 docs/ 路径的引用："
+  echo "$wt_hits"
+  fail=1
+fi
+
+# tip commit 也要扫：CI 检出的是 commit，不是工作区。
+# 漏网过一次（3026103）——作者裁定录.md 的引用已改但没 commit，本地工作区 PASS、CI FAIL。
+head_hits=$(git -c core.quotePath=false grep -n -e "$P1" -e "$P2" \
+  HEAD -- . ":(exclude)${SELF}" | sed 's/^HEAD://' | grep -Ev "^(${ALLOW}):" || true)
+if [ -n "$head_hits" ]; then
+  echo "FAIL tip commit（HEAD）仍有指向已退役 docs/ 路径的引用——改动未提交："
+  echo "$head_hits"
   fail=1
 fi
 
