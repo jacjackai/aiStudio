@@ -5,10 +5,14 @@
 ## 目录
 
 - [development/](development/README.md)：系统目标、需求、架构、决策、验证及各模块工程文档。
+- [COLLAB.md](COLLAB.md)：跨席协作契约（总线布局、任务票与留言格式、回执协议、安全红线）——开工前必读。
+- [席位运维手册.md](席位运维手册.md)：易变实测经验的唯一家（通道配方、环境事实、故障处置）；与 COLLAB 冲突时以 COLLAB 为准。
+- [skills/](skills/)：本仓承载的写作与协作技能真源（`truth` 登记见 `skills/skill-edit-sync/scripts/truth_sources.conf`）。
 - [system/](system/README.md)：跨项目通用写作规则、协作规则与资料维护规范。
 - [projects/](projects/README.md)：各部小说的独立资料。
 - [《空心纪元》](projects/001_空心纪元/README.md)：首个入库项目。
 - [reviews/](reviews/2026-11-12_整卷三方评审对账.md)：整卷评审与跨席对账留档；只作通用写作机制的准入证据，不属作品资料层，也不改作品目录。
+- [archive/](archive/)：封版与退役留档，只作历史证据，不是现行指令源。
 
 ## 维护原则
 
