@@ -185,6 +185,17 @@ check('K 发送前全文全等＋同前缀同长度异正文反例',
       f'正例放行={pos_ok}／sha 不同={sha_want != sha_other}／PRE-SEND 用全等={has_full}／含旧 head 判据={has_weak}／'
       f'闸只认 full_ok={gate_full and not gate_weak}')
 
+# L. 防再犯（2026-12-02 实投 ABORT 根因）：$want 变量真源＝完整消息，不得截成 head16。
+#    P1 全文全等比较（三处 SHA＋PRE-SEND txt===want）把 $want 当整句；若被截成 [:16]，
+#    则 sha256(全文) 恒 ≠ sha256(head16)，全等闸永不放行→每次真投递必 ABORT。
+#    K 项只查 PRE-SEND 代码行本身，抓不住这种「变量被截断」，故单独加 L。
+want_line = next((l for l in src.splitlines() if l.lstrip().startswith('want=')), '')
+l_is_full = want_line.strip() == 'want="$msg"'
+l_no_trunc = ('[:1' + '6]' not in want_line)
+check('L $want 变量真源＝完整消息（防 head16 截断回归）',
+      l_is_full and l_no_trunc,
+      f'want 赋值行={want_line.strip()!r} 整句={l_is_full} 非截断={l_no_trunc}')
+
 if fails:
     print('SELF-TEST FAIL: ' + '、'.join(fails))
     sys.exit(5)
@@ -203,7 +214,7 @@ case "$msg" in
 esac
 
 # 全长期望按 UTF-16 码元计，与 JS .length 同口径（emoji 占 2，Python len 会少算）
-want="$(python3 -c 'import sys; print(sys.argv[1][:16])' "$msg")"
+want="$msg"
 want_len="$(python3 -c 'import sys; print(len(sys.argv[1].encode("utf-16-le"))//2)' "$msg")"
 
 # sync 取 context+observation；每次动作前都必须重新取（0.4.2 的一次性凭证）
