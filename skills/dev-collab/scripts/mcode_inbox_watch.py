@@ -12,7 +12,7 @@ NUC-INV-002 · MCODE_EXECUTOR 独立 GitHub inbox 扫描器。
 - 状态隔离：完全独立的本地 state 文件
   `~/.mcode/state/novelUni-mcode-002-mcode/state.json`，与 DSH/Qoder
   状态目录不重合。
-- 调度：默认每 120 秒一次（参见 docs/COORDINATION_PROTOCOL.md §2.3），
+- 调度：默认每 120 秒一次（参见 upstream dev-collab COORDINATION_PROTOCOL.md §2.3），
   由 `crontab` 提供；亦支持 `--once` 单次模式供交互式调试与 canary 复盘。
 - 收件范围：Issue #3 / #4 / #16 + 当前 Issue 引用到的 PR；只对
   `RECIPIENT_ROLE: MCODE_EXECUTOR` 与 `MULTI` 行动，对其他角色忽略。
@@ -59,7 +59,7 @@ from gh_token_resolver import resolve_gh_token_with_source, redact_text  # noqa:
 ROLE = "MCODE_EXECUTOR"
 ROLE_DESCRIPTION = "MCode/MiniMax Code audit seat (independent observer)"
 
-# Per docs/COORDINATION_PROTOCOL.md §6.1 machine-readable event block.
+# Per upstream dev-collab COORDINATION_PROTOCOL.md §6.1 machine-readable event block.
 EVENT_RE = re.compile(
     r"\[NOVELUNI_GITHUB_EVENT\]\s*(?P<body>.*?)\s*\[/NOVELUNI_GITHUB_EVENT\]",
     re.DOTALL,

@@ -4,7 +4,7 @@
 Side-effect-free parser for [NOVELUNI_GITHUB_EVENT] envelopes, shared by
 DSH task scanner and planner inbox watchdog.
 
-Validates according to docs/coordination/UNIFIED_TASK_EVENT_CONTRACT.md v1.
+Validates according to upstream dev-collab coordination/UNIFIED_TASK_EVENT_CONTRACT.md v1.
 
 Fail-closed: rejects malformed, ambiguous, or incomplete events.
 """

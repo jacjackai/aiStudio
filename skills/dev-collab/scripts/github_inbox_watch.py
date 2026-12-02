@@ -160,7 +160,7 @@ def parse_event_block(body: str | None) -> dict[str, str] | None:
     
     Returns a dict of fields if parsing succeeds, None otherwise.
     Fail-closed: rejects malformed, ambiguous, or incomplete events per
-    docs/coordination/UNIFIED_TASK_EVENT_CONTRACT.md v1.
+    upstream dev-collab coordination/UNIFIED_TASK_EVENT_CONTRACT.md v1.
     """
     if not body:
         return None
@@ -177,7 +177,7 @@ def parse_event_block(body: str | None) -> dict[str, str] | None:
 def parse_candidate_comment(body: str | None) -> dict[str, str] | None:
     """Parse a `[NOVELUNI_SESSION_CANDIDATE]` block from a comment body.
 
-    The block format (per docs/COORDINATION_PROTOCOL.md §6 and Issue #3's
+    The block format (per upstream dev-collab COORDINATION_PROTOCOL.md §6 and Issue #3's
     `Automatic session discovery and routing state` section) is:
 
         [NOVELUNI_SESSION_CANDIDATE]
@@ -319,7 +319,7 @@ _REGISTRY_TABLE_HEADER_RE = re.compile(
 def parse_registry_table(issue_body: str | None) -> list[dict]:
     """Parse the role registry table from Issue #3's body.
 
-    The expected schema (per docs/COORDINATION_PROTOCOL.md §6) is:
+    The expected schema (per upstream dev-collab COORDINATION_PROTOCOL.md §6) is:
 
         | ROLE | SESSION_ID | SESSION_ADDRESS | GENERATION | STATUS | LAST_PROBE_EVENT_ID | EVIDENCE |
 

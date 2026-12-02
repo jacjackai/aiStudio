@@ -17,27 +17,12 @@ LANDINGS=(
 )
 
 # 登记表：每条 = 文件|该行必须出现的字面片段|放行理由
-# 命中行必须同时匹配「文件」与「片段」才放行。新增 docs/ 字样必须在此逐条登记理由，否则 rc!=0。
+# 命中行必须同时匹配「文件」与「片段」才放行。新增 docs/ 字样一律 rc!=0——不再接受"既有无关引用"式登记
+# （LEAD comment 7352075047 R2：允许集合固定为三条 provenance，其余 docs/ 字样须改写掉）。
 ALLOW=(
-  # —— LEAD R2 确认的三条 provenance 记录 ——
   "席位运维手册.md|本手册 2026-11-28 由仓库根目录|手册迁移来历"
   "system/creative-emergence-evaluation-protocol.md|本附录 2026-12-02 由|协议附录来源"
   "skills/novel-chapter-collab/SKILL.md|重复归档件|历史归档说明（git show 恢复指令）"
-  # —— 泛化扫描后一并登记的既有 docs/ 字样：均非对本仓已退役目录的引用 ——
-  ".github/workflows/novel-skill-contracts.yml|Check docs/ retirement guard|本闸门的步骤名"
-  "archive/releases/封版说明_SYS-1.0.md|不会产生失效路径引用|封版说明里的历史结论"
-  "development/README.md|为 11-24 首版|design/ 沿革的历史表述"
-  "development/README.md|系统设计层，源自|design/ 的来处（历史）"
-  "development/README.md|origin/docs/system-foundation|Git 分支名，不是仓库内路径"
-  "skills/dev-collab/scripts/collab_check.py|Verdict vocabulary|dev-collab 上游技能自己的协议文档路径，从未位于本仓 docs/"
-  "skills/dev-collab/scripts/collab_check.py|Quoted/restated markers|同上"
-  "skills/dev-collab/scripts/event_parser.py|Validates according to|同上"
-  "skills/dev-collab/scripts/github_inbox_watch.py|UNIFIED_TASK_EVENT_CONTRACT.md v1|同上"
-  "skills/dev-collab/scripts/github_inbox_watch.py|The block format|同上"
-  "skills/dev-collab/scripts/github_inbox_watch.py|The expected schema|同上"
-  "skills/dev-collab/scripts/mcode_inbox_watch.py|参见 docs/COORDINATION_PROTOCOL.md|同上"
-  "skills/dev-collab/scripts/mcode_inbox_watch.py|machine-readable event block|同上"
-  "skills/skill-edit-sync/SKILL.md|反而看不出哪个是源|描述他人 worktree 的目录形态，非本仓路径引用"
 )
 
 # 命中行形如 file:lineno:content（HEAD 扫描已剥掉 HEAD: 前缀）。

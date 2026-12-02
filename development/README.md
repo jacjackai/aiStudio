@@ -11,11 +11,11 @@
 
 两层是**职责隔离**，不是版本新旧关系；`engineering/` 不是 `design/` 的替代或升级版。语言暂不强制统一，不得为英文文档风格牺牲设计信息。
 
-> **与 Issue #58 票面口径对应（2026-12-01 修订）**：#58 票面写「平铺五份 `development/SYSTEM_*.md`」，为 11-24 首版（`system/SYSTEM_*.md`→`docs/`→`development/` 顶层平铺）的历史表述；现行形态＝本文件的 **design/＋engineering/ 双层**（2026-11-25 相整合、LEAD 批准，commit `a928983`），票面路径描述自此以本 README 为准。五份设计层基线位于 `design/`，工程层五份＋`SYSTEM_DESIGN_MEMO` 为票面外增量；#58 的修订型收口（决策降级、引用与基线刷新、八类映射补全）见 2026-12-01 批次。
+> **与 Issue #58 票面口径对应（2026-12-01 修订）**：#58 票面写「平铺五份 `development/SYSTEM_*.md`」，为 11-24 首版（`system/SYSTEM_*.md`→仓库文档目录→`development/` 顶层平铺）的历史表述；现行形态＝本文件的 **design/＋engineering/ 双层**（2026-11-25 相整合、LEAD 批准，commit `a928983`），票面路径描述自此以本 README 为准。五份设计层基线位于 `design/`，工程层五份＋`SYSTEM_DESIGN_MEMO` 为票面外增量；#58 的修订型收口（决策降级、引用与基线刷新、八类映射补全）见 2026-12-01 批次。
 
 ## 二、文档清单与职责
 
-### design/（系统设计层，源自 `docs/system-foundation`）
+### design/（系统设计层，源自 system-foundation 期的仓库文档目录）
 
 | 文档 | 职责 |
 |---|---|
@@ -90,6 +90,6 @@
 
 ## 七、目录来源与历史
 
-- `design/` 内容迁移自 `origin/docs/system-foundation` 分支 `docs/SYSTEM_*.md`（历史线：将系统设计文档集中到 `docs/`）。
+- `design/` 内容迁移自 system-foundation 分支（该远端分支 2026-12-02 已不存在，可 `git ls-remote --heads origin` 复核）；历史线：曾把系统设计文档集中放在仓库文档目录里，文件名形如 `SYSTEM_*.md`。
 - `engineering/` 内容迁移自原 `development/` 顶层（演进线：代码与文档分离进 `development/`）。
 - 两侧原始分支与文档保留为内容与历史回滚锚点，迁移不等于旧来源可清理。

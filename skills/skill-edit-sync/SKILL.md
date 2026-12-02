@@ -81,7 +81,7 @@ grep -c '^---$' <安装位>/SKILL.md      # ≥2 即 frontmatter 闭合（第二
 
 ## 已知坑（都有实测读数，不是推测）
 
-- **`find ~` 不能用**。它超过 120s 前台超时被挪进后台；即使跑完，命中的 10 份 `dev-collab` 里混着 1 份 `.backups/`、3 个 `.worktrees/`（各含 `docs/` 与 `skills/`），反而看不出哪个是源。有界扫描（`~/.agents` + `~/.qoder` + `~/myProject` maxdepth 4 + 剪枝）0.4~2.8s 就够。
+- **`find ~` 不能用**。它超过 120s 前台超时被挪进后台；即使跑完，命中的 10 份 `dev-collab` 里混着 1 份 `.backups/`、3 个 `.worktrees/`（各含文档树与 `skills/` 两棵树），反而看不出哪个是源。有界扫描（`~/.agents` + `~/.qoder` + `~/myProject` maxdepth 4 + 剪枝）0.4~2.8s 就够。
 - **`rsync --delete` 两个方向都会删东西**，互斥件是**一对**，不是一侧独有：
 
   | 文件 | 实际归属 | 后果 |

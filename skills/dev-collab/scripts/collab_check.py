@@ -9,7 +9,7 @@ a fenced pair at the very end — are NOT verdicts, issue #1 verdict
 6207551248). Already-seen item keys are recorded in .collab/state.json so
 re-runs only surface new content.
 
-Verdict vocabulary (docs/WORKING_PROTOCOL.md §6): PASS | REWORK | HOLD |
+Verdict vocabulary (upstream dev-collab WORKING_PROTOCOL.md §6): PASS | REWORK | HOLD |
 UNCERTAIN. Legacy alias FAIL is accepted and normalized to REWORK.
 MERGE vocabulary: ALLOW | HOLD | AUTHORIZED (single-repo owner-approval
 surrogate, protocol_template §1).
@@ -65,7 +65,7 @@ def formal_verdict(body):
 
     A formal verdict is the comment's last two non-empty lines: a
     `VERDICT: <word>` line followed by a `MERGE: <word>` line
-    (docs/WORKING_PROTOCOL.md §6 shape). Quoted/restated markers in
+    (upstream dev-collab WORKING_PROTOCOL.md §6 shape). Quoted/restated markers in
     prose, quote blocks or fenced code blocks — including a fenced pair
     at the very end — are NOT verdicts (T0-R2, issue #1 verdict
     6207551248)."""
