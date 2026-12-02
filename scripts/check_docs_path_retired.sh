@@ -50,7 +50,8 @@ is_allowed() {
     af="${e%%|*}"
     rest="${e#*|}"
     aa="${rest%%|*}"
-    if [ "$f" = "$af" ] && [[ "$c" == *"${aa}"* ]]; then
+    # 固定串匹配，不让片段里的 * ? [ 被当成通配——否则登记一条含通配的路径就会静默放宽范围
+    if [ "$f" = "$af" ] && grep -Fq -- "$aa" <<< "$c"; then
       return 0
     fi
   done
