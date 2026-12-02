@@ -7,7 +7,10 @@ on:
       - "scripts/**"
       - "skills/**"
       - "system/**"
-      - "development/distribution/**"
+      - "development/**"
+      - "archive/**"
+      - "projects/**"
+      - "席位运维手册.md"
       - "AGENTS.md"
       - "COLLAB.md"
   pull_request:
@@ -16,7 +19,10 @@ on:
       - "scripts/**"
       - "skills/**"
       - "system/**"
-      - "development/distribution/**"
+      - "development/**"
+      - "archive/**"
+      - "projects/**"
+      - "席位运维手册.md"
       - "AGENTS.md"
       - "COLLAB.md"
   workflow_dispatch:
