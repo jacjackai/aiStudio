@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildChapterCardFromBeats,
+  evaluateArcCheckpoint,
   extractPresentCharacters,
   lintChapterCard,
   lintChapterDraft,
@@ -79,4 +80,43 @@ test('buildChapterCardFromBeats generates v2 card and lintChapterCard validates 
   assert.equal(lint.forbidHitsOutsideRedline.length, 0);
   const present = extractPresentCharacters(card, ['孙可可', '梅姨', '宋也']);
   assert.deepEqual(present, ['孙可可', '梅姨']);
+});
+
+test('evaluateArcCheckpoint triggers on interval or pending emergences without blocking early chapters', () => {
+  const quiet = evaluateArcCheckpoint({
+    latestChapter: 10,
+    lastCheckpointChapter: 9,
+    interval: 4,
+    pendingEmergences: 0,
+  });
+  assert.equal(quiet.due, false);
+  assert.equal(quiet.chaptersSince, 1);
+  assert.deepEqual(quiet.reasons, []);
+
+  const dueByInterval = evaluateArcCheckpoint({
+    latestChapter: 13,
+    lastCheckpointChapter: 9,
+    interval: 4,
+    pendingEmergences: 0,
+  });
+  assert.equal(dueByInterval.due, true);
+  assert.deepEqual(dueByInterval.reasons, ['interval']);
+  assert.match(dueByInterval.message, /已推进 4 章/);
+
+  const dueByEmergence = evaluateArcCheckpoint({
+    latestChapter: 10,
+    lastCheckpointChapter: 10,
+    interval: 4,
+    pendingEmergences: 2,
+  });
+  assert.equal(dueByEmergence.due, true);
+  assert.deepEqual(dueByEmergence.reasons, ['emergence']);
+  assert.match(dueByEmergence.message, /2 条待处理重大涌现/);
+
+  const clamped = evaluateArcCheckpoint({
+    latestChapter: 5,
+    lastCheckpointChapter: 8,
+  });
+  assert.equal(clamped.chaptersSince, 0);
+  assert.equal(clamped.due, false);
 });

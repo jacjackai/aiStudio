@@ -42,7 +42,7 @@ def validate(state):
     return {x["fact_id"]: x for x in facts}, {x["artifact_id"]: x for x in artifacts}
 
 
-def check(state, card, chapter):
+def check(state, card, chapter, emergence_entries=None):
     facts, artifacts = validate(state)
     matches = list(MARKER.finditer(card))
     if len(matches) != 1:
@@ -106,6 +106,36 @@ def check(state, card, chapter):
             warnings.append(f"context 引用已拒绝事实 {dep['fact_id']}，不得作为正向事实")
         else:
             warnings.append(f"context 引用未确认事实 {dep['fact_id']}={status}，不得写成客观事实")
+
+    last_cp = state.get("last_arc_checkpoint_chapter")
+    interval = state.get("arc_checkpoint_interval", 4)
+    if (
+        isinstance(last_cp, int) and not isinstance(last_cp, bool)
+        and isinstance(interval, int) and not isinstance(interval, bool) and interval > 0
+    ):
+        try:
+            chapter_num = int(str(chapter).lstrip("0") or "0")
+        except ValueError:
+            chapter_num = 0
+        completed_before = max(0, chapter_num - 1)
+        chapters_since = max(0, completed_before - last_cp)
+        if chapters_since >= interval:
+            warnings.append(
+                f"距离上次幕间巡检（第 {last_cp:02d} 章）已推进 {chapters_since} 章（阈值 {interval} 章），建议先跑一次「幕间五问巡检」校准下批章节卡"
+            )
+
+    if isinstance(emergence_entries, list):
+        pending = [
+            e for e in emergence_entries
+            if isinstance(e, dict)
+            and str(e.get("status", "pending")).lower() not in {"accepted", "rejected", "resolved", "closed"}
+        ]
+        if pending:
+            first_id = pending[0].get("emergence_id") or pending[0].get("id") or "未编号涌现"
+            warnings.append(
+                f"存在 {len(pending)} 条待处理重大涌现（如 {first_id}），建议先跑一次「幕间五问巡检」确认后续走向"
+            )
+
     return problems, warnings
 
 
@@ -114,11 +144,19 @@ def main():
     ap.add_argument("--state", required=True)
     ap.add_argument("--card", required=True)
     ap.add_argument("--chapter", required=True)
+    ap.add_argument("--emergence", default="")
     args = ap.parse_args()
     try:
-        state = json.loads(Path(args.state).read_text(encoding="utf-8"))
+        state_path = Path(args.state)
+        state = json.loads(state_path.read_text(encoding="utf-8"))
         card = Path(args.card).read_text(encoding="utf-8")
-        problems, warnings = check(state, card, args.chapter)
+        emergence_entries = None
+        em_path = Path(args.emergence) if args.emergence else state_path.with_name("emergence_registry.json")
+        if em_path.is_file():
+            em_data = json.loads(em_path.read_text(encoding="utf-8"))
+            if isinstance(em_data, dict):
+                emergence_entries = em_data.get("entries")
+        problems, warnings = check(state, card, args.chapter, emergence_entries=emergence_entries)
     except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
         print(f"[BLOCKED] {exc}", file=sys.stderr)
         return 3

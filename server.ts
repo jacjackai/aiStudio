@@ -10,6 +10,8 @@ import {
   resolveSafeRepoPath,
 } from './src/lib/workspaceParser.ts';
 import {
+  ARC_CHECKPOINT_QUESTIONS,
+  evaluateArcCheckpoint,
   normalizeChapterNum,
   parseVolumeOneBeats,
   stripAsciiWs,
@@ -355,6 +357,112 @@ async function startServer() {
       };
     }
   }
+
+  const PLANNING_STATE_REL = `${PROJECT_REL}/ledger/planning_state.json`;
+  const EMERGENCE_REL = `${PROJECT_REL}/ledger/emergence_registry.json`;
+
+  async function computeArcCheckpointStatus() {
+    const [stateRaw, emergenceRaw, draftFiles, cardFiles] = await Promise.all([
+      readTextSafe(PLANNING_STATE_REL),
+      readTextSafe(EMERGENCE_REL),
+      listDirSafe(DRAFTS_REL),
+      listDirSafe(CARDS_REL),
+    ]);
+
+    let lastCheckpointChapter = 0;
+    let interval = 4;
+    if (stateRaw) {
+      try {
+        const parsed = JSON.parse(stateRaw) as Record<string, unknown>;
+        if (typeof parsed.last_arc_checkpoint_chapter === 'number') {
+          lastCheckpointChapter = parsed.last_arc_checkpoint_chapter;
+        }
+        if (
+          typeof parsed.arc_checkpoint_interval === 'number' &&
+          parsed.arc_checkpoint_interval > 0
+        ) {
+          interval = parsed.arc_checkpoint_interval;
+        }
+      } catch {
+        // fallback defaults
+      }
+    }
+
+    let pendingEmergences = 0;
+    if (emergenceRaw) {
+      try {
+        const emData = JSON.parse(emergenceRaw) as {
+          entries?: Array<Record<string, unknown>>;
+        };
+        if (Array.isArray(emData.entries)) {
+          pendingEmergences = emData.entries.filter((e) => {
+            const st = String(e.status ?? 'pending').toLowerCase();
+            return !['accepted', 'rejected', 'resolved', 'closed'].includes(st);
+          }).length;
+        }
+      } catch {
+        pendingEmergences = 0;
+      }
+    }
+
+    const nums = [...draftFiles, ...cardFiles]
+      .map((f) => f.match(/^第(\d{2})章\.md$/)?.[1])
+      .filter((n): n is string => Boolean(n))
+      .map((n) => Number(n));
+    const latestChapter = nums.length > 0 ? Math.max(...nums) : 0;
+
+    return evaluateArcCheckpoint({
+      latestChapter,
+      lastCheckpointChapter,
+      interval,
+      pendingEmergences,
+    });
+  }
+
+  app.get('/api/studio/arc-checkpoint', async (_req, res) => {
+    try {
+      const status = await computeArcCheckpointStatus();
+      res.json({ status, questions: ARC_CHECKPOINT_QUESTIONS });
+    } catch (error) {
+      console.error('Failed to evaluate arc checkpoint:', error);
+      res.status(500).json({ error: '无法评估幕间巡检状态' });
+    }
+  });
+
+  app.post('/api/studio/arc-checkpoint/ack', async (req, res) => {
+    const safeStatePath = resolveSafeRepoPath(REPO_ROOT, PLANNING_STATE_REL);
+    if (!safeStatePath) {
+      res.status(400).json({ error: '受限的文件路径' });
+      return;
+    }
+    try {
+      const currentStatus = await computeArcCheckpointStatus();
+      const rawTarget = req.body?.chapter;
+      const targetChapter =
+        typeof rawTarget === 'number' && Number.isInteger(rawTarget) && rawTarget >= 0 && rawTarget <= 99
+          ? rawTarget
+          : currentStatus.latestChapter;
+
+      const stateRaw = await fs.readFile(safeStatePath, 'utf-8');
+      const stateObj = JSON.parse(stateRaw) as Record<string, unknown>;
+      stateObj.last_arc_checkpoint_chapter = targetChapter;
+      await fs.writeFile(
+        safeStatePath,
+        `${JSON.stringify(stateObj, null, 2)}\n`,
+        'utf-8',
+      );
+
+      const updatedStatus = await computeArcCheckpointStatus();
+      res.json({
+        ok: true,
+        status: updatedStatus,
+        questions: ARC_CHECKPOINT_QUESTIONS,
+      });
+    } catch (error) {
+      console.error('Failed to acknowledge arc checkpoint:', error);
+      res.status(500).json({ error: '更新幕间巡检基准失败' });
+    }
+  });
 
   app.get('/api/studio/beats', async (_req, res) => {
     try {

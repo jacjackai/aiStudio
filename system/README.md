@@ -9,13 +9,13 @@
 无论接手哪部书、处于单席还是工作台模式，创作与审校日常只需关注以下核心规则：
 
 1. [通用写作总则](writing-rules.md) — 故事优先、节奏换挡、B 档活人温度、创作自由区与跨章连续性
-2. [大纲架构师](skills/novel-spine-architect/SKILL.md) — 三层世界底盘、关系先导与拍本位规划
+2. [大纲架构师](skills/novel-spine-architect/SKILL.md) — 三层世界底盘、关系先导、拍本位规划与幕间五问巡检
 3. [单章规划师](skills/novel-chapter-planner/SKILL.md) — 轻装章节卡写法（只定目标、出场与红线，不绑台词）
 4. [单章写手](skills/novel-chapter-writer/SKILL.md) — 正文创作授权与唯一全文交付纪律
 5. [对话活人感标准](skills/novel-dialogue/SKILL.md) ＋ [轻量审查与读者三问](skills/novel-chapter-review/SKILL.md) — 来往/声线/排雷，只拦真穿帮不打压文风
 6. [轻量涌现处理协议](creative-emergence-evaluation-protocol.md) — 保护即兴好点子、分级同步新事实
 
-> 如需全流程状态机或按需深检十问参考：[单章生产编排器](skills/novel-chapter-collab/SKILL.md)、[通用验收十问](skills/general-acceptance-ten-questions/SKILL.md)。
+> 如需全流程状态机（含 `write → rethink → revise` 写后反省微调环）或按需深检十问参考：[单章生产编排器](skills/novel-chapter-collab/SKILL.md)、[通用验收十问](skills/general-acceptance-ten-questions/SKILL.md)。
 
 ---
 

@@ -2,6 +2,8 @@
   "schema_version": 1,
   "project_id": "projects/001_空心纪元",
   "plan_version": 2,
+  "last_arc_checkpoint_chapter": 9,
+  "arc_checkpoint_interval": 4,
   "author_constraints": [
     {
       "constraint_id": "C001",
@@ -31,6 +33,69 @@
       "status": "accepted_fact",
       "claim": "陈好静闹场掩护可可与宋也潜入二号备用井道，二人发现偷接主网的银色采集箱与胸口中激光洞穿的『已死治安员』，退路被执事魏铭带人封死。",
       "source_ref": "outline/章节卡/第02章.md"
+    },
+    {
+      "fact_id": "F003",
+      "claim_type": "event",
+      "status": "accepted_fact",
+      "claim": "何欢硬闯二号井道并触发防暴机械犬『OVERRIDE // ORIG-04』三秒拒止停火，众人借陈好静破墙逃回红砖院防潮窖；梅姨拍出重油库钥匙与老地图，决意天亮前抢冷链药北逃。",
+      "source_ref": "outline/章节卡/第03章.md"
+    },
+    {
+      "fact_id": "F004",
+      "claim_type": "event",
+      "status": "accepted_fact",
+      "claim": "黎明前红砖院摊牌：梅姨从只读存储插卡与伤翅渡鸦小黑脚环里的磨穿金属管确认北边旧线已出变故，定下可可与陈好静稳住南区水路、何欢回医疗站掩护转移冷链药的双线方案。",
+      "source_ref": "outline/章节卡/第04章.md"
+    },
+    {
+      "fact_id": "F005",
+      "claim_type": "event",
+      "status": "accepted_fact",
+      "claim": "魏铭切断红砖院与南缘棚户区供电供水；陈好静带阿蔓与可可夜撬南区三号分配井，却撞上故障纸带 0.03s 自动弹回的电磁闭锁，陈好静拿撬棍死顶磁闩替可可硬拆下井内原有市政遥测铜插头，借街坊砸桶怒潮脱身。",
+      "source_ref": "outline/章节卡/第05章.md"
+    },
+    {
+      "fact_id": "F006",
+      "claim_type": "event",
+      "status": "accepted_fact",
+      "claim": "众人趁南区乱局翻进刚被治安摸过底的北侧医疗站；罗医生初持黄铜扳手护药不放，经何欢折中留下一套托盘并两板退热片保住留观病患后，才交出七年血型底册与夹层近八十四张红蓝铅笔划叉的北送复写存根，配病案旧终端咬死盐道四号『未签收失踪』。小李护士前厅顶门拖延，可可接过存储卡同陈好静奔赴早市大屏。",
+      "source_ref": "outline/章节卡/第06章.md"
+    },
+    {
+      "fact_id": "F007",
+      "claim_type": "event",
+      "status": "accepted_fact",
+      "claim": "早市广场百人等粮之际，陈好静砸栏闹场、阿蔓拖住后台守兵，孙可可用铜插头将存储卡硬捅进广场巨屏同步口，当众亮出幽灵水卡与八十四人未签收黑账整整三十秒；人群炸营之际，未知高权限直接将全镇大屏与配给柱瞬间拉黑断网。",
+      "source_ref": "outline/章节卡/第07章.md"
+    },
+    {
+      "fact_id": "F008",
+      "claim_type": "event",
+      "status": "accepted_fact",
+      "claim": "广场断网一小时后，北街岗亭两头巡检机械犬跳过镇务授权自行解锁清街，陈好静左小臂硬架电弧替孩子挡下一击；魏铭在独立哨位终端刷出『地方临时密钥已收回』及家属号 W-1104 黄灯警告后彻底疯癫，下令入夜宵禁实弹围剿红砖院与医疗站。",
+      "source_ref": "outline/章节卡/第08章.md"
+    },
+    {
+      "fact_id": "F009",
+      "claim_type": "event",
+      "status": "accepted_fact",
+      "claim": "入夜宵禁合围仅剩十五分钟，额角挂血的小李护士逃回红砖院报出罗大夫为护病患与病历中枪锁在药房；宋也又发现广场铜插头被回烧出低频定位信标。何欢与宋也正面翻脸爆发信任裂缝，陈好静砸翻货柜逼十分钟二选一，孙可可拍板宋也熔断铜头守卡预热重卡、何欢暗渠捞人、自己同陈好静去废料场开破矿车纵火引狗。",
+      "source_ref": "outline/章节卡/第09章.md"
+    },
+    {
+      "fact_id": "F010",
+      "claim_type": "event",
+      "status": "accepted_fact",
+      "claim": "孙可可与双臂带伤的陈好静在西头废料场短接启动破电瓶矿车，撞爆废机油桶引走治安队与机械犬；何欢潜入医疗站用铁架手推车救出左肩中弹的罗医生、两名发烧娃娃及剩余病历底册。两路在火巷照面时机械犬扑翻陈好静、炸飞钢片撕伤孙可可左前臂与手背，却在瞄准何欢眉心时当众卡顿偏转两秒半；火巷另一头的魏铭与何欢自己同时看清这一异常，众人趁隙钻入西排污暗口撤往红砖院。",
+      "source_ref": "outline/章节卡/第10章.md"
+    },
+    {
+      "fact_id": "F011",
+      "claim_type": "event",
+      "status": "accepted_fact",
+      "claim": "众人从西排污暗口退回红砖院货栈，宋也已熔断市政铜插头射频线圈保住八十四人存储卡。众人抢出半拍喘息喝面汤裹腹，何欢无麻药替孙可可缝合左前臂撕裂伤并挂好罗医生抗休克盐水。巷外合围逼近之际，梅姨冷峻命令阿蔓带着小李、两退烧娃娃及院内老弱先走东侧暗渠撤往废墟，自己守在预热的重卡旁把硬壳微缩地图笔记、两箱柴油与重卡钥匙拍上木桌留给四人赴镜湖城；渡鸦小黑磕落脚环半截金属管撞窗北飞，前院铁门同时被破门重锤砸响，梅姨单手握住总闸铁刀催发车。",
+      "source_ref": "outline/章节卡/第11章.md"
     }
   ],
   "artifacts": [
@@ -95,6 +160,198 @@
         "reviewed_by": "novel-chapter-planner",
         "source_ref": "outline/第一卷规划.md 拍 3"
       }
+    },
+    {
+      "artifact_id": "chapter-card-04",
+      "chapter": "04",
+      "plan_version": 2,
+      "status": "active",
+      "dependencies_complete": true,
+      "fact_dependencies": [
+        {
+          "fact_id": "F002",
+          "relation": "requires"
+        },
+        {
+          "fact_id": "F003",
+          "relation": "requires"
+        }
+      ],
+      "dependency_audit": {
+        "start_state": true,
+        "core_events": true,
+        "redlines": true,
+        "end_state": true,
+        "reviewed_by": "novel-chapter-planner",
+        "source_ref": "outline/第一卷规划.md 拍 4"
+      }
+    },
+    {
+      "artifact_id": "chapter-card-05",
+      "chapter": "05",
+      "plan_version": 2,
+      "status": "active",
+      "dependencies_complete": true,
+      "fact_dependencies": [
+        {
+          "fact_id": "F003",
+          "relation": "requires"
+        },
+        {
+          "fact_id": "F004",
+          "relation": "requires"
+        }
+      ],
+      "dependency_audit": {
+        "start_state": true,
+        "core_events": true,
+        "redlines": true,
+        "end_state": true,
+        "reviewed_by": "novel-chapter-planner",
+        "source_ref": "outline/第一卷规划.md 拍 5"
+      }
+    },
+    {
+      "artifact_id": "chapter-card-06",
+      "chapter": "06",
+      "plan_version": 2,
+      "status": "active",
+      "dependencies_complete": true,
+      "fact_dependencies": [
+        {
+          "fact_id": "F004",
+          "relation": "requires"
+        },
+        {
+          "fact_id": "F005",
+          "relation": "requires"
+        }
+      ],
+      "dependency_audit": {
+        "start_state": true,
+        "core_events": true,
+        "redlines": true,
+        "end_state": true,
+        "reviewed_by": "novel-chapter-planner",
+        "source_ref": "outline/第一卷规划.md 拍 6"
+      }
+    },
+    {
+      "artifact_id": "chapter-card-07",
+      "chapter": "07",
+      "plan_version": 2,
+      "status": "active",
+      "dependencies_complete": true,
+      "fact_dependencies": [
+        {
+          "fact_id": "F005",
+          "relation": "requires"
+        },
+        {
+          "fact_id": "F006",
+          "relation": "requires"
+        }
+      ],
+      "dependency_audit": {
+        "start_state": true,
+        "core_events": true,
+        "redlines": true,
+        "end_state": true,
+        "reviewed_by": "novel-chapter-planner",
+        "source_ref": "outline/第一卷规划.md 拍 7"
+      }
+    },
+    {
+      "artifact_id": "chapter-card-08",
+      "chapter": "08",
+      "plan_version": 2,
+      "status": "active",
+      "dependencies_complete": true,
+      "fact_dependencies": [
+        {
+          "fact_id": "F006",
+          "relation": "requires"
+        }
+      ],
+      "dependency_audit": {
+        "start_state": true,
+        "core_events": true,
+        "redlines": true,
+        "end_state": true,
+        "reviewed_by": "novel-chapter-planner",
+        "source_ref": "outline/第一卷规划.md 拍 8"
+      }
+    },
+    {
+      "artifact_id": "chapter-card-09",
+      "chapter": "09",
+      "plan_version": 2,
+      "status": "active",
+      "dependencies_complete": true,
+      "fact_dependencies": [
+        {
+          "fact_id": "F006",
+          "relation": "requires"
+        }
+      ],
+      "dependency_audit": {
+        "start_state": true,
+        "core_events": true,
+        "redlines": true,
+        "end_state": true,
+        "reviewed_by": "novel-chapter-planner",
+        "source_ref": "outline/第一卷规划.md 拍 9"
+      }
+    },
+    {
+      "artifact_id": "chapter-card-10",
+      "chapter": "10",
+      "plan_version": 2,
+      "status": "active",
+      "dependencies_complete": true,
+      "fact_dependencies": [
+        {
+          "fact_id": "F008",
+          "relation": "requires"
+        },
+        {
+          "fact_id": "F009",
+          "relation": "requires"
+        }
+      ],
+      "dependency_audit": {
+        "start_state": true,
+        "core_events": true,
+        "redlines": true,
+        "end_state": true,
+        "reviewed_by": "novel-chapter-planner",
+        "source_ref": "outline/第一卷规划.md 拍 10"
+      }
+    },
+    {
+      "artifact_id": "chapter-card-11",
+      "chapter": "11",
+      "plan_version": 2,
+      "status": "active",
+      "dependencies_complete": true,
+      "fact_dependencies": [
+        {
+          "fact_id": "F009",
+          "relation": "requires"
+        },
+        {
+          "fact_id": "F010",
+          "relation": "requires"
+        }
+      ],
+      "dependency_audit": {
+        "start_state": true,
+        "core_events": true,
+        "redlines": true,
+        "end_state": true,
+        "reviewed_by": "novel-chapter-planner",
+        "source_ref": "outline/第一卷规划.md 拍 11"
+      }
     }
   ],
   "decisions": [],
@@ -102,7 +359,7 @@
   "rebuild_log": [
     {
       "date": "2026-12-12",
-      "note": "按作者令彻底清除旧档与废稿，重建新版大纲、核心人物卡与第 01—03 章"
+      "note": "按作者令彻底清除旧档与废稿，重建新版大纲、核心人物卡与第 01—03 章；完成系统极简护航版改造并续推进第 04—06 章"
     }
   ]
 }

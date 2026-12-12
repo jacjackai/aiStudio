@@ -264,6 +264,47 @@ def main():
     p = run_planning_dependencies(duplicate_marker, synthetic_state)
     checks.append(("AI 重复机器元数据被规划依赖闸拒绝", p.returncode == 2 and "当前 2" in p.stdout, p.stdout))
 
+    # 幕间五问自动黄字提醒：满 4 章或有未决涌现时输出 [WARN]，且不阻塞派工 (rc=0)
+    with tempfile.TemporaryDirectory() as arc_dir:
+        arc_root = pathlib.Path(arc_dir)
+        arc_meta = {**metadata, "chapter": "06", "artifact_id": "chapter-card-06"}
+        arc_card = re.sub(
+            r"<!--[ \t]*planning-dependencies:[\s\S]*?-->",
+            "<!-- planning-dependencies: " + json.dumps(arc_meta, ensure_ascii=False) + " -->",
+            template_text, count=1
+        )
+        arc_card_path = arc_root / "card06.md"
+        arc_card_path.write_text(arc_card, encoding="utf-8")
+        arc_state_path = arc_root / "planning_state.json"
+        arc_state_path.write_text(json.dumps({
+            "schema_version": 1, "plan_version": 1,
+            "last_arc_checkpoint_chapter": 1, "arc_checkpoint_interval": 4,
+            "facts": [], "artifacts": [{**arc_meta, "status": "active"}]
+        }, ensure_ascii=False), encoding="utf-8")
+        checker = HERE.parent / "check_planning_dependencies.py"
+        p_arc = subprocess.run(
+            [sys.executable, str(checker), "--state", str(arc_state_path),
+             "--card", str(arc_card_path), "--chapter", "06"],
+            capture_output=True, text=True
+        )
+        checks.append(("AU 满间隔出卡输出幕间巡检 WARN 且不阻断",
+                       p_arc.returncode == 0 and "[WARN] 距离上次幕间巡检" in p_arc.stdout and "PASS" in p_arc.stdout,
+                       p_arc.stdout))
+
+        em_path = arc_root / "emergence_registry.json"
+        em_path.write_text(json.dumps({
+            "schema_version": 1, "project_id": "demo",
+            "entries": [{"emergence_id": "EM-CH05-001", "status": "pending"}]
+        }, ensure_ascii=False), encoding="utf-8")
+        p_em = subprocess.run(
+            [sys.executable, str(checker), "--state", str(arc_state_path),
+             "--card", str(arc_card_path), "--chapter", "06"],
+            capture_output=True, text=True
+        )
+        checks.append(("AV 存在待处理涌现时输出幕间巡检 WARN 且不阻断",
+                       p_em.returncode == 0 and "EM-CH05-001" in p_em.stdout and "PASS" in p_em.stdout,
+                       p_em.stdout))
+
     # 多文件文本输出必须保留每个文件的结果，总退出码不能掩盖失败。
     bad_card = re.sub(r"^> 场景发动机[^\n]*\n", "", GOOD_CARD, flags=re.M)
     p = run_many([GOOD_CARD, bad_card])

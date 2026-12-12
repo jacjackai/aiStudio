@@ -129,3 +129,19 @@ export interface DraftCheckResult {
   } | null;
   rawOutput: string;
 }
+
+export interface ArcCheckpointStatus {
+  due: boolean;
+  reasons: Array<'interval' | 'emergence'>;
+  latestChapter: number;
+  lastCheckpointChapter: number;
+  chaptersSince: number;
+  interval: number;
+  pendingEmergences: number;
+  message: string;
+}
+
+export interface ArcCheckpointResponse {
+  status: ArcCheckpointStatus;
+  questions: string[];
+}

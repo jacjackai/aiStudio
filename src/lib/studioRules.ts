@@ -321,3 +321,59 @@ export function buildDefaultDraftSkeleton(
   const cleanTitle = title.replace(/^第\d+章[\s　]*/, '').trim() || '未命名章节';
   return `# 第${chapterNum}章　${cleanTitle}\n\n`;
 }
+
+export const ARC_CHECKPOINT_QUESTIONS: string[] = [
+  '节奏换挡：最近 3–5 章有没有连着紧绷不喘气，或连着只过日子？场景结构与收尾有起伏吗？',
+  '破局多样：主角团是不是连续靠同一把钥匙（如技术插屏读数）破局，还是交错动用了肉搏、诈唬、人情与代价换时间？',
+  '人物轮转：有谁连着几章沦为工具人？关键关系弧线与反派压迫感真正往前推了吗？',
+  '悬念兑现：最老的悬念线在这批章里有局部兑现或扭转深化吗（既不干吊，也不一口气泄光）？',
+  '代价折旧：前几章留下的伤痛、物资缺口或信任裂缝，是否真实限制了后续行动（防满血重启）？',
+];
+
+export function evaluateArcCheckpoint(params: {
+  latestChapter: number;
+  lastCheckpointChapter: number;
+  interval?: number;
+  pendingEmergences?: number;
+}) {
+  const latestChapter = Math.max(0, Math.floor(params.latestChapter));
+  const lastCheckpointChapter = Math.max(
+    0,
+    Math.floor(params.lastCheckpointChapter),
+  );
+  const interval =
+    params.interval && params.interval > 0 ? Math.floor(params.interval) : 4;
+  const pendingEmergences = Math.max(
+    0,
+    Math.floor(params.pendingEmergences ?? 0),
+  );
+
+  const chaptersSince = Math.max(0, latestChapter - lastCheckpointChapter);
+  const reasons: Array<'interval' | 'emergence'> = [];
+  if (chaptersSince >= interval) reasons.push('interval');
+  if (pendingEmergences > 0) reasons.push('emergence');
+
+  const due = reasons.length > 0;
+  let message = `幕间巡检基线：第 ${String(lastCheckpointChapter).padStart(2, '0')} 章（已推进 ${chaptersSince}/${interval} 章）`;
+  if (due) {
+    const parts: string[] = [];
+    if (reasons.includes('interval')) {
+      parts.push(`距上次巡检（第 ${String(lastCheckpointChapter).padStart(2, '0')} 章）已推进 ${chaptersSince} 章`);
+    }
+    if (reasons.includes('emergence')) {
+      parts.push(`存在 ${pendingEmergences} 条待处理重大涌现`);
+    }
+    message = `建议先跑「幕间五问巡检」：${parts.join('，')}。`;
+  }
+
+  return {
+    due,
+    reasons,
+    latestChapter,
+    lastCheckpointChapter,
+    chaptersSince,
+    interval,
+    pendingEmergences,
+    message,
+  };
+}

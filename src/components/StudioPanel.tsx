@@ -13,6 +13,7 @@ import {
   Users,
 } from 'lucide-react';
 import type {
+  ArcCheckpointResponse,
   CardCheckResult,
   CharacterItem,
   DraftCheckResult,
@@ -104,6 +105,9 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
   const [draftCheck, setDraftCheck] = useState<DraftCheckResult | null>(null);
   const [activeCharId, setActiveCharId] = useState<string | null>(null);
   const [showCardReference, setShowCardReference] = useState(true);
+  const [arcCheckpoint, setArcCheckpoint] =
+    useState<ArcCheckpointResponse | null>(null);
+  const [showArcQuestions, setShowArcQuestions] = useState(false);
 
   const cfg = workspace?.pipelineConfig;
   const charMin = cfg?.char_min ?? 2000;
@@ -117,13 +121,26 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
     [cfg?.banned_words],
   );
 
+  const refreshArcCheckpoint = useCallback(async () => {
+    try {
+      const res = await fetch('/api/studio/arc-checkpoint');
+      if (res.ok) {
+        const data = (await res.json()) as ArcCheckpointResponse;
+        setArcCheckpoint(data);
+      }
+    } catch {
+      // non-blocking reminder fetch
+    }
+  }, []);
+
   const loadStudioMeta = useCallback(async (preferNum?: string) => {
     setLoadingInit(true);
     setInitError(null);
     try {
-      const [beatsRes, chaptersRes] = await Promise.all([
+      const [beatsRes, chaptersRes, arcRes] = await Promise.all([
         fetch('/api/studio/beats'),
         fetch('/api/studio/chapters'),
+        fetch('/api/studio/arc-checkpoint'),
       ]);
       if (!beatsRes.ok || !chaptersRes.ok) {
         throw new Error('studio meta failed');
@@ -132,6 +149,9 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
       const chData = (await chaptersRes.json()) as {
         chapters: StudioChapterSummary[];
       };
+      if (arcRes.ok) {
+        setArcCheckpoint((await arcRes.json()) as ArcCheckpointResponse);
+      }
       setBeats(beatsData.beats);
       setChapters(chData.chapters);
 
@@ -255,14 +275,50 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
     return groups;
   }, [beats]);
 
-  const refreshChapterList = useCallback(async (targetNum?: string) => {
-    const res = await fetch('/api/studio/chapters');
-    if (res.ok) {
-      const data = (await res.json()) as { chapters: StudioChapterSummary[] };
-      setChapters(data.chapters);
-      if (targetNum) {
-        setSelectedNum(targetNum);
+  const refreshChapterList = useCallback(
+    async (targetNum?: string) => {
+      const res = await fetch('/api/studio/chapters');
+      if (res.ok) {
+        const data = (await res.json()) as { chapters: StudioChapterSummary[] };
+        setChapters(data.chapters);
+        if (targetNum) {
+          setSelectedNum(targetNum);
+        }
       }
+      void refreshArcCheckpoint();
+    },
+    [refreshArcCheckpoint],
+  );
+
+  const handleAckArcCheckpoint = useCallback(async () => {
+    setRunningAction('ack-arc');
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/studio/arc-checkpoint/ack', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const data = (await res.json()) as ArcCheckpointResponse & {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error ?? '更新幕间巡检基准失败');
+      }
+      setArcCheckpoint({ status: data.status, questions: data.questions });
+      setShowArcQuestions(false);
+      setFeedback({
+        kind: 'ok',
+        text: `已将幕间巡检基准推进至第 ${String(data.status.lastCheckpointChapter).padStart(2, '0')} 章。`,
+      });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : '更新幕间巡检基准失败',
+      });
+    } finally {
+      setRunningAction(null);
     }
   }, []);
 
@@ -683,6 +739,60 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
               <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
             )}
             <span>{feedback.text}</span>
+          </div>
+        )}
+
+        {arcCheckpoint && (
+          <div
+            role={arcCheckpoint.status.due ? 'status' : undefined}
+            className={`mt-3 rounded-lg border px-3.5 py-2.5 text-xs ${
+              arcCheckpoint.status.due
+                ? 'border-amber-200 bg-amber-50 text-amber-900'
+                : 'border-slate-100 bg-slate-50/70 text-slate-600'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {arcCheckpoint.status.due && (
+                  <AlertTriangle
+                    className="h-4 w-4 shrink-0 text-amber-600"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className={arcCheckpoint.status.due ? 'font-medium' : ''}>
+                  {arcCheckpoint.status.message}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowArcQuestions((v) => !v)}
+                  className="cursor-pointer rounded border border-current/20 bg-white/70 px-2.5 py-1 text-[11px] font-medium hover:bg-white"
+                >
+                  {showArcQuestions ? '收起五问' : '查看幕间五问'}
+                </button>
+                {arcCheckpoint.status.due && (
+                  <button
+                    type="button"
+                    disabled={runningAction !== null}
+                    onClick={() => void handleAckArcCheckpoint()}
+                    className="cursor-pointer rounded bg-amber-700 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-amber-800 disabled:opacity-50"
+                  >
+                    {runningAction === 'ack-arc'
+                      ? '更新中…'
+                      : `已跑完巡检，推进至第 ${String(arcCheckpoint.status.latestChapter).padStart(2, '0')} 章`}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {showArcQuestions && (
+              <ol className="mt-2.5 list-decimal space-y-1 border-t border-current/15 pt-2.5 pl-4 text-xs leading-5">
+                {arcCheckpoint.questions.map((q) => (
+                  <li key={q}>{q}</li>
+                ))}
+              </ol>
+            )}
           </div>
         )}
       </section>
