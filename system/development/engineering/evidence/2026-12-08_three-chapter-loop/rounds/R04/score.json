@@ -1,0 +1,32 @@
+{
+  "round": "R04",
+  "track": "literature",
+  "threshold": 90,
+  "self": {"Q1": 18, "Q2": 18, "Q3": 18, "Q4": 18, "Q5a": 8, "Q5b": 9, "total": 89},
+  "external": {
+    "gpt": {"Q1": 18, "Q2": 18, "Q3": 18, "Q4": 18, "Q5a": 8, "Q5b": 9, "total": 89,
+            "verdict": "未达90", "ticket": 104,
+            "source": "chatgpt.com/c/6b183416-afd0-83ea-a123-8c1b505159f5",
+            "thinking_mode": true, "independent": true,
+            "note": "与自评逐项一致；三处靶子全PASS（ch03 L91 被称本轮最干净的一处修改）；何欢惯性贯穿且未硬加口头禅；Q2 关系表达仍留一处明确上限；GPT 承认章节锚点是它写错"}
+  },
+  "exit": false,
+  "gap": {"self_to_threshold": 1, "gpt_to_threshold": 1},
+  "basis": "gpt-targets.md（R04 靶子清单）＋本席预标记对照（强候选 3/3 命中、Q2 口癖判据撤回、7 处未点名差集一律不动）",
+  "mechanism_delta": "NONE — 机制线 R03 已 READY 收敛，本轮零机制改动、零 001 canon 改动",
+  "changes": 6,
+  "change_scope": [
+    "ch02 L19 阿萍梅姨人设句 → 亲历小事（最明确靶子）",
+    "ch01 L63 认地方规矩段 → 由「伸手搬柴被拨回」打断，不整段删改",
+    "ch03 L59 何欢重逢时先翻药板看日期",
+    "ch03 L67 抱怨时手里仍按药板铝箔",
+    "ch03 L73-77 争搬改为具体数量事实＋低头查手腕",
+    "ch03 L91 药品自述压缩为分类动作"
+  ],
+  "boundaries_kept": ["无口头禅", "无金句", "无刻意怪癖", "无回忆段", "无解释段", "无新增涌现", "未扩大至 GPT 未点名的 7 处"],
+  "next": [
+    "等 GPT R04 复核判词：五问分数、是否 >=90、是否引入新问题",
+    "第二外部模型（GLM / DeepSeek / Grok）独立评分是否 >=90",
+    "若仍 <90，按它点名最狠的一处再修，不做整章重写"
+  ]
+}

@@ -1,0 +1,222 @@
+name: Novel skill contracts
+
+on:
+  push:
+    paths:
+      - ".github/workflows/**"
+      - "system/skills/**"
+      - "system/**"
+      - "archive/**"
+      - "projects/**"
+      - "AGENTS.md"
+      - "COLLAB.md"
+  pull_request:
+    paths:
+      - ".github/workflows/**"
+      - "system/skills/**"
+      - "system/**"
+      - "archive/**"
+      - "projects/**"
+      - "AGENTS.md"
+      - "COLLAB.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  skill-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run spine planning contract tests
+        run: python system/skills/novel-spine-architect/scripts/test_spine_contract.py
+
+      - name: Run spine compatibility entry tests
+        run: python system/skills/novel-spine-architect/scripts/test_card.py
+
+      - name: Run emergence registry checker tests
+        run: python system/review/tests/test_emergence_registry.py
+
+      - name: Run state-change record checker tests
+        run: python system/review/tests/test_state_change_record.py
+
+      - name: Run state-snapshot writer contract tests
+        run: python system/review/tests/test_state_snapshot.py
+
+      - name: Run chapter-card dispatch tests
+        run: python system/review/tests/test_dispatch_checks.py
+
+      - name: Run chapter-card constants generator tests
+        run: python system/review/tests/test_prefill_card_constants.py
+
+      - name: Run chapter delivery tests
+        run: python system/review/tests/test_delivery_checks.py
+      - name: Run chapter-source CLI regression
+        run: python system/review/tests/test_chapter_source_cli.py
+
+      - name: Run review-record gate tests
+        run: python system/review/tests/test_review_record_gate.py
+
+      - name: Run evidence packet checker tests
+        run: python system/review/tests/test_check_evidence_packet.py
+
+      - name: Run factual-continuity checker tests
+        run: python system/scripts/test_check_factual_continuity.py
+
+      - name: Run three-chapter-loop deadline-goal guard tests
+        run: python system/development/engineering/evidence/2026-12-08_three-chapter-loop/mechanism/test_check_deadline_goal_guard.py
+
+      - name: Run three-chapter-loop full-condition-coverage checker tests
+        run: python system/development/engineering/evidence/2026-12-08_three-chapter-loop/mechanism/test_check_full_condition_coverage.py
+
+      - name: Run three-chapter-loop mechanism-verdict checker tests
+        run: python system/development/engineering/evidence/2026-12-08_three-chapter-loop/mechanism/test_check_mechanism_verdict.py
+
+      - name: Run three-chapter-loop ticket-consistency checker tests
+        run: python system/development/engineering/evidence/2026-12-08_three-chapter-loop/mechanism/test_check_ticket_consistency.py
+
+      - name: Run three-chapter-loop factual-continuity acceptance tests
+        run: python system/development/engineering/evidence/2026-12-08_three-chapter-loop/mechanism/test_factual_continuity_acceptance.py
+
+      - name: Run three-chapter-loop R07 blind-spot triple tests
+        run: python system/development/engineering/evidence/2026-12-08_three-chapter-loop/rounds/R07/test_check_blind_spot_triple.py
+
+      - name: Run three-chapter-loop R07 independent-wiring audit tests
+        run: python system/development/engineering/evidence/2026-12-08_three-chapter-loop/rounds/R07/test_independent_wiring_audit.py
+
+      - name: Run gpt-web-handoff watcher contract tests
+        # #86：三层超时必须有各自的样子——测试内（被测体自己报超时）、步骤级（这里到点打
+        # TIMEOUT-LAYER=step）、任务级（job 的 timeout-minutes 直接掐 runner，日志半句而止，
+        # 和人工取消长得一模一样）。原先只有 job 级 15 分钟，一个赖着的子进程就能把「某个用例慢」
+        # 放大成整 job 超时。判层看「跑满预算」而不只看 rc：timeout(1) 回 124/137 取决于命令怎么
+        # 响应 SIGTERM，宿主自己接了 TERM 就回别的码——只有挂钟不会说谎。
+        timeout-minutes: 3
+        run: |
+          budget=120
+          start=$(date +%s)
+          rc=0
+          timeout -k 10 "$budget" bash system/skills/gpt-web-handoff/scripts/test_gh51_watch.sh || rc=$?
+          elapsed=$(( $(date +%s) - start ))
+          if [ "$rc" -ne 0 ] && { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ] || [ "$elapsed" -ge $(( budget - 5 )) ]; }; then
+            echo "::error::TIMEOUT-LAYER=step 步骤级 ${budget}s 到点（挂钟 ${elapsed}s，rc ${rc}）——这一步没自己退出：既不是 job 级超时，也不是人工取消"
+          fi
+          echo "step 收场：rc=${rc} 挂钟=${elapsed}s 预算=${budget}s"
+          exit "$rc"
+
+      - name: Run P0-lift regression
+        run: python system/review/regression_p0lift.py
+
+      - name: Run residual-coverage regression
+        run: python system/skills/novel-chapter-collab/scripts/regression_residual_coverage.py
+
+      - name: Check chapter pipeline shell syntax
+        run: bash -n system/review/chapter_pipeline.sh
+
+      - name: Run dev-collab collab bootstrap tests
+        run: python system/skills/dev-collab/scripts/test_collab_bootstrap.py
+
+      - name: Run dev-collab collab check tests
+        run: python system/skills/dev-collab/scripts/test_collab_check.py
+
+      - name: Run dev-collab collab config tests
+        run: python system/skills/dev-collab/scripts/test_collab_config.py
+
+      - name: Run dev-collab collab registry tests
+        run: python system/skills/dev-collab/scripts/test_collab_registry.py
+
+      - name: Run dev-collab collab review tests
+        run: python system/skills/dev-collab/scripts/test_collab_review.py
+
+      - name: Run dev-collab collab task-pool watchdog tests
+        run: python system/skills/dev-collab/scripts/test_collab_task_pool_watchdog.py
+
+      - name: Run dev-collab planner wake hook session-stop lifecycle tests
+        run: python system/skills/dev-collab/scripts/test_planner_wake_hook.py
+
+      - name: Run skill-copy verifier contract tests
+        run: python system/skills/skill-edit-sync/scripts/test_check_skill_copies.py
+
+      - name: Run chapter-collab installer tests
+        run: python system/distribution/test_install.py
+
+      - name: Run skill-edit-sync installer tests (dev-collab, chatgpt-github-connect, chatgpt-web-composer-inject, skill-edit-sync)
+        run: python system/skills/skill-edit-sync/scripts/test_installers.py
+
+      - name: Run composer pre-send verification tests
+        run: node --test system/skills/chatgpt-web-composer-inject/scripts/test_composer_verify.js
+
+      - name: Run lead channel flow and watchdog tests
+        # 本机健康耗时 ≈21s（73 个用例，含 K9 那 10s 的收尾回归）。预算 420s 不是拍脑袋：它是本文件
+        # 所有「有界等待」之和的最坏情况——K8 六个变体 ×(arm 8s＋退 15s＋收 6s)≈174s，锁竞争六轮
+        # ×(轮询 10s＋退 15s＋收 6s)≈186s，K9≈20s，其余≈15s。用例级上限（200000ms）就压在这个和
+        # 之下，保证先看到具体那句断言，而不是笼统的 "test timed out"；步骤级 420s 再兜住整文件。
+        # 判层口径与上一步一致：先看挂钟，再看 rc（宿主接了 TERM 时 timeout(1) 不一定回 124）。
+        timeout-minutes: 8
+        run: |
+          budget=420
+          start=$(date +%s)
+          rc=0
+          timeout -k 15 "$budget" node --test system/skills/gpt-web-handoff/scripts/test_lead_channel.mjs || rc=$?
+          elapsed=$(( $(date +%s) - start ))
+          if [ "$rc" -ne 0 ] && { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ] || [ "$elapsed" -ge $(( budget - 10 )) ]; }; then
+            echo "::error::TIMEOUT-LAYER=step 步骤级 ${budget}s 到点（挂钟 ${elapsed}s，rc ${rc}）——node --test 没能自己收场：孤儿排查见上方日志，既不是 job 级超时也不是人工取消"
+          fi
+          echo "step 收场：rc=${rc} 挂钟=${elapsed}s 预算=${budget}s"
+          exit "$rc"
+
+      - name: Check retired-path guard (also runs unfiltered in retired-paths-guard.yml)
+        run: bash system/scripts/check_retired_paths.sh
+
+      - name: Check bash variable boundaries (bash 3.2 + UTF-8 locale)
+        run: python system/scripts/check_bash_var_boundary.py
+
+      - name: Run bash variable boundary checker tests
+        run: python system/scripts/test_check_bash_var_boundary.py
+
+      - name: Audit bash variable boundary gate against bash's own parser
+        run: python system/scripts/audit_bash_var_boundary_diff.py
+
+      - name: Verify no test is left out of CI
+        run: python system/scripts/check_ci_coverage.py
+
+  distribution:
+    # 分发引擎回归（#59）：导出引擎 + 依赖闭包 fail-closed 契约。
+    # 引擎源在 system/distribution/，本 job 全绿才算「引擎随仓可跑」。
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run distribution engine tests
+        run: python3 system/distribution/test_skillctl.py
+
+      - name: Run distribution client-target report tests
+        run: python3 system/distribution/test_client_target.py
+
+      - name: Run dependency-closure regression (five skills + fixtures)
+        run: python3 system/distribution/test_dep_closure.py
+
+      # #85 阶段 3b：登记表的检测器自证 + 闸门咬合（依据见 INSTALLER_REGISTRY.md §1）
+      - name: Run installer behaviour registry tests
+        run: python3 system/distribution/test_installer_registry.py
+
+      - name: Check installer registry matches the installers
+        run: python3 system/distribution/installer_registry.py --check
+
+      - name: Audit real-repo dependency manifests (fail closed)
+        run: python system/distribution/dep_closure.py --repo-root .

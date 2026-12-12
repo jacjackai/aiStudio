@@ -1,0 +1,25 @@
+{
+  "_comment": "作品层取值（R05 压力测试件）。通用脚本 system/scripts/check_factual_continuity.py 不含任何作品值；本文件可含作品专属词，因为它位于项目 evidence 目录。",
+  "chapter_files": ["chapter-01.md", "chapter-02.md", "chapter-03.md"],
+  "quote_pairs": [["“", "”"], ["「", "」"], ["『", "』"], ["\"", "\""]],
+  "banned_compounds": ["挑担", "铜钱", "戏台", "缎衫", "算盘"],
+  "root_tokens": ["挑", "担"],
+  "root_exclude_words": ["担心", "承担", "担保", "担待", "分担", "挑衅", "挑战", "挑选", "挑明", "挑错", "挑出", "担搁"],
+  "event_anchors": [
+    {
+      "keywords": ["不是我拿的", "血迹"],
+      "origin_chapter": 1,
+      "relative_words": {
+        "0": [],
+        "1": ["昨天", "昨夜", "昨儿"],
+        "2": ["前天", "前日", "前儿"]
+      }
+    }
+  ],
+  "prior_knowledge_markers": ["才知道"],
+  "recognition_markers": ["愣住"],
+  "state_record": "character-state-change-01to03.md",
+  "state_assertions": ["未修补", "像没事人一样有说有笑", "关系尚未修复"],
+  "rapport_markers": ["凑过来小声", "打趣两句", "咯咯笑", "跟你打趣", "热乎劲儿"],
+  "rapport_chapters": [2]
+}

@@ -1,0 +1,61 @@
+{
+  "workspace": "/Users/jack/myProject/gpt-novel",
+  "updated": "2026-11-09T15:08:43Z",
+  "seats": {
+    "zcode": {
+      "address_kind": "mailbox_polling",
+      "session_id": null,
+      "status": "PASSIVE",
+      "heartbeat": null,
+      "history": [],
+      "note": "zcode headless CLI 未证实（2026-11-05 复核：PATH 无 zcode、系统无 node、~/.zcode/ipc 空）；投递只走 .collab/inbox/zcode/，fail-closed。挂起决策见 COLLAB.md §9。"
+    },
+    "qoder": {
+      "address_kind": "cli",
+      "cli": "~/.qoder/bin/qodercli/qodercli-1.1.57",
+      "heartbeat": "2026-11-09T15:08:43Z",
+      "note": "可投递地址 = -o json 回包的 session_id（事实源）；首次回执成功后升 ACTIVE。",
+      "sessions": [
+        {
+          "session_id": "8cc3a83e-248d-46e7-b479-abcc9d19c042",
+          "status": "ACTIVE",
+          "purpose": "v1迁移",
+          "task_id": "",
+          "heartbeat": "2026-11-05T08:35:05Z",
+          "created": "2026-11-05T08:35:05Z"
+        },
+        {
+          "session_id": "c4f944bf-2300-4fd2-a78f-9e4841aee2bc",
+          "status": "ACTIVE",
+          "purpose": "",
+          "task_id": "resume-c4f944bf",
+          "heartbeat": "2026-11-08T16:06:52Z",
+          "created": "2026-11-08T16:06:52Z",
+          "cli": "/Users/jack/.qoder/bin/qodercli/qodercli-1.1.57",
+          "config_dir": "/Users/jack/.qoder"
+        },
+        {
+          "session_id": "04b60379-8d69-4e9e-aa64-35a172aca549",
+          "status": "ACTIVE",
+          "purpose": "task resume-04b60379",
+          "task_id": "resume-04b60379",
+          "heartbeat": "2026-11-09T12:55:57Z",
+          "created": "2026-11-09T07:00:35Z",
+          "cli": "/Users/jack/.qoder/bin/qodercli/qodercli-1.1.57",
+          "config_dir": "/Users/jack/.qoder"
+        }
+      ]
+    },
+    "qoder-cn": {
+      "address_kind": "gui",
+      "cli": "~/.qoder-cn/bin/qoderclicn/qoderclicn-1.1.81",
+      "config_dir": "~/.qoder-cn",
+      "session_id": "15d9ebfd-0143-462a-be3c-b9968d14d93b",
+      "status": "ACTIVE",
+      "heartbeat": "2026-11-06T09:51:46Z",
+      "history": [],
+      "note": "2026-11-06 作者指令投递 CN 席。GUI 可视化通道实测 DONE（任务票 T-20261106-01-hook-retire，commit 57b1705）；headless CLI 通道因登录墙不可用（Not logged in），升 CLI 直达前先跑 qoderclicn --config-dir ~/.qoder-cn login。GUI 任务「准备写小说」与该 session_id 经指纹 grep 验证同一。"
+    }
+  },
+  "schema": 2
+}

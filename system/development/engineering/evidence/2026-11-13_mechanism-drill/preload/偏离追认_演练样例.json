@@ -1,0 +1,20 @@
+[
+  {
+    "id": "D-DEMO-1",
+    "text": "演练：卷级预置只覆盖 13／14 等最小可运行集，不是全卷台账",
+    "acknowledged": true,
+    "by": "演练沙盒"
+  },
+  {
+    "id": "D-DEMO-2",
+    "text": "演练：状态快照表为沙盒样例，未写回作品层逐章分配表",
+    "acknowledged": true,
+    "by": "演练沙盒"
+  },
+  {
+    "id": "D-DEMO-3",
+    "text": "负例：这一条故意未追认，验证偏离通道确实会报 GAP",
+    "acknowledged": false,
+    "by": ""
+  }
+]

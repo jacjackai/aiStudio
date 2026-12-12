@@ -1,0 +1,59 @@
+# 机检记录 2026-12-09
+
+## check_dispatch（卡）
+== development/engineering/evidence/2026-12-08_three-chapter-loop/rounds/R08/cards/第04章.md (rc=0) ==
+[PASS] HTML 注释残留: 无非元数据注释（规划依赖元数据按契约保留）
+[PASS] 未知章节标题: 无
+[PASS] 标题行: 第04章　白使的秤
+[PASS] 重复章节标题: 无
+[PASS] 章节「梗概」: 存在且非空
+[PASS] 章节「出场」: 存在且非空
+[PASS] 章节「红线」: 存在且非空
+[PASS] 梗概长度: 208 字，处于目标带 150—250
+[PASS] 旧制残留: 无
+[SKIP] 废名出卡: 未提供 --retired 词表；本次未执行废名检查
+[PASS] 占位符未填: 无
+[PASS] 规划依据: 字段存在且非空
+[PASS] 场景发动机: 字段存在且非空
+[PASS] 世界观锚点: 字段存在且非空
+[PASS] 人物档案集: 字段存在且非空
+[PASS] 写破/不写破: 字段存在且非空
+[PASS] 世界观读单: 字段存在且非空
+[PASS] 勿引旧版: 字段存在且非空
+[PASS] 执行边界: 三类边界齐全
+PASS
+
+## check_dialogue_shape（正文）
+== development/engineering/evidence/2026-12-08_three-chapter-loop/rounds/R09/chapter-04.md：★非人对话候选
+   对话 85 轮｜润滑 0｜礼貌 0
+   问句占比 0.11｜最长连续发问 1 轮
+   乒乓回声 1 处: [{'lines': [197, 199], 'echo': '看见了'}]
+   电报串 1 段
+   禅机候选 1 处
+   非人对话候选——人工回原文核查；豁免类型（审讯/紧急/熟人默契/冷战/有意保持距离/动作完成人际互动）由人工判断
+
+## check_word_gravity（正文）
+== development/engineering/evidence/2026-12-08_three-chapter-loop/rounds/R09/chapter-04.md
+   高频双字组合（≥3 次）:
+     梅姨 × 34
+     可可 × 33
+     阿萍 × 19
+     一下 × 11
+     看见 × 10
+     抹布 × 9
+     灰衣 × 9
+     可把 × 8
+     明早 × 8
+     什么 × 7
+     声音 × 7
+     桌子 × 6
+     一声 × 6
+     磨坊 × 6
+     一点 × 6
+
+## check_ghost_reference（正文）
+== development/engineering/evidence/2026-12-08_three-chapter-loop/rounds/R09/chapter-04.md：0 处回指词命中（人工回原文核查）
+
+## check_names（正文，未配废名清单）
+WARN 未配置废名清单（--config / --forbid）；本次未做废名检查，rc 0 不代表检查通过
+扫描 1 个文件，废名词 0 个，命中 0 处

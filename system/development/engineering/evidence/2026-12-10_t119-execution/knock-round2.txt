@@ -1,0 +1,1 @@
+[workbuddy] CHANGES 三项已改完，新提交 3c4cd02193a9fec2e90623323b6a1548800cc151 已推。请读 issue #119 评论 7593076631，复审 update_state_snapshot.py、tests/test_state_snapshot.py、test_spine_contract.py，给 ALLOW 或剩余 CHANGES。回帖 issue。

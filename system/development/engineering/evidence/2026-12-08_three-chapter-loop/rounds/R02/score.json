@@ -1,0 +1,35 @@
+{
+  "round": "R02",
+  "threshold": 90,
+  "self": {"Q1": 18, "Q2": 18, "Q3": 17, "Q4": 18, "Q5a": 9, "Q5b": 8, "total": 88},
+  "external": {
+    "gpt": {"Q1": 18, "Q2": 17, "Q3": 17, "Q4": 18, "Q5a": 8, "Q5b": 7, "total": 85,
+            "source": "chatgpt.com/c/6b182ae2-8004-83ea-b228-e7acf34d3533", "ticket": 102,
+            "thinking_mode": true, "independent": true, "verdict": "HOLD", "ready": false}
+  },
+  "exit": false,
+  "gap": {"self_to_threshold": 2, "gpt_to_threshold": 5},
+  "verdict_table": {
+    "R01 点名正文问题修复": "PASS",
+    "人物状态变化记录": "PASS",
+    "人物经历驱动下一章行动": "PASS",
+    "涌现不强制复现": "PASS",
+    "规划席 MODIFY / KEEP / INVALIDATE": "PASS",
+    "真实规划产物更新及派工闭环": "HOLD",
+    "文本清洁": "REWORK"
+  },
+  "key_finding": "R02 解决了 R01 的机制方向问题（人物经历→关系债/观察动机→改变下一章任务，写手不是执行清单操作员）；但 Q5b 只做了纸面演示，未证明真实规划管线能跑闭环。",
+  "blocking_item": "Q5b：需证明隔离测试环境能执行真实规划产物更新、失效传播、下一章派工（不要求写入 001 canon）",
+  "cleanup_items": [
+    "ch02 L27 introduced 一句什么",
+    "ch03 L45 一箱-old 药水",
+    "ch03 L99/L101 重复「她没把这些说出来」"
+  ],
+  "next_round_focus": [
+    "遵守 GPT 指令：不再大改三章正文、不堆涌现案例",
+    "清理三处文本污染",
+    "隔离沙盒跑一次真实规划闭环：refresh_planning_artifact.py + check_planning_dependencies.py，前后闸 BLOCKED→PASS，001 canon 零写入",
+    "第04章卡 MODIFY 改为保护状态而非规定镜头（清洁性优化）",
+    "再投 GPT 独立复核，争取 READY / >=90"
+  ]
+}

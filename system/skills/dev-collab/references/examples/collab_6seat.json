@@ -1,0 +1,89 @@
+{
+  "_comment": "6 方示例：规划 + 独立验收 + 4 执行席（含 Codebuddy/Trae 等）+ 1 观察席（只读态势，无唤醒）。观察席 demonstrating wakeup=none 仅 observer 合法。",
+  "version": 3,
+  "repo": "OWNER/NAME",
+  "repo_path": "/path/to/repo",
+  "plan_label": "qoder-plan",
+  "registry": {"issue": null, "label": "coordination"},
+  "primary_executor": "exec-local",
+  "seats": [
+    {
+      "id": "planner-web",
+      "roles": ["planner"],
+      "kind": "web_model",
+      "vendor": "chatgpt",
+      "address": {"type": "url", "value": "https://<web-llm.example>/c/<session-uuid>"},
+      "session_id": "",
+      "wakeup": {"type": "bsk_composer_inject", "params": {"browser": "<instance-id>"}},
+      "github_access": true,
+      "generation": 1,
+      "status": "unverified",
+      "evidence": []
+    },
+    {
+      "id": "verifier-web",
+      "roles": ["verifier"],
+      "kind": "web_model",
+      "vendor": "deepseek",
+      "address": {"type": "url", "value": "https://<web-llm.example>/a/chat/s/<session-uuid>"},
+      "session_id": "",
+      "wakeup": {"type": "web_recruit", "params": {"seat": "deepseek"}},
+      "github_access": true,
+      "generation": 1,
+      "status": "unverified",
+      "evidence": []
+    },
+    {
+      "id": "exec-local",
+      "roles": ["executor"],
+      "kind": "cli_agent",
+      "vendor": "qoder",
+      "address": {"type": "github_inbox", "value": "issues:plan_label"},
+      "session_id": "<local-session-uuid>",
+      "wakeup": {"type": "github_comment"},
+      "github_access": true,
+      "generation": 1,
+      "status": "unverified",
+      "evidence": []
+    },
+    {
+      "id": "exec-remote",
+      "roles": ["executor"],
+      "kind": "cli_agent",
+      "vendor": "dsh",
+      "address": {"type": "github_inbox", "value": "issues:plan_label"},
+      "session_id": "<dsh-session-uuid>",
+      "wakeup": {"type": "dshctl", "params": {"workspace": "<ws>", "session": "<sid>"}},
+      "github_access": true,
+      "generation": 1,
+      "status": "unverified",
+      "evidence": []
+    },
+    {
+      "id": "exec-codebuddy",
+      "roles": ["executor"],
+      "kind": "cli_agent",
+      "vendor": "codebuddy",
+      "address": {"type": "github_inbox", "value": "issues:plan_label"},
+      "session_id": "",
+      "wakeup": {"type": "hook_command", "params": {"argv": ["codebuddy", "run", "--task", "{task_id}"]}},
+      "github_access": true,
+      "generation": 1,
+      "status": "unverified",
+      "evidence": []
+    },
+    {
+      "id": "observer-triage",
+      "roles": ["observer"],
+      "kind": "other",
+      "vendor": "trae",
+      "address": {"type": "github_inbox", "value": "issues:registry_label"},
+      "session_id": "",
+      "wakeup": {"type": "none"},
+      "github_access": true,
+      "generation": 1,
+      "status": "unverified",
+      "evidence": []
+    }
+  ]
+}

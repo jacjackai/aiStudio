@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "project_id": "projects/example_project",
+  "entries": [
+    {
+      "emergence_id": "EM-20261210-CH03-001",
+      "project_id": "projects/example_project",
+      "chapter_id": "03",
+      "prose_ref": "manuscript/chapter-03.md",
+      "prose_version": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "source_locator": "段落锚点 p-03-017；辅助行号 L82-L86",
+      "assessment_record_path": "ledger/emergence_assessments/EM-20261210-CH03-001.md",
+      "assessment_record_version": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "lifecycle_status": "confirmed",
+      "verdict": "ACCEPT",
+      "impact_scope": "volume",
+      "related_fact_ids": [
+        "F009"
+      ],
+      "related_entities": [
+        {
+          "entity_id": "CHAR-PROTAGONIST",
+          "source_ref": "characters/主角.md"
+        },
+        {
+          "entity_id": "PROMISE-OPEN-STREET",
+          "source_ref": "outline/第一卷规划.md"
+        }
+      ],
+      "review_status": "confirmed",
+      "recheck_trigger": null,
+      "evidence_needed": null
+    }
+  ]
+}

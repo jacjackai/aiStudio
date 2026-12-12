@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "clients": {
+    "agents-standard": {
+      "kind": "directory",
+      "path": "~/.agents/skills",
+      "default_mode": "copy",
+      "notes": "Generic Agent Skills discovery convention. Client support and symlink traversal must be verified per client.",
+      "landing": "agents-standard",
+      "expected_packages": [
+        "chatgpt-github-connect",
+        "chatgpt-web-composer-inject",
+        "coder",
+        "dev-collab",
+        "evidence-acceptance",
+        "general-acceptance-ten-questions",
+        "gpt-web-handoff",
+        "novel-chapter-collab",
+        "novel-chapter-planner",
+        "novel-chapter-review",
+        "novel-chapter-writer",
+        "novel-dialogue",
+        "novel-spine-architect",
+        "opencode-worker",
+        "skill-edit-sync",
+        "teammate",
+        "web-committee",
+        "web-llm-probe"
+      ]
+    },
+    "qoder": {
+      "kind": "directory",
+      "path": "~/.agents/skills",
+      "default_mode": "copy",
+      "notes": "Qoder documents ~/.agents/skills discovery. The legacy ~/.qoder/skills path is not installed by default.",
+      "landing": "agents-standard",
+      "expected_packages": [
+        "chatgpt-github-connect",
+        "chatgpt-web-composer-inject",
+        "coder",
+        "dev-collab",
+        "evidence-acceptance",
+        "general-acceptance-ten-questions",
+        "gpt-web-handoff",
+        "novel-chapter-collab",
+        "novel-chapter-planner",
+        "novel-chapter-review",
+        "novel-chapter-writer",
+        "novel-dialogue",
+        "novel-spine-architect",
+        "opencode-worker",
+        "skill-edit-sync",
+        "teammate",
+        "web-committee",
+        "web-llm-probe"
+      ]
+    },
+    "office-raccoon": {
+      "kind": "directory",
+      "path": "~/Library/Application Support/office-raccoon/agent/skills",
+      "default_mode": "copy",
+      "export_format": "directory",
+      "notes": "Office Raccoon discovers skills from its own managed skills directory (verified on macOS 2026-11-25: a real directory, not a symlink; 11 skills already present). Copy deployment is the production path. The legacy 'Skills > Installed > Install from Local' GUI import remains available as a fallback and is not a prerequisite.",
+      "landing": "raccoon-runtime",
+      "expected_packages": [
+        "evidence-acceptance",
+        "general-acceptance-ten-questions",
+        "gpt-web-handoff",
+        "novel-chapter-collab",
+        "novel-chapter-planner",
+        "novel-chapter-review",
+        "novel-chapter-writer",
+        "novel-dialogue",
+        "novel-spine-architect",
+        "skill-edit-sync"
+      ]
+    },
+    "workbuddy": {
+      "kind": "bundle-export",
+      "export_format": "zip",
+      "notes": "Export one ZIP per skill and upload through WorkBuddy's supported skill import UI. Do not assume automatic ~/.agents/skills discovery."
+    }
+  }
+}

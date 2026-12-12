@@ -1,11 +1,10 @@
-<div align="center">
+# GPT novel
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+仓库入口文档已按「单一 `system/`」原则归位，本文件只作入口指针：
 
-  <h1>Built with AI Studio</h2>
+- [仓库总览](system/repository-overview.md)
+- [COLLAB.md](system/COLLAB.md)（协作契约，开工前必读）
+- [席位运维手册](system/seat-operations-manual.md)
+- [AGENTS.md](AGENTS.md)（agent 根级加载入口）
 
-  <p>The fastest path from prompt to production with Gemini.</p>
-
-  <a href="https://aistudio.google.com/apps">Start building</a>
-
-</div>
+目录：`system/`（现行技能、代码、规则、文档）、`projects/`（作品）、`archive/`（历史留档）。

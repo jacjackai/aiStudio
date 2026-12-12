@@ -1,0 +1,18 @@
+{
+  "_comment": "R05 第二外部模型交叉验证专用判据包：五问评分卡（Q5 拆 a/b），驱动层零判据。独立于本席自评，材料里不含任何已有分数。",
+  "E": {
+    "schema": "five_question_v1",
+    "required": ["scores", "total", "verdict"],
+    "loose_keys": ["Q1", "Q2", "Q3", "Q4", "Q5a", "Q5b", "total"],
+    "loose_aliases": {
+      "世界观": "Q1", "世界观正确": "Q1",
+      "人物行为": "Q2", "人物设定": "Q2",
+      "对话": "Q3", "对话真实度": "Q3",
+      "涌现": "Q4", "写手涌现": "Q4",
+      "承接": "Q5a", "涌现承接": "Q5a",
+      "反哺大纲": "Q5b", "大纲演化": "Q5b",
+      "总分": "total", "合计": "total"
+    },
+    "placeholders": ["chapter", "chapter_text"]
+  }
+}

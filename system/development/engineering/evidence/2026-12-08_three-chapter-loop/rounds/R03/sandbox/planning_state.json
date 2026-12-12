@@ -1,0 +1,355 @@
+{
+  "schema_version": 1,
+  "project_id": "projects/001_空心纪元",
+  "plan_version": 2,
+  "author_constraints": [
+    {
+      "constraint_id": "C001",
+      "text": "概念消除令：『账』『名单』全书零出现（无名单/不记账/无管账管名单岗位/对话不用这些词）",
+      "source_ref": "作者裁定录.md L10（设定级·全卷）",
+      "status": "active"
+    },
+    {
+      "constraint_id": "C002",
+      "text": "母女零透：何欢=梅姨亲生女，一卷内何欢完全不知，揭穿点=反抗者基地幸存者之口",
+      "source_ref": "characters/何欢.md",
+      "status": "active"
+    },
+    {
+      "constraint_id": "C003",
+      "text": "黑帮头目 1—3 章正文不点真名『梅希尔（Mercer）』，真名自出场章起用；只给人名不给动机",
+      "source_ref": "作者裁定录.md L50",
+      "status": "active"
+    },
+    {
+      "constraint_id": "C004",
+      "text": "梅姨全程不碰杂活（指挥姑娘派活，不亲手做杂活）",
+      "source_ref": "characters/梅姨.md＋章卡红线",
+      "status": "active"
+    },
+    {
+      "constraint_id": "C005",
+      "text": "世界观锚点=AI 治理末世聚落（配给服三色/登记环/终端/配给点数＋实物货币），禁旧年代类型片符号（挑担/戏台/缎衫/算盘/文言腔）",
+      "source_ref": "worldbuilding/世界观.md（三层底盘表）＋验收变量.md §3",
+      "status": "active"
+    }
+  ],
+  "author_approvals": [
+    {
+      "approval_id": "APR-001",
+      "actor_role": "author",
+      "status": "approved",
+      "constraint_ids": [
+        "C005"
+      ],
+      "note": "作者 2026-11-14 裁定『场子有实力』新事实入三层底盘表，更新 C005 物质层段位",
+      "recorded_at": "2026-11-14T00:00:00Z"
+    }
+  ],
+  "facts": [
+    {
+      "fact_id": "F001",
+      "claim_type": "event",
+      "status": "accepted_fact",
+      "claim": "第01章 街心暴力：两人围打一人，满街无人停步，可可攥紧包袱绕行没停",
+      "source_ref": "chapter-01@53f83e9c10ff",
+      "evidence_refs": [
+        "chapter-01:L3/L7/L13"
+      ],
+      "decision_ref": null
+    },
+    {
+      "fact_id": "F002",
+      "claim_type": "observation",
+      "status": "accepted_fact",
+      "claim": "第01章 可可登记环余额十七点六、天黑前须找落脚处（个人生存钟）",
+      "source_ref": "chapter-01@53f83e9c10ff",
+      "evidence_refs": [
+        "chapter-01:L15/L17/L137"
+      ],
+      "decision_ref": null
+    },
+    {
+      "fact_id": "F003",
+      "claim_type": "event",
+      "status": "accepted_fact",
+      "claim": "第02章 可可住进场子并被排进杂活，从『老板的熟人』变成搭得上手的人",
+      "source_ref": "chapter-02@fa97ec4078ea",
+      "evidence_refs": [
+        "chapter-02:L53/L155"
+      ],
+      "decision_ref": null
+    },
+    {
+      "fact_id": "F004",
+      "claim_type": "character_belief",
+      "status": "accepted_fact",
+      "claim": "可可相信街心那一眼构成一笔要还的债（这是她的信念，不等于世界事实成立）",
+      "source_ref": "chapter-01@53f83e9c10ff",
+      "evidence_refs": [
+        "chapter-01:L37"
+      ],
+      "decision_ref": null
+    },
+    {
+      "fact_id": "F005",
+      "claim_type": "interpretation",
+      "status": "uncertain_interpretation",
+      "claim": "被打者那一眼暗示可可与被打者有未明的旧识/因果（OPEN-STREET 眼睛债，跨卷兑付，未坐实）",
+      "source_ref": "outline/第一卷规划.md（OPEN-STREET 埋点）＋chapter-01",
+      "evidence_refs": [
+        "chapter-01:L11"
+      ],
+      "decision_ref": null
+    },
+    {
+      "fact_id": "F006",
+      "claim_type": "interpretation",
+      "status": "accepted_interpretation",
+      "claim": "渡鸦（灰鸟）为跨卷通讯载体伏笔，本卷只埋不收",
+      "source_ref": "characters/梅姨.md（LINE-RAVEN）",
+      "evidence_refs": [
+        "chapter-01:L141"
+      ],
+      "decision_ref": null
+    },
+    {
+      "fact_id": "F007",
+      "claim_type": "observation",
+      "status": "rejected",
+      "claim": "（已否）第02章 黑帮已正式接管过秤权——误读，正式易手在拍8兑付，第02章只见先兆",
+      "source_ref": "outline/第一卷规划.md 拍8",
+      "evidence_refs": [
+        "chapter-02:L45-L51"
+      ],
+      "decision_ref": null
+    },
+    {
+      "fact_id": "F008",
+      "claim_type": "observation",
+      "status": "draft_candidate",
+      "claim": "（草稿）巷里狗见生人不叫＝直觉三件之一，具体含义待后续拍坐实",
+      "source_ref": "chapter-02@fa97ec4078ea（异象首笔）",
+      "evidence_refs": [
+        "chapter-02:L125"
+      ],
+      "decision_ref": null
+    },
+    {
+      "fact_id": "E-R03-01",
+      "claim_type": "observation",
+      "status": "accepted_fact",
+      "claim": "涌现：可可发现药箱贴条上的码与卸货口新秤旁的码相同，形成「把两件没头没尾的事连起来」的观察动机",
+      "source_ref": "R03/chapter-03.md@何欢贴条段",
+      "evidence_refs": [
+        "chapter-03:L95/L97"
+      ],
+      "decision_ref": "DEC-R03-04"
+    },
+    {
+      "fact_id": "E-R03-02",
+      "claim_type": "event",
+      "status": "accepted_fact",
+      "claim": "涌现：可可顶了阿萍后未道歉，两人关系出现第一道裂（关系债，尚未偿还）",
+      "source_ref": "R03/chapter-01.md@认地方段",
+      "evidence_refs": [
+        "chapter-01:认地方"
+      ],
+      "decision_ref": "DEC-R03-04"
+    }
+  ],
+  "artifacts": [
+    {
+      "artifact_id": "chapter-card-01",
+      "artifact_type": "chapter_card",
+      "chapter": "01",
+      "path": "outline/章节卡/第01章.md",
+      "status": "stale",
+      "plan_version": 1,
+      "dependencies_complete": true,
+      "fact_dependencies": [
+        {
+          "fact_id": "F001",
+          "relation": "context"
+        },
+        {
+          "fact_id": "F002",
+          "relation": "requires"
+        },
+        {
+          "fact_id": "F004",
+          "relation": "context"
+        }
+      ],
+      "dependency_audit": {
+        "start_state": true,
+        "core_events": true,
+        "redlines": true,
+        "end_state": true,
+        "reviewed_by": "novel-chapter-planner",
+        "source_ref": "chapter-card-01@ce72e123d938"
+      },
+      "compatibility_review": {
+        "status": "compatible",
+        "reviewed_against_version": 1
+      },
+      "stale_reason": "R03 涌现驱动大纲演化：plan_version 1→2，须规划席逐张重验证"
+    },
+    {
+      "artifact_id": "chapter-card-02",
+      "artifact_type": "chapter_card",
+      "chapter": "02",
+      "path": "outline/章节卡/第02章.md",
+      "status": "stale",
+      "plan_version": 1,
+      "dependencies_complete": true,
+      "fact_dependencies": [
+        {
+          "fact_id": "F003",
+          "relation": "requires"
+        },
+        {
+          "fact_id": "F001",
+          "relation": "context"
+        },
+        {
+          "fact_id": "F008",
+          "relation": "context"
+        }
+      ],
+      "dependency_audit": {
+        "start_state": true,
+        "core_events": true,
+        "redlines": true,
+        "end_state": true,
+        "reviewed_by": "novel-chapter-planner",
+        "source_ref": "chapter-card-02@b324b85fbeb3"
+      },
+      "compatibility_review": {
+        "status": "compatible",
+        "reviewed_against_version": 1
+      },
+      "stale_reason": "R03 涌现驱动大纲演化：plan_version 1→2，须规划席逐张重验证"
+    },
+    {
+      "artifact_id": "chapter-card-03",
+      "artifact_type": "chapter_card",
+      "chapter": "03",
+      "path": "outline/章节卡/第03章.md",
+      "status": "stale",
+      "plan_version": 1,
+      "plan_version_note": "拍3+4 合并章",
+      "dependencies_complete": true,
+      "fact_dependencies": [
+        {
+          "fact_id": "F003",
+          "relation": "requires"
+        },
+        {
+          "fact_id": "F006",
+          "relation": "context"
+        }
+      ],
+      "dependency_audit": {
+        "start_state": true,
+        "core_events": true,
+        "redlines": true,
+        "end_state": true,
+        "reviewed_by": "novel-chapter-planner",
+        "source_ref": "chapter-card-03@fa43813adb81"
+      },
+      "compatibility_review": {
+        "status": "compatible",
+        "reviewed_against_version": 1
+      },
+      "stale_reason": "R03 涌现驱动大纲演化：plan_version 1→2，须规划席逐张重验证"
+    },
+    {
+      "artifact_id": "chapter-card-04",
+      "artifact_type": "chapter_card",
+      "chapter": "04",
+      "path": "sandbox/第04章.md",
+      "status": "active",
+      "plan_version": 2,
+      "dependencies_complete": true,
+      "fact_dependencies": [
+        {
+          "fact_id": "E-R03-01",
+          "relation": "requires"
+        },
+        {
+          "fact_id": "E-R03-02",
+          "relation": "requires"
+        },
+        {
+          "fact_id": "F003",
+          "relation": "context"
+        }
+      ],
+      "dependency_audit": {
+        "start_state": true,
+        "core_events": true,
+        "redlines": true,
+        "end_state": true,
+        "reviewed_by": "novel-chapter-planner",
+        "source_ref": "R03/character-state-change-01to03.md#section4-planning-verdict"
+      },
+      "compatibility_review": {
+        "status": "compatible",
+        "reviewed_against_version": 2,
+        "method": "planner_revalidation",
+        "reviewed_by": "novel-chapter-planner",
+        "source_ref": "R03/character-state-change-01to03.md#section4-planning-verdict",
+        "review_record_ref": "EV-R03-REVAL-04",
+        "reviewed_card_sha256": "7ece75dbd36494c8917473b4ba6aa4bc9e1c3d026f079b9ec90ffba64b6d107f",
+        "validated_card_sha256": "e67a3dde5dc3482407780f318c9b7dbe6f63275f15576aff630fffc595985836"
+      }
+    }
+  ],
+  "decisions": [
+    {
+      "decision_id": "DEC-R03-04",
+      "actor_role": "novel-chapter-planner",
+      "status": "accepted",
+      "verdict_map": [
+        {
+          "change": "E3 可可欠阿萍一句软话（关系债）",
+          "verdict": "MODIFY",
+          "target": "chapter-card-04"
+        },
+        {
+          "change": "E2 可可形成观察动机",
+          "verdict": "MODIFY",
+          "target": "chapter-card-04"
+        },
+        {
+          "change": "E1 灰鸟",
+          "verdict": "KEEP",
+          "target": null
+        },
+        {
+          "change": "ch02「规矩清清楚楚让人踏实」过早判断",
+          "verdict": "INVALIDATE",
+          "target": null
+        }
+      ],
+      "source_ref": "R03/character-state-change-01to03.md §4 规划裁定",
+      "note": "涌现驱动大纲演化：plan_version 1→2，chapter-card-04 标 STALE 后凭复核记录重验证"
+    }
+  ],
+  "evidence_registry": [
+    {
+      "evidence_id": "EV-R03-REVAL-04",
+      "status": "verified",
+      "evidence_type": "planner_revalidation",
+      "artifact_id": "chapter-card-04",
+      "reviewer": "novel-chapter-planner",
+      "source_ref": "R03/character-state-change-01to03.md#section4-planning-verdict",
+      "plan_version": 2,
+      "card_sha256": "7ece75dbd36494c8917473b4ba6aa4bc9e1c3d026f079b9ec90ffba64b6d107f",
+      "verdict": "REPLAN_PASS",
+      "locator": "R03/character-state-change-01to03.md §4 + R03/cards/第04章_涌现重构示例.md",
+      "description": "规划席据 01—03 章涌现裁定 MODIFY×2/KEEP×1/INVALIDATE×1，重验证第04章卡符合 plan_version=2"
+    }
+  ]
+}

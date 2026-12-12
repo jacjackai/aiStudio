@@ -1,0 +1,81 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/jacjackai/gpt-novel/blob/main/system/contracts/state-snapshot.schema.json",
+  "title": "Character State Snapshot",
+  "description": "Versioned project state snapshot. Legacy array rows are migrated to entries with kind=seed; new accepted state-change rows use kind=change.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "project_id", "entries"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "project_id": {"type": "string", "minLength": 1, "pattern": "^projects/[^/]+$"},
+    "entries": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {"$ref": "#/definitions/seedEntry"},
+          {"$ref": "#/definitions/changeEntry"}
+        ]
+      }
+    }
+  },
+  "definitions": {
+    "seedEntry": {
+      "type": "object",
+      "required": [
+        "kind", "id", "chapter", "event", "first_occurrence", "closed",
+        "expected_next", "actual_next", "present", "objects", "situation",
+        "constraints", "evidence_line", "note"
+      ],
+      "properties": {
+        "kind": {"const": "seed"},
+        "id": {"type": "string", "minLength": 1},
+        "chapter": {"type": "integer", "minimum": 0},
+        "event": {"type": "string"},
+        "first_occurrence": {"type": "boolean"},
+        "closed": {"type": "boolean"},
+        "expected_next": {"type": "string"},
+        "actual_next": {"type": ["string", "null"]},
+        "present": {"type": "array", "items": {"type": "string"}},
+        "objects": {"type": "object", "additionalProperties": {"type": "string"}},
+        "situation": {"type": "string"},
+        "constraints": {"type": "array", "items": {"type": "string"}},
+        "evidence_line": {"type": "integer", "minimum": 1},
+        "note": {"type": "string"}
+      }
+    },
+    "changeEntry": {
+      "type": "object",
+      "required": [
+        "kind", "snapshot_id", "chapter_id", "item_id", "category",
+        "description", "locator", "prose_sha256", "record_version",
+        "source_record", "source_change_ids"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"const": "change"},
+        "snapshot_id": {"type": "string", "pattern": "^SN-[0-9a-f]{16}$"},
+        "chapter_id": {"type": "string", "minLength": 1},
+        "item_id": {"type": "string", "minLength": 1},
+        "category": {
+          "type": "string",
+          "enum": [
+            "knowledge", "beliefs", "relationships", "objects_resources",
+            "commitments_secrets", "place_time", "rules_facts"
+          ]
+        },
+        "description": {"type": "string", "minLength": 1},
+        "locator": {"type": "string", "minLength": 1},
+        "prose_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "record_version": {"type": "integer", "minimum": 1},
+        "source_record": {"type": "string", "minLength": 1},
+        "source_change_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,1 @@
+[workbuddy] 最后一处已修：schema_version: true 现在拒收，新提交 f8b9a3d8c8545c71f667708e970c8daf5bf5be32 已推。请读 issue #119 评论 7593269209 并复核，给 ALLOW 或剩余 CHANGES，回帖 issue。

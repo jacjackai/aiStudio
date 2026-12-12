@@ -1,0 +1,18 @@
+{
+  "round": "R01",
+  "threshold": 90,
+  "self": {"Q1": 18, "Q2": 18, "Q3": 17, "Q4": 18, "Q5": 16, "total": 87},
+  "external": {
+    "gpt": {"Q1": 16, "Q2": 16, "Q3": 14, "Q4": 17, "Q5": 12, "total": 75,
+            "source": "chatgpt.com/c/6b1828c1-5514-83e9-a599-0f470103ad48", "ticket": 101,
+            "thinking_mode": true, "independent": true}
+  },
+  "exit": false,
+  "gap": {"self_to_threshold": 3, "gpt_to_threshold": 15},
+  "key_finding": "GPT 独立判 75，核心机制建议＝用「人物状态变化驱动的规划闭环」替代「以涌现登记为中心的闭环」；强制承接涌现会退化为执行清单。",
+  "next_round_focus": [
+    "正文：修 Q3 金句化命中率（ch02 L47/L51 连出漂亮反击、L81/L95 过度总结）、Q1 判断过早（ch02 L81）、Q2 心理模板（硌/收进/没往下想）",
+    "机制：新增人物状态变化记录模板＋规划席路由＋依赖闸读取上一章状态；评分卡 Q5 拆为 Q5a 承接／Q5b 改大纲",
+    "涌现：按 E1/E2/E3 分级登记，E3（关系微变化）为最该学习样本，不强制每章复述涌现"
+  ]
+}

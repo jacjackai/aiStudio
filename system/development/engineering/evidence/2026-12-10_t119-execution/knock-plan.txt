@@ -1,0 +1,1 @@
+[workbuddy] 新会话请接票 #119（仓库 jacjackai/gpt-novel）：用 GitHub 连接器读 issue #119 的最新评论 7583874291，那是我方协作计划。请按 §D 交四件东西：逐项纠错、state-snapshot.schema.json 全文、第2项 3 条独立反例规格、四项验收判据。全部回帖 issue，不要写在对话里。

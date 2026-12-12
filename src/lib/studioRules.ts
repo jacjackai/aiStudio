@@ -1,0 +1,323 @@
+export interface BeatItem {
+  beat: number;
+  act: string;
+  title: string;
+  summary: string;
+  engine: string;
+  clock: string;
+  weightPoint: string;
+}
+
+export interface LiveHit {
+  word: string;
+  kind: 'banned' | 'forbid';
+  count: number;
+  lines: number[];
+}
+
+export interface DraftLintResult {
+  charsNoWs: number;
+  totalChars: number;
+  hanzi: number;
+  charMin: number;
+  charMax: number;
+  hardMax: number;
+  lengthStatus: 'too_short' | 'ok' | 'over_tolerance' | 'over_hard';
+  hits: LiveHit[];
+  hookPreview: string;
+}
+
+export interface CardLintResult {
+  summaryChars: number;
+  summaryStatus: 'too_short' | 'soft_low' | 'ok' | 'soft_high' | 'too_long';
+  hasPlaceholders: boolean;
+  missingSections: string[];
+  forbidHitsOutsideRedline: string[];
+}
+
+export function normalizeChapterNum(raw: string | number): string | null {
+  const str = String(raw).trim();
+  if (!/^\d{1,2}$/.test(str)) return null;
+  const n = Number(str);
+  if (!Number.isInteger(n) || n < 1 || n > 99) return null;
+  return String(n).padStart(2, '0');
+}
+
+export function parseVolumeOneBeats(markdown: string): BeatItem[] {
+  const lines = markdown.split(/\r?\n/);
+  const beats: BeatItem[] = [];
+  let currentAct = '';
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    const actMatch = line.match(/^###\s+(第[一二三四五]幕[：:].+)$/);
+    if (actMatch) {
+      currentAct = actMatch[1].trim();
+      continue;
+    }
+    if (!currentAct || !line.startsWith('|')) continue;
+    const cells = line
+      .split('|')
+      .slice(1, -1)
+      .map((c) => c.trim());
+    if (cells.length < 5) continue;
+    const beatNum = Number(cells[0]);
+    if (!Number.isInteger(beatNum) || beatNum < 1 || beatNum > 99) continue;
+
+    const cleanContent = cells[1].replace(/\*\*/g, '');
+    const titleMatch = cells[1].match(/^\*\*([^*]+)\*\*/);
+    const title = titleMatch
+      ? titleMatch[1].trim()
+      : cleanContent.split(/[—－]/)[0].trim();
+
+    beats.push({
+      beat: beatNum,
+      act: currentAct,
+      title,
+      summary: cleanContent,
+      engine: cells[2],
+      clock: cells[3],
+      weightPoint: cells[4],
+    });
+  }
+
+  return beats;
+}
+
+export function stripAsciiWs(text: string): string {
+  return text.replace(/[ \t\r\n\f\v]/g, '');
+}
+
+export function lintChapterDraft(params: {
+  text: string;
+  charMin: number;
+  charMax: number;
+  forbidNames: string[];
+  bannedWords: string[];
+}): DraftLintResult {
+  const { text, charMin, charMax, forbidNames, bannedWords } = params;
+  const charsNoWsStr = stripAsciiWs(text);
+  const charsNoWs = charsNoWsStr.length;
+  const hanziMatches = charsNoWsStr.match(/[\u4e00-\u9fff]/g);
+  const hanzi = hanziMatches ? hanziMatches.length : 0;
+  const hardMax = Math.floor(charMax * 2);
+
+  let lengthStatus: DraftLintResult['lengthStatus'] = 'ok';
+  if (charsNoWs < charMin) {
+    lengthStatus = 'too_short';
+  } else if (charsNoWs <= charMax) {
+    lengthStatus = 'ok';
+  } else if (charsNoWs <= hardMax) {
+    lengthStatus = 'over_tolerance';
+  } else {
+    lengthStatus = 'over_hard';
+  }
+
+  const lines = text.split(/\r?\n/);
+  const hits: LiveHit[] = [];
+
+  const scanList = (words: string[], kind: 'banned' | 'forbid') => {
+    for (const rawWord of words) {
+      const word = rawWord.trim();
+      if (!word) continue;
+      let count = 0;
+      const hitLines: number[] = [];
+      for (let i = 0; i < lines.length; i += 1) {
+        const line = lines[i];
+        if (line.includes(word)) {
+          hitLines.push(i + 1);
+          count += line.split(word).length - 1;
+        }
+      }
+      if (count > 0) {
+        hits.push({ word, kind, count, lines: hitLines });
+      }
+    }
+  };
+
+  scanList(bannedWords, 'banned');
+  scanList(forbidNames, 'forbid');
+
+  let bodyStart = 0;
+  while (bodyStart < lines.length && !lines[bodyStart].trim().startsWith('#')) {
+    bodyStart += 1;
+  }
+  const bodyText = lines.slice(bodyStart + 1).join('\n');
+  const hookPreview = stripAsciiWs(bodyText).slice(-300);
+
+  return {
+    charsNoWs,
+    totalChars: text.length,
+    hanzi,
+    charMin,
+    charMax,
+    hardMax,
+    lengthStatus,
+    hits,
+    hookPreview,
+  };
+}
+
+export function lintChapterCard(
+  markdown: string,
+  forbidNames: string[],
+): CardLintResult {
+  const withoutComments = markdown.replace(/<!--[\s\S]*?-->/g, '');
+  const lines = withoutComments.split(/\r?\n/);
+  const sections: Record<string, string[]> = {};
+  let current = '_preamble';
+
+  for (const line of lines) {
+    const m = line.match(/^##\s+(.+?)\s*$/);
+    if (m) {
+      current = m[1].replace(/\s*[（(][^）)]*[）)]\s*$/, '').trim();
+      if (!sections[current]) sections[current] = [];
+    } else {
+      if (!sections[current]) sections[current] = [];
+      sections[current].push(line);
+    }
+  }
+
+  const required = ['梗概', '出场', '红线', '执行边界与创作自由'];
+  const missingSections = required.filter(
+    (name) => !sections[name] || !sections[name].join('').trim(),
+  );
+
+  const summaryText = (sections['梗概'] ?? []).join('\n');
+  const summaryChars = summaryText.replace(/\s+/g, '').length;
+
+  let summaryStatus: CardLintResult['summaryStatus'] = 'ok';
+  if (summaryChars < 80) summaryStatus = 'too_short';
+  else if (summaryChars < 150) summaryStatus = 'soft_low';
+  else if (summaryChars <= 250) summaryStatus = 'ok';
+  else if (summaryChars <= 600) summaryStatus = 'soft_high';
+  else summaryStatus = 'too_long';
+
+  const outsideRedline = Object.entries(sections)
+    .filter(([sec]) => sec !== '红线')
+    .flatMap(([, secLines]) => secLines.map((l) => l.replace(/\s+/g, '')));
+
+  const forbidHitsOutsideRedline = forbidNames
+    .map((w) => w.trim())
+    .filter((w) => w && outsideRedline.some((l) => l.includes(w)));
+
+  return {
+    summaryChars,
+    summaryStatus,
+    hasPlaceholders: withoutComments.includes('〈'),
+    missingSections,
+    forbidHitsOutsideRedline,
+  };
+}
+
+export function extractPresentCharacters(
+  cardMarkdown: string,
+  characterNames: string[],
+): string[] {
+  const m = cardMarkdown.match(/##\s+出场[\s\S]*?(?=\n##\s+|$)/);
+  const sectionText = m ? m[0] : cardMarkdown;
+  const matched: string[] = [];
+
+  for (const name of characterNames) {
+    const clean = name.replace(/[“”「」]/g, '');
+    if (sectionText.includes(name) || (clean && sectionText.includes(clean))) {
+      matched.push(name);
+    }
+  }
+  return matched;
+}
+
+export function buildChapterCardFromBeats(params: {
+  chapterNum: string;
+  workingTitle: string;
+  selectedBeats: BeatItem[];
+  prevChapterSummary?: string;
+}): string {
+  const { chapterNum, workingTitle, selectedBeats, prevChapterSummary } = params;
+  const title = workingTitle.trim() || `第${chapterNum}章工作标题`;
+  const beatLabels = selectedBeats.map((b) => `拍 ${b.beat}（${b.title}）`);
+  const beatRange =
+    beatLabels.length > 0 ? beatLabels.join(' ＋ ') : '第一卷规划待指定拍';
+
+  const combinedBeatSummary =
+    selectedBeats.length > 0
+      ? selectedBeats.map((b) => b.summary).join('；')
+      : '待结合第一卷规划补充本章核心事件骨头。';
+  const combinedWeight =
+    selectedBeats.length > 0
+      ? selectedBeats.map((b) => b.weightPoint).join('；')
+      : '章末局面形成可观察的不可逆推进。';
+  const combinedEngines =
+    selectedBeats.length > 0
+      ? Array.from(new Set(selectedBeats.map((b) => b.engine))).join(' / ')
+      : '关系与观察';
+
+  const prevPointer = prevChapterSummary
+    ? `承接上一章末状态（${prevChapterSummary}）`
+    : '本卷起始或承接上一章末的现场局面';
+
+  const overviewDraft =
+    `${combinedBeatSummary}。本章围绕${beatRange}推进，过程兼顾生活现场的烟火气、主角主动撬动眼前筹码的选择，以及自然刺入日常的世界异常细节，章末形成「${combinedWeight}」的局面落点。`.slice(
+      0,
+      248,
+    );
+
+  const metaJson = JSON.stringify({
+    artifact_id: `chapter-card-${chapterNum}`,
+    chapter: chapterNum,
+    plan_version: 1,
+    dependencies_complete: false,
+    fact_dependencies: [],
+    dependency_audit: {
+      start_state: false,
+      core_events: false,
+      redlines: false,
+      end_state: false,
+      reviewed_by: 'novel-chapter-planner',
+      source_ref: `outline/第一卷规划.md ${beatRange}`,
+    },
+  });
+
+  return `# 第${chapterNum}章　${title}
+
+<!-- planning-dependencies: ${metaJson} -->
+
+> 规划依据：${prevPointer}→对应${beatRange}，推进至「${combinedWeight}」；须与前章拉开叙事档位与章末收尾形态，禁止连续用夜间独思收尾，深层真相在本章保持零透。
+> 场景发动机：主视角围绕眼前阻力作出主动改写现场筹码的选择（发动机：${combinedEngines}），承受可见代价，并由日常细节刺出一处世界异常；章末停在局面刚变或余波未平处。
+
+## 梗概
+
+${overviewDraft}
+
+## 出场
+
+- 孙可可——本章核心在场视角人物（请按实际拍点增补或调整在场人物）。
+- 梅姨——红砖院货栈掌事（请按实际拍点增删或增补其余在场人物）。
+
+## 红线（≤4 行）
+
+1. 全书常驻：〈废名旧名清单〉
+2. 无色情描写；保持科幻悬疑由细节与逻辑推进，不作空洞设定说教。
+3. 本章专属：不提前泄露后续幕级真相与未知索引来源。
+
+## 执行边界与创作自由
+
+本卡约束分三类：**必须满足**＝红线、固定字段及明确事实；**只规定结果**＝规划依据与场景发动机规定的推进结果，不规定台词、动作顺序或具体场景；**背景参考**＝样例只解释语境，不要求照抄动作、台词或场景。除此之外由写手自定。
+
+**世界观锚点**
+- 2526 年「空而不毁」：四百年预制公寓外墙风化，配给大屏与旧光纤依然运转；居民腕戴登记环，交易用配给点数与电池、净水片等实物，主食称「日块」。
+
+**资料指针**
+- 人物档案集＝projects/001_空心纪元/characters/；一人一卡、全量档案；写手只读「出场」栏实际出场者的人物卡
+- 写破/不写破＝由本卡红线／规划依据逐章裁定
+- 世界观读单＝projects/001_空心纪元/worldbuilding/世界观.md
+- 勿引旧版＝严禁沿用已清理之旧场子、旧版废线与退役废名`;
+}
+
+export function buildDefaultDraftSkeleton(
+  chapterNum: string,
+  title: string,
+): string {
+  const cleanTitle = title.replace(/^第\d+章[\s　]*/, '').trim() || '未命名章节';
+  return `# 第${chapterNum}章　${cleanTitle}\n\n`;
+}

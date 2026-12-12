@@ -1,0 +1,7 @@
+{
+  "close_markers": ["回来了就好", "空车走了", "没有人回头去看", "稳住了"],
+  "reopen_markers": ["出巷口", "贴着河沿走", "过了半个桥面", "眼看要到桥心"],
+  "tail_lines": 8,
+  "head_paras": 3,
+  "pattern": "第{n:02d}章.md"
+}

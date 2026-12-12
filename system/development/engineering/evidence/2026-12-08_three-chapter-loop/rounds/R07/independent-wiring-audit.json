@@ -1,0 +1,141 @@
+{
+  "tool": "independent_wiring_audit",
+  "scope": "票 #109 第 3 问 · 全仓只读调用链 + 三态零阻断 + 报告一致性",
+  "inputs": {
+    "verdict_tool": {
+      "path": "system/development/engineering/evidence/2026-12-08_three-chapter-loop/mechanism/check_mechanism_verdict.py",
+      "sha256": "2aed3580ed73511dd91e31baf546ed4c64ca3baa25b4d8362596f9cf3bb93d19"
+    },
+    "rules": {
+      "sha256": "c09d39d435553d84f8c309f686ab3691bbc3beddd8670a656bfbe87a8d56872d"
+    },
+    "probe_script": {
+      "sha256": "aee1dfce97eedcbca614e2266a7e3c3b62f726669077cdd85f41f7ec56d5b281"
+    },
+    "dispatch": {
+      "sha256": "d2e0c10c7b6769a11bfb04bfd187c9c204650533e9fca27f05ce673dbfc3e690"
+    },
+    "card": "临时目录生成的合规卡（不写入仓库）"
+  },
+  "call_chain": {
+    "production_files_scanned": 128,
+    "test_files_excluded": 26,
+    "strict_in_pipeline": 0,
+    "findings_intercept": 0
+  },
+  "three_states": [
+    {
+      "state": "S1_default_clean",
+      "verdict_rc": 0,
+      "verdict": "PASS",
+      "findings": 0,
+      "non_blocking": true,
+      "dispatch_rc": 0,
+      "dispatch_stdout": "== /var/folders/76/hb_tc0_116xg7x4476lylsqm0000gn/T/tmpv1698qdx/clean_card.md (rc=0) ==\n[PASS] HTML 注释残留: 无非元数据注释（规划依赖元数据按契约保留）\n[PASS] 未知章节标题: 无\n[PASS] 标题行: 第02章 独立审计用临时合规卡\n[PASS] 重复章节标题: 无\n[PASS] 章节「",
+      "pipeline_sha_unchanged": true,
+      "by_prefix": {
+        "A": 0,
+        "B": 0,
+        "C": 0,
+        "D": 0,
+        "E": 0,
+        "F": 0
+      },
+      "checks": [
+        "A 配置显式性",
+        "B 清单完整性",
+        "C 非阻断契约",
+        "D 派工链零接入",
+        "E 交付物冻结",
+        "F 上游拦截风险"
+      ]
+    },
+    {
+      "state": "S2_strict_clean",
+      "verdict_rc": 0,
+      "verdict": "PASS",
+      "findings": 0,
+      "non_blocking": true,
+      "dispatch_rc": 0,
+      "dispatch_stdout": "== /var/folders/76/hb_tc0_116xg7x4476lylsqm0000gn/T/tmpv1698qdx/clean_card.md (rc=0) ==\n[PASS] HTML 注释残留: 无非元数据注释（规划依赖元数据按契约保留）\n[PASS] 未知章节标题: 无\n[PASS] 标题行: 第02章 独立审计用临时合规卡\n[PASS] 重复章节标题: 无\n[PASS] 章节「",
+      "pipeline_sha_unchanged": true,
+      "by_prefix": {
+        "A": 0,
+        "B": 0,
+        "C": 0,
+        "D": 0,
+        "E": 0,
+        "F": 0
+      },
+      "checks": [
+        "A 配置显式性",
+        "B 清单完整性",
+        "C 非阻断契约",
+        "D 派工链零接入",
+        "E 交付物冻结",
+        "F 上游拦截风险"
+      ]
+    },
+    {
+      "state": "S3_default_finding",
+      "verdict_rc": 0,
+      "verdict": "WARN_NON_BLOCKING",
+      "findings": 1,
+      "non_blocking": true,
+      "dispatch_rc": 0,
+      "dispatch_stdout": "== /var/folders/76/hb_tc0_116xg7x4476lylsqm0000gn/T/tmpv1698qdx/clean_card.md (rc=0) ==\n[PASS] HTML 注释残留: 无非元数据注释（规划依赖元数据按契约保留）\n[PASS] 未知章节标题: 无\n[PASS] 标题行: 第02章 独立审计用临时合规卡\n[PASS] 重复章节标题: 无\n[PASS] 章节「",
+      "pipeline_sha_unchanged": true,
+      "by_prefix": {
+        "A": 0,
+        "B": 1,
+        "C": 0,
+        "D": 0,
+        "E": 0,
+        "F": 0
+      },
+      "checks": [
+        "A 配置显式性",
+        "B 清单完整性",
+        "C 非阻断契约",
+        "D 派工链零接入",
+        "E 交付物冻结",
+        "F 上游拦截风险"
+      ]
+    },
+    {
+      "state": "S4_strict_finding",
+      "verdict_rc": 1,
+      "verdict": "WARN_NON_BLOCKING",
+      "findings": 1,
+      "non_blocking": true,
+      "dispatch_rc": 0,
+      "dispatch_stdout": "== /var/folders/76/hb_tc0_116xg7x4476lylsqm0000gn/T/tmpv1698qdx/clean_card.md (rc=0) ==\n[PASS] HTML 注释残留: 无非元数据注释（规划依赖元数据按契约保留）\n[PASS] 未知章节标题: 无\n[PASS] 标题行: 第02章 独立审计用临时合规卡\n[PASS] 重复章节标题: 无\n[PASS] 章节「",
+      "pipeline_sha_unchanged": true,
+      "by_prefix": {
+        "A": 0,
+        "B": 1,
+        "C": 0,
+        "D": 0,
+        "E": 0,
+        "F": 0
+      },
+      "checks": [
+        "A 配置显式性",
+        "B 清单完整性",
+        "C 非阻断契约",
+        "D 派工链零接入",
+        "E 交付物冻结",
+        "F 上游拦截风险"
+      ]
+    }
+  ],
+  "findings": [],
+  "summary": {
+    "total": 0,
+    "by_code": {}
+  },
+  "non_blocking": true,
+  "readonly": true,
+  "strict": false,
+  "verdict": "PASS"
+}

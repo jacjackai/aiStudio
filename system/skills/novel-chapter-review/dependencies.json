@@ -1,0 +1,34 @@
+{
+  "name": "novel-chapter-review",
+  "contract_version": 1,
+  "dependencies": [
+    {
+      "id": "creative-emergence-protocol",
+      "path": "system/creative-emergence-evaluation-protocol.md",
+      "owner": "system",
+      "purpose": "审稿时必读（SKILL.md §3 明文）：涌现识别与规划偏离判定共同语义真源，引用不复制。",
+      "kind": "required"
+    },
+    {
+      "id": "novel-spine-architect.acceptance-reference",
+      "path": "system/skills/novel-spine-architect/references/acceptance.md",
+      "owner": "novel-spine-architect",
+      "purpose": "阅读欲验收参考五问（SKILL.md §2.1 明文「按需参考」），人工诊断补充项，不取代主判据；白名单只收具体文件条目，不做整目录打包。",
+      "kind": "required"
+    },
+    {
+      "id": "novel-dialogue.skill-source",
+      "path": "system/skills/novel-dialogue/SKILL.md",
+      "owner": "novel-dialogue",
+      "purpose": "外部技能（不在本任务五技能集合内）：§5 八项对话验收唯一真源（SKILL.md §2.2 明文调用，本技能不复制其细则）。取该技能目录的 SKILL.md 为真源锚点（白名单只收具体文件条目，不做整目录打包）；声明为 optional：随包可得时自动携带并递归其 dependencies.json 传递闭包，不可得时由客户端预装，闭包解析不阻断。",
+      "kind": "optional"
+    },
+    {
+      "id": "general-acceptance-ten-questions.skill-source",
+      "path": "system/skills/general-acceptance-ten-questions/SKILL.md",
+      "owner": "general-acceptance-ten-questions",
+      "purpose": "外部技能（不在本任务五技能集合内）：通用验收十问现行章节卡制口径（SKILL.md §2.3 明文调用）。取该技能目录的 SKILL.md 为真源锚点；理由同 novel-dialogue：optional＋客户端预装，闭包不阻断。",
+      "kind": "optional"
+    }
+  ]
+}

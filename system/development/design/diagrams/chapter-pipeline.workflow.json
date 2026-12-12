@@ -1,0 +1,39 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "章节编排器流程（章节生命周期）",
+    "locale": "zh-CN",
+    "animation": "trace",
+    "quality_profile": "standard",
+    "output": "chapter-pipeline-flow.html"
+  },
+  "lanes": [
+    { "id": "pipeline", "label": "状态机" },
+    { "id": "writer", "label": "写手交付", "variant": "exception" },
+    { "id": "review", "label": "验收席" }
+  ],
+  "mainPath": ["plan", "preflight", "start", "waitDispatch", "extracted", "waitReview", "check", "gatePass", "committed"],
+  "nodes": [
+    { "id": "plan", "lane": "pipeline", "col": 0, "type": "backend", "label": "规划出卡", "sublabel": "必读清单 A/B", "width": 132 },
+    { "id": "preflight", "lane": "pipeline", "col": 1, "type": "security", "label": "派工前闸", "sublabel": "依赖/记录/常量/登记/审查", "tag": "fail-closed", "width": 132 },
+    { "id": "start", "lane": "pipeline", "col": 2, "type": "backend", "label": "start NN", "sublabel": "append start", "width": 132 },
+    { "id": "waitDispatch", "lane": "writer", "col": 2, "type": "external", "label": "WAIT_DISPATCH", "sublabel": "等交付评论", "width": 132 },
+    { "id": "extracted", "lane": "pipeline", "col": 3, "type": "backend", "label": "resume+extract", "sublabel": "blob 检测+提取", "width": 132 },
+    { "id": "waitReview", "lane": "review", "col": 4, "type": "external", "label": "WAIT_REVIEW", "sublabel": "AI 语义验收", "width": 132 },
+    { "id": "check", "lane": "pipeline", "col": 4, "type": "security", "label": "check NN", "sublabel": "审查+闸", "tag": "gate", "width": 132 },
+    { "id": "gatePass", "lane": "review", "col": 5, "type": "security", "label": "WAIT_VERDICT", "sublabel": "闸 PASS", "width": 132 },
+    { "id": "committed", "lane": "pipeline", "col": 5, "type": "cloud", "label": "committed", "sublabel": "真实 commit", "width": 132 }
+  ],
+  "edges": [
+    { "id": "plan-preflight", "from": "plan", "to": "preflight", "label": "出卡", "variant": "emphasis" },
+    { "id": "preflight-start", "from": "preflight", "to": "start", "label": "pass", "variant": "emphasis" },
+    { "id": "start-waitDispatch", "from": "start", "to": "waitDispatch", "variant": "default" },
+    { "id": "waitDispatch-extracted", "from": "waitDispatch", "to": "extracted", "label": "resume", "variant": "emphasis" },
+    { "id": "extracted-waitReview", "from": "extracted", "to": "waitReview", "variant": "default" },
+    { "id": "waitReview-check", "from": "waitReview", "to": "check", "label": "验收", "variant": "emphasis" },
+    { "id": "check-gatePass", "from": "check", "to": "gatePass", "label": "PASS", "variant": "emphasis" },
+    { "id": "gatePass-committed", "from": "gatePass", "to": "committed", "label": "commit", "variant": "security" }
+  ],
+  "cards": []
+}

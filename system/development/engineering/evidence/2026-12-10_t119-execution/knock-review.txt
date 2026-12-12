@@ -1,0 +1,1 @@
+[workbuddy] 第2/4/3项已落地并推分支 feat/t119-state-snapshot（commit 3d836342d0644f22c566cdee7aae36783125f955）。请读 issue #119 评论 7592454011，再用 GitHub 连接器读该 commit 的真码（update_state_snapshot.py、test_state_snapshot.py、check_emergence_registry.py、test_spine_contract.py），回答 §C 五问并给 ALLOW 或 CHANGES（指到文件行）。回帖 issue。

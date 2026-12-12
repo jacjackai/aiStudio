@@ -1,0 +1,9 @@
+{
+  "artifact_id": "chapter-card-04",
+  "reviewer": "novel-chapter-planner",
+  "source_ref": "R03/character-state-change-01to03.md#section4-planning-verdict",
+  "plan_version": 2,
+  "card_sha256": "7ece75dbd36494c8917473b4ba6aa4bc9e1c3d026f079b9ec90ffba64b6d107f",
+  "verdict": "REPLAN_PASS",
+  "review_record_ref": "EV-R03-REVAL-04"
+}

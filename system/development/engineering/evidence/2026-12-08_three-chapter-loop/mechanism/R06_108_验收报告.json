@@ -1,0 +1,119 @@
+{
+  "verdict": "PASS",
+  "passed": 22,
+  "total": 22,
+  "checks": [
+    {
+      "check": "原 R05 三章 SHA 与 RESULT.md §三 记录一致",
+      "pass": true,
+      "detail": "{'chapter-01.md': 'e83fdd817f7fa82fcba6e6dc377e4465c7e78924c2461a2ce1897186f569ef0a', 'chapter-02.md': 'b263284ca521514ec6e9dcfc5920c1c97ce0440ca97572c83dfb95769adab047', 'chapter-03.md': '12ba1e79cf43426c905998be2d5b76303e9ef0ec1062f9c4495e31c8962ad66c'}"
+    },
+    {
+      "check": "勘误 diff 恰好 3 处（3 删 3 加）",
+      "pass": true,
+      "detail": "{'chapter-01.md': {'minus': 0, 'plus': 0, 'equal_lines': True}, 'chapter-02.md': {'minus': 1, 'plus': 1, 'equal_lines': True}, 'chapter-03.md': {'minus': 2, 'plus': 2, 'equal_lines': True}}"
+    },
+    {
+      "check": "ch01 勘误版与 R05 逐字节一致",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "三章行数未变（未重写章节）",
+      "pass": true,
+      "detail": "{'chapter-01.md': {'minus': 0, 'plus': 0, 'equal_lines': True}, 'chapter-02.md': {'minus': 1, 'plus': 1, 'equal_lines': True}, 'chapter-03.md': {'minus': 2, 'plus': 2, 'equal_lines': True}}"
+    },
+    {
+      "check": "勘误版机检：零禁词／零英文／零重复行",
+      "pass": true,
+      "detail": "{'chapter-01.md': {'banned': [], 'english': [], 'dup': 0}, 'chapter-02.md': {'banned': [], 'english': [], 'dup': 0}, 'chapter-03.md': {'banned': [], 'english': [], 'dup': 0}}"
+    },
+    {
+      "check": "探针默认 rc=0（命中 8 条仍非阻断）",
+      "pass": true,
+      "detail": "rc=0"
+    },
+    {
+      "check": "报告标 non_blocking=True 且 strict 未启用",
+      "pass": true,
+      "detail": "{'non_blocking': True, 'strict': False}"
+    },
+    {
+      "check": "负测试覆盖 #108 点名的 L55/L27/L69 定位",
+      "pass": true,
+      "detail": "[(2, 19, 'P5'), (2, 27, 'P5'), (2, 55, 'P1'), (3, 11, 'P3'), (3, 13, 'P3'), (3, 23, 'P3'), (3, 27, 'P2'), (3, 69, 'P4')]"
+    },
+    {
+      "check": "五类探针全覆盖（P1—P5 各至少 1 条）",
+      "pass": true,
+      "detail": "{'P1': 1, 'P2': 1, 'P3': 3, 'P4': 1, 'P5': 2}"
+    },
+    {
+      "check": "命中一律 severity=candidate（不自动判罚）",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "探针只读零副作用（运行前后三章 SHA 不变）",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "缺参／文件不存在 rc=2 或 3（失败退出路径存在）",
+      "pass": true,
+      "detail": "rc=2 out=[check_factual_continuity] 配置文件不存在: /nonexistent\n"
+    },
+    {
+      "check": "A′ 未接入任何派工阻断链（#108 严禁变相硬闸）",
+      "pass": true,
+      "detail": "[]"
+    },
+    {
+      "check": "B′ 词族／排除词由项目层配置提供（脚本零专名）",
+      "pass": true,
+      "detail": "{'banned_compounds': ['挑担', '铜钱', '戏台', '缎衫', '算盘'], 'root_tokens': ['挑', '担']}"
+    },
+    {
+      "check": "B′ 假阳性受控：P3 恰好 3 条且全为担子相关行",
+      "pass": true,
+      "detail": "[(3, 11), (3, 13), (3, 23)]"
+    },
+    {
+      "check": "配置附 SHA-256 便于追责",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "C′ 回核律已入模板",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "C′ 锚点精确到行号必填",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "C′ 派工前回核字段",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "C′ 并存状态不得压成单一标签",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "C′ 记录服从正文",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "C′ 不重开 R03 READY",
+      "pass": true,
+      "detail": ""
+    }
+  ],
+  "scope": "R05 原快照／R05-errata 勘误版／P1—P5 探针／character-state-change 模板",
+  "note": "只读验收；未改任何生产脚本／正文／状态文件"
+}

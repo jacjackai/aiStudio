@@ -1,0 +1,28 @@
+{
+  "round": "R03",
+  "threshold": 90,
+  "self": {"Q1": 18, "Q2": 17, "Q3": 17, "Q4": 18, "Q5a": 8, "Q5b": 9, "total": 87},
+  "external": {
+    "gpt": {"Q1": 18, "Q2": 17, "Q3": 17, "Q4": 18, "Q5a": 8, "Q5b": 9, "total": 87,
+            "verdict": "READY", "ready": true,
+            "source": "chatgpt.com/c/6b183416-afd0-83ea-a123-8c1b505159f5", "ticket": 103,
+            "thinking_mode": true, "independent": true}
+  },
+  "mechanism_exit": true,
+  "literature_loop_exit": false,
+  "exit": false,
+  "gap": {"self_to_threshold": 3, "gpt_to_threshold": 3},
+  "ready_preconditions": {
+    "文本清洁 REWORK→PASS": "DONE — ch02 introduced / ch03 一箱-old / ch03 重复句 三处已清理，机检零英文残留",
+    "真实规划产物更新及派工闭环 HOLD→已执行": "DONE — 隔离沙盒 13/13 断言通过，001 canon 零写入",
+    "清洁性优化（不构成阻断项）": "DONE — 第04章卡改为保护状态而非规定镜头"
+  },
+  "key_finding": "GPT 判 87/100 · READY，分项与自评逐项一致；Q5b 原 HOLD 解除、001 canon 零写入得到证明。机制验收在此收敛。GPT 明确反对把 90 分当作本轮 READY 阻断条件，并建议若继续提升文学质量应『另立目标，优先攻 Q2 人物独特性与 Q3 对话命中率』。",
+  "loop_decision": "接受 READY（机制线收敛）；用户 90 分是另立的文学质量目标，与 READY 解耦，R04 继续但不重复机制测试、不堆涌现、不为凑分返工前三章",
+  "next_round_focus": [
+    "R04 另立「文学质量」目标：按 GPT 建议专攻 Q2 人物独特性（何欢略通用）与 Q3 对话命中率（少量功能性对白）",
+    "修订前先向 GPT 索取具体句子清单作靶子，避免盲改",
+    "找第二个外部模型（GLM / DeepSeek / Grok）交叉验证，直到双方均 >=90",
+    "不重复规划闭环测试、不再堆涌现案例、不改通用层机制"
+  ]
+}

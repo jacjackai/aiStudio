@@ -1,0 +1,6 @@
+# 集成基线
+target_baseline=a0908e316d015e9a4d31d6d229ecc994de7a2df7
+fix_source=39d319b495075542b1d666199d791b6fb952ac98
+integration_commit=d1406d85c26e7d23710d83823651c3fdccde965a
+branch=integ/issue-44-with-45-fix
+files_changed= 16 files changed, 759 insertions(+), 31 deletions(-)

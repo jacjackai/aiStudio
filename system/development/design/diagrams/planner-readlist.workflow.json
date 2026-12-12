@@ -1,0 +1,173 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "规划席出卡：A/B 必读清单",
+    "locale": "zh-CN",
+    "animation": "trace",
+    "quality_profile": "standard",
+    "output": "planner-readlist-flow.html"
+  },
+  "lanes": [
+    {
+      "id": "laneA",
+      "label": "A 每卡必读"
+    },
+    {
+      "id": "laneB",
+      "label": "B 按需读取",
+      "variant": "exception"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "root",
+      "lane": "laneA",
+      "col": 0,
+      "type": "backend",
+      "label": "规划出卡",
+      "sublabel": "",
+      "width": 120
+    },
+    {
+      "id": "a1",
+      "lane": "laneA",
+      "col": 1,
+      "type": "backend",
+      "label": "A1 卷骨架",
+      "sublabel": "卷骨架+第NN章.md",
+      "width": 128
+    },
+    {
+      "id": "a2",
+      "lane": "laneA",
+      "col": 2,
+      "type": "backend",
+      "label": "A2 状态变化",
+      "sublabel": "state_changes/chapter-NN.md",
+      "width": 256
+    },
+    {
+      "id": "a3",
+      "lane": "laneA",
+      "col": 3,
+      "type": "database",
+      "label": "A3 状态快照",
+      "sublabel": "state-snapshot.json",
+      "width": 120
+    },
+    {
+      "id": "a4",
+      "lane": "laneA",
+      "col": 4,
+      "type": "database",
+      "label": "A4 动态簿记",
+      "sublabel": "planning_state.json + emergence_registry.json",
+      "width": 260
+    },
+    {
+      "id": "a5",
+      "lane": "laneA",
+      "col": 5,
+      "type": "security",
+      "label": "A5 拍+约束",
+      "sublabel": "分卷规划.md(拍清单)",
+      "width": 136
+    },
+    {
+      "id": "b1",
+      "lane": "laneB",
+      "col": 1,
+      "type": "frontend",
+      "label": "B1 世界观",
+      "sublabel": "worldbuilding/*.md",
+      "width": 184
+    },
+    {
+      "id": "b2",
+      "lane": "laneB",
+      "col": 2,
+      "type": "frontend",
+      "label": "B2 人物卡",
+      "sublabel": "characters/*.md",
+      "width": 160
+    },
+    {
+      "id": "b3",
+      "lane": "laneB",
+      "col": 3,
+      "type": "messagebus",
+      "label": "B3 涌现协议",
+      "sublabel": "protocol.md + emergence-registry.md",
+      "width": 260
+    }
+  ],
+  "edges": [
+    {
+      "id": "root-a1",
+      "from": "root",
+      "to": "a1",
+      "variant": "emphasis"
+    },
+    {
+      "id": "a1-a2",
+      "from": "a1",
+      "to": "a2",
+      "variant": "default"
+    },
+    {
+      "id": "a2-a3",
+      "from": "a2",
+      "to": "a3",
+      "variant": "default"
+    },
+    {
+      "id": "a3-a4",
+      "from": "a3",
+      "to": "a4",
+      "variant": "default"
+    },
+    {
+      "id": "a4-a5",
+      "from": "a4",
+      "to": "a5",
+      "variant": "default"
+    },
+    {
+      "id": "root-b1",
+      "from": "root",
+      "to": "b1",
+      "variant": "dashed"
+    },
+    {
+      "id": "b1-b2",
+      "from": "b1",
+      "to": "b2",
+      "variant": "default"
+    },
+    {
+      "id": "b2-b3",
+      "from": "b2",
+      "to": "b3",
+      "variant": "default"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "A 必读",
+      "items": [
+        "每卡读最新版本，不得用摘要代替",
+        "A 类范围未建成台账前不得缩减"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "B 按需",
+      "items": [
+        "每卡重新判断，不以「上一张读过」跳过",
+        "无可靠目录/索引时仍整份读取"
+      ]
+    }
+  ]
+}

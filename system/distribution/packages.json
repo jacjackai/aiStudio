@@ -1,0 +1,674 @@
+{
+  "schema_version": 1,
+  "_comment": [
+    "#85 阶段 3b 唯一载荷声明层（G1/G4/G5，LEAD 判词见 issue #85 评论 7372357527）。",
+    "payload 是正向白名单：未列入的内容一律不下发；目录按 package_spec.RECURSION_* 固定规则展开，deny 只用于剔除载荷目录内明确不下发的开发件（原 install.exclude 的反向差额）。",
+    "perm.policy：modes=逐件登记权限（表必须与载荷一一对应）；exec=命中 glob 的置 0755、其余随真源；source=全部随真源。G2 未裁定，本表按各安装器现行有效行为照录，不改动权限语义。",
+    "landings 里 qoder-legacy 是旧落点，故意不写进 clients.json（G3 未裁定，在册与否不在本轮动）。",
+    "raccoon-runtime 的 on_absent=skip：应用没装就不替它造内部目录。"
+  ],
+  "packages": {
+    "chatgpt-github-connect": {
+      "distribution": "client",
+      "payload": [
+        "SKILL.md",
+        "scripts"
+      ],
+      "perm": {
+        "policy": "exec",
+        "modes": {},
+        "exec_globs": [
+          "scripts/*.py",
+          "scripts/*.sh"
+        ]
+      },
+      "prune": {
+        "mode": "stale",
+        "items": []
+      },
+      "landings": [
+        {
+          "id": "agents-standard",
+          "path": ".agents/skills",
+          "on_absent": "create"
+        },
+        {
+          "id": "qoder-legacy",
+          "path": ".qoder/skills",
+          "on_absent": "create"
+        }
+      ]
+    },
+    "chatgpt-web-composer-inject": {
+      "distribution": "client",
+      "payload": [
+        "SKILL.md",
+        "scripts"
+      ],
+      "perm": {
+        "policy": "exec",
+        "modes": {},
+        "exec_globs": [
+          "scripts/*.py",
+          "scripts/*.sh"
+        ]
+      },
+      "prune": {
+        "mode": "stale",
+        "items": []
+      },
+      "landings": [
+        {
+          "id": "agents-standard",
+          "path": ".agents/skills",
+          "on_absent": "create"
+        },
+        {
+          "id": "qoder-legacy",
+          "path": ".qoder/skills",
+          "on_absent": "create"
+        }
+      ]
+    },
+    "coder": {
+      "distribution": "client",
+      "payload": [
+        "SKILL.md",
+        "agent"
+      ],
+      "perm": {
+        "policy": "modes",
+        "modes": {
+          "SKILL.md": "0644",
+          "agent/coder.py": "0644"
+        },
+        "exec_globs": []
+      },
+      "prune": {
+        "mode": "stale",
+        "items": []
+      },
+      "landings": [
+        {
+          "id": "agents-standard",
+          "path": ".agents/skills",
+          "on_absent": "create"
+        },
+        {
+          "id": "qoder-legacy",
+          "path": ".qoder/skills",
+          "on_absent": "create"
+        }
+      ]
+    },
+    "dev-collab": {
+      "distribution": "client",
+      "payload": [
+        "SKILL.md",
+        "references",
+        "scripts",
+        "source-inventory.md"
+      ],
+      "keep": [
+        "scripts/scheduler/com.jack.nue-wake-watchdog.plist"
+      ],
+      "perm": {
+        "policy": "exec",
+        "modes": {},
+        "exec_globs": [
+          "scripts/*.py",
+          "scripts/*.sh"
+        ]
+      },
+      "prune": {
+        "mode": "stale",
+        "items": []
+      },
+      "landings": [
+        {
+          "id": "agents-standard",
+          "path": ".agents/skills",
+          "on_absent": "create"
+        },
+        {
+          "id": "qoder-legacy",
+          "path": ".qoder/skills",
+          "on_absent": "create"
+        }
+      ]
+    },
+    "evidence-acceptance": {
+      "distribution": "client",
+      "payload": [
+        "SKILL.md"
+      ],
+      "perm": {
+        "policy": "source",
+        "modes": {},
+        "exec_globs": []
+      },
+      "prune": {
+        "mode": "none",
+        "items": []
+      },
+      "landings": [
+        {
+          "id": "agents-standard",
+          "path": ".agents/skills",
+          "on_absent": "create"
+        },
+        {
+          "id": "qoder-legacy",
+          "path": ".qoder/skills",
+          "on_absent": "create"
+        },
+        {
+          "id": "raccoon-runtime",
+          "path": "Library/Application Support/office-raccoon/agent/skills",
+          "on_absent": "skip"
+        }
+      ]
+    },
+    "general-acceptance-ten-questions": {
+      "distribution": "client",
+      "payload": [
+        "SKILL.md"
+      ],
+      "perm": {
+        "policy": "source",
+        "modes": {},
+        "exec_globs": []
+      },
+      "prune": {
+        "mode": "none",
+        "items": []
+      },
+      "landings": [
+        {
+          "id": "agents-standard",
+          "path": ".agents/skills",
+          "on_absent": "create"
+        },
+        {
+          "id": "qoder-legacy",
+          "path": ".qoder/skills",
+          "on_absent": "create"
+        },
+        {
+          "id": "raccoon-runtime",
+          "path": "Library/Application Support/office-raccoon/agent/skills",
+          "on_absent": "skip"
+        }
+      ]
+    },
+    "gpt-web-handoff": {
+      "distribution": "client",
+      "payload": [
+        "SKILL.md",
+        "scripts"
+      ],
+      "perm": {
+        "policy": "exec",
+        "modes": {},
+        "exec_globs": [
+          "scripts/*.sh"
+        ]
+      },
+      "prune": {
+        "mode": "items",
+        "items": [
+          "scripts"
+        ]
+      },
+      "landings": [
+        {
+          "id": "agents-standard",
+          "path": ".agents/skills",
+          "on_absent": "skip"
+        },
+        {
+          "id": "qoder-legacy",
+          "path": ".qoder/skills",
+          "on_absent": "skip"
+        },
+        {
+          "id": "raccoon-runtime",
+          "path": "Library/Application Support/office-raccoon/agent/skills",
+          "on_absent": "skip"
+        }
+      ]
+    },
+    "novel-chapter-collab": {
+      "distribution": "client",
+      "payload": [
+        "SKILL.md",
+        "dependencies.json",
+        "scripts",
+        "templates"
+      ],
+      "deny": [],
+      "perm": {
+        "policy": "exec",
+        "modes": {},
+        "exec_globs": [
+          "scripts/*.sh",
+          "scripts/*.py"
+        ]
+      },
+      "prune": {
+        "mode": "items",
+        "items": [
+          "scripts",
+          "templates"
+        ]
+      },
+      "landings": [
+        {
+          "id": "agents-standard",
+          "path": ".agents/skills",
+          "on_absent": "create"
+        },
+        {
+          "id": "qoder-legacy",
+          "path": ".qoder/skills",
+          "on_absent": "create"
+        },
+        {
+          "id": "raccoon-runtime",
+          "path": "Library/Application Support/office-raccoon/agent/skills",
+          "on_absent": "skip"
+        }
+      ]
+    },
+    "novel-chapter-planner": {
+      "distribution": "client",
+      "payload": [
+        "SKILL.md",
+        "dependencies.json",
+        "scripts"
+      ],
+      "perm": {
+        "policy": "source",
+        "modes": {},
+        "exec_globs": []
+      },
+      "prune": {
+        "mode": "items",
+        "items": [
+          "*"
+        ]
+      },
+      "landings": [
+        {
+          "id": "agents-standard",
+          "path": ".agents/skills",
+          "on_absent": "create"
+        },
+        {
+          "id": "raccoon-runtime",
+          "path": "Library/Application Support/office-raccoon/agent/skills",
+          "on_absent": "skip"
+        }
+      ],
+      "dep_preflight": {
+        "enabled": true,
+        "args": [],
+        "script": "scripts/check_dependencies.py"
+      },
+      "external_closure": "preflight-only"
+    },
+    "novel-chapter-review": {
+      "distribution": "client",
+      "payload": [
+        "SKILL.md",
+        "dependencies.json",
+        "scripts"
+      ],
+      "perm": {
+        "policy": "source",
+        "modes": {},
+        "exec_globs": []
+      },
+      "prune": {
+        "mode": "items",
+        "items": [
+          "scripts"
+        ]
+      },
+      "landings": [
+        {
+          "id": "agents-standard",
+          "path": ".agents/skills",
+          "on_absent": "create"
+        },
+        {
+          "id": "qoder-legacy",
+          "path": ".qoder/skills",
+          "on_absent": "create"
+        },
+        {
+          "id": "raccoon-runtime",
+          "path": "Library/Application Support/office-raccoon/agent/skills",
+          "on_absent": "skip"
+        }
+      ],
+      "dep_preflight": {
+        "enabled": true,
+        "args": [],
+        "script": "scripts/check_dependencies.py"
+      },
+      "external_closure": "preflight-only"
+    },
+    "novel-chapter-writer": {
+      "distribution": "client",
+      "payload": [
+        "SKILL.md",
+        "dependencies.json",
+        "scripts"
+      ],
+      "perm": {
+        "policy": "source",
+        "modes": {},
+        "exec_globs": []
+      },
+      "prune": {
+        "mode": "items",
+        "items": [
+          "scripts"
+        ]
+      },
+      "landings": [
+        {
+          "id": "agents-standard",
+          "path": ".agents/skills",
+          "on_absent": "create"
+        },
+        {
+          "id": "qoder-legacy",
+          "path": ".qoder/skills",
+          "on_absent": "create"
+        },
+        {
+          "id": "raccoon-runtime",
+          "path": "Library/Application Support/office-raccoon/agent/skills",
+          "on_absent": "skip"
+        }
+      ],
+      "dep_preflight": {
+        "enabled": true,
+        "args": [],
+        "script": "scripts/check_dependencies.py"
+      },
+      "external_closure": "preflight-only"
+    },
+    "novel-dialogue": {
+      "distribution": "client",
+      "payload": [
+        "SKILL.md",
+        "templates",
+        "scripts"
+      ],
+      "perm": {
+        "policy": "exec",
+        "modes": {},
+        "exec_globs": [
+          "scripts/*.sh",
+          "scripts/*.py"
+        ]
+      },
+      "prune": {
+        "mode": "items",
+        "items": [
+          "templates",
+          "scripts"
+        ]
+      },
+      "landings": [
+        {
+          "id": "agents-standard",
+          "path": ".agents/skills",
+          "on_absent": "create"
+        },
+        {
+          "id": "qoder-legacy",
+          "path": ".qoder/skills",
+          "on_absent": "create"
+        },
+        {
+          "id": "raccoon-runtime",
+          "path": "Library/Application Support/office-raccoon/agent/skills",
+          "on_absent": "skip"
+        }
+      ]
+    },
+    "novel-spine-architect": {
+      "distribution": "client",
+      "payload": [
+        "SKILL.md",
+        "dependencies.json",
+        "references",
+        "scripts",
+        "templates",
+        "history/decision-index-2026-11-18.md"
+      ],
+      "keep": [
+        "legacy/card-v2-history-20261118.md",
+        "legacy/test_card-20261109.py"
+      ],
+      "perm": {
+        "policy": "source",
+        "modes": {},
+        "exec_globs": []
+      },
+      "prune": {
+        "mode": "items",
+        "items": [
+          "SKILL.md",
+          "references",
+          "scripts",
+          "templates"
+        ]
+      },
+      "landings": [
+        {
+          "id": "agents-standard",
+          "path": ".agents/skills",
+          "on_absent": "create"
+        },
+        {
+          "id": "raccoon-runtime",
+          "path": "Library/Application Support/office-raccoon/agent/skills",
+          "on_absent": "skip"
+        }
+      ],
+      "dep_preflight": {
+        "enabled": true,
+        "args": [
+          "--closure"
+        ],
+        "script": "scripts/check_dependencies.py"
+      },
+      "external_closure": "preflight-only",
+      "notes": "history/decision-index-2026-11-18.md 由 SKILL.md 明确引用，按 #85 评论 7372357527 纳入载荷；legacy/ 不下发"
+    },
+    "opencode-worker": {
+      "distribution": "client",
+      "payload": [
+        "SKILL.md"
+      ],
+      "perm": {
+        "policy": "modes",
+        "modes": {
+          "SKILL.md": "0600"
+        },
+        "exec_globs": []
+      },
+      "prune": {
+        "mode": "stale",
+        "items": []
+      },
+      "landings": [
+        {
+          "id": "agents-standard",
+          "path": ".agents/skills",
+          "on_absent": "create"
+        },
+        {
+          "id": "qoder-legacy",
+          "path": ".qoder/skills",
+          "on_absent": "create"
+        }
+      ]
+    },
+    "skill-edit-sync": {
+      "distribution": "client",
+      "payload": [
+        "SKILL.md",
+        "scripts"
+      ],
+      "deny": [
+        "scripts/test_check_skill_copies.py",
+        "scripts/test_installers.py"
+      ],
+      "perm": {
+        "policy": "exec",
+        "modes": {},
+        "exec_globs": [
+          "scripts/*.sh",
+          "scripts/*.py"
+        ]
+      },
+      "prune": {
+        "mode": "items",
+        "items": [
+          "scripts"
+        ]
+      },
+      "landings": [
+        {
+          "id": "agents-standard",
+          "path": ".agents/skills",
+          "on_absent": "create"
+        },
+        {
+          "id": "qoder-legacy",
+          "path": ".qoder/skills",
+          "on_absent": "create"
+        },
+        {
+          "id": "raccoon-runtime",
+          "path": "Library/Application Support/office-raccoon/agent/skills",
+          "on_absent": "skip"
+        }
+      ]
+    },
+    "teammate": {
+      "distribution": "client",
+      "payload": [
+        "SKILL.md",
+        "scripts"
+      ],
+      "perm": {
+        "policy": "modes",
+        "modes": {
+          "SKILL.md": "0644",
+          "scripts/supervisor_loop.sh": "0755",
+          "scripts/test_supervisor_loop.sh": "0755"
+        },
+        "exec_globs": []
+      },
+      "prune": {
+        "mode": "stale",
+        "items": []
+      },
+      "landings": [
+        {
+          "id": "agents-standard",
+          "path": ".agents/skills",
+          "on_absent": "create"
+        },
+        {
+          "id": "qoder-legacy",
+          "path": ".qoder/skills",
+          "on_absent": "create"
+        }
+      ]
+    },
+    "web-committee": {
+      "distribution": "client",
+      "payload": [
+        "SKILL.md",
+        "scripts"
+      ],
+      "keep": [
+        "scripts/cdp_compat.py.bak_pre_sync",
+        "scripts/web_committee.py.bak_prose_20261001",
+        "scripts/web_committee.py.bak-grokpaywall-20260912-071230"
+      ],
+      "perm": {
+        "policy": "modes",
+        "modes": {
+          "SKILL.md": "0644",
+          "scripts/cdp_compat.py": "0644",
+          "scripts/web_committee.py": "0644",
+          "scripts/web_committee_criteria/A.md": "0644",
+          "scripts/web_committee_criteria/E.md": "0644",
+          "scripts/web_committee_criteria/SEED.md": "0644",
+          "scripts/web_committee_criteria/roles.json": "0644"
+        },
+        "exec_globs": []
+      },
+      "prune": {
+        "mode": "stale",
+        "items": []
+      },
+      "landings": [
+        {
+          "id": "agents-standard",
+          "path": ".agents/skills",
+          "on_absent": "create"
+        },
+        {
+          "id": "qoder-legacy",
+          "path": ".qoder/skills",
+          "on_absent": "create"
+        }
+      ]
+    },
+    "web-llm-probe": {
+      "distribution": "client",
+      "payload": [
+        "SKILL.md",
+        "CHANGELOG.md"
+      ],
+      "perm": {
+        "policy": "modes",
+        "modes": {
+          "CHANGELOG.md": "0644",
+          "SKILL.md": "0600"
+        },
+        "exec_globs": []
+      },
+      "prune": {
+        "mode": "stale",
+        "items": []
+      },
+      "landings": [
+        {
+          "id": "agents-standard",
+          "path": ".agents/skills",
+          "on_absent": "create"
+        },
+        {
+          "id": "qoder-legacy",
+          "path": ".qoder/skills",
+          "on_absent": "create"
+        }
+      ]
+    },
+    "person-calibrate": {
+      "distribution": "none",
+      "notes": "有 SKILL.md 但没有安装器。#85 评论 7372357527 明确它不得借补齐 18 行顺带纳入：入册与分发资格须 LEAD 单独裁定，未裁定前 skillctl install/verify 一律拒绝，不当普通全包技能。"
+    }
+  }
+}

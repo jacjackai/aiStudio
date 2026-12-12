@@ -1,0 +1,183 @@
+{
+  "test": "R03-closed-loop-real-planning-pipeline",
+  "purpose": "回应 GPT R02 判词 Q5b：证明真实规划产物更新/失效传播/下一章派工闭环可执行（隔离环境，不写 001 canon）",
+  "isolation": {
+    "sandbox": "system/development/engineering/evidence/2026-12-08_three-chapter-loop/rounds/R03/sandbox",
+    "state_path": "system/development/engineering/evidence/2026-12-08_three-chapter-loop/rounds/R03/sandbox/planning_state.json",
+    "card_path": "system/development/engineering/evidence/2026-12-08_three-chapter-loop/rounds/R03/sandbox/第04章.md",
+    "canon_path": "projects/001_空心纪元/ledger/planning_state.json",
+    "canon_write": "NONE — 仅只读算 SHA"
+  },
+  "real_scripts": [
+    "system/review/check_planning_dependencies.py",
+    "system/review/refresh_planning_artifact.py"
+  ],
+  "steps": [
+    {
+      "label": "前置闸 check_planning_dependencies（STALE／版本未复核，应 BLOCKED）",
+      "cmd": "python3 /Users/jack/myProject/gpt-novel/system/review/check_planning_dependencies.py --state /Users/jack/myProject/gpt-novel/system/development/engineering/evidence/2026-12-08_three-chapter-loop/rounds/R03/sandbox/planning_state.json --card /Users/jack/myProject/gpt-novel/system/development/engineering/evidence/2026-12-08_three-chapter-loop/rounds/R03/sandbox/第04章.md --chapter 04",
+      "rc": 2,
+      "expect_rc": 2,
+      "stdout": "[BLOCKED] 章节卡已标记 STALE: chapter-card-04\n[BLOCKED] 规划版本已变化且未完成兼容性复核\nBLOCKED",
+      "stderr": ""
+    },
+    {
+      "label": "refresh_planning_artifact（STALE → ACTIVE）",
+      "cmd": "python3 /Users/jack/myProject/gpt-novel/system/review/refresh_planning_artifact.py --state /Users/jack/myProject/gpt-novel/system/development/engineering/evidence/2026-12-08_three-chapter-loop/rounds/R03/sandbox/planning_state.json --card /Users/jack/myProject/gpt-novel/system/development/engineering/evidence/2026-12-08_three-chapter-loop/rounds/R03/sandbox/第04章.md --artifact-id chapter-card-04 --reviewer novel-chapter-planner --source-ref R03/character-state-change-01to03.md#section4-planning-verdict --review-record /Users/jack/myProject/gpt-novel/system/development/engineering/evidence/2026-12-08_three-chapter-loop/rounds/R03/sandbox/review_record.json",
+      "rc": 0,
+      "expect_rc": 0,
+      "stdout": "[ACTIVE] chapter-card-04 plan_version=2",
+      "stderr": ""
+    },
+    {
+      "label": "后置闸 check_planning_dependencies（应 PASS）",
+      "cmd": "python3 /Users/jack/myProject/gpt-novel/system/review/check_planning_dependencies.py --state /Users/jack/myProject/gpt-novel/system/development/engineering/evidence/2026-12-08_three-chapter-loop/rounds/R03/sandbox/planning_state.json --card /Users/jack/myProject/gpt-novel/system/development/engineering/evidence/2026-12-08_three-chapter-loop/rounds/R03/sandbox/第04章.md --chapter 04",
+      "rc": 0,
+      "expect_rc": 0,
+      "stdout": "PASS — 事实依赖与规划版本可派工",
+      "stderr": ""
+    }
+  ],
+  "assertions": [
+    {
+      "name": "前置闸因 STALE 阻断",
+      "pass": true,
+      "detail": [
+        "[BLOCKED] 章节卡已标记 STALE: chapter-card-04",
+        "[BLOCKED] 规划版本已变化且未完成兼容性复核",
+        "BLOCKED"
+      ]
+    },
+    {
+      "name": "前置闸因规划版本变化未复核阻断",
+      "pass": true,
+      "detail": [
+        "[BLOCKED] 章节卡已标记 STALE: chapter-card-04",
+        "[BLOCKED] 规划版本已变化且未完成兼容性复核",
+        "BLOCKED"
+      ]
+    },
+    {
+      "name": "refresh 输出 [ACTIVE] 且 plan_version=2",
+      "pass": true
+    },
+    {
+      "name": "后置闸 PASS 可派工",
+      "pass": true
+    },
+    {
+      "name": "plan_version 提升至 2",
+      "pass": true
+    },
+    {
+      "name": "涌现事实两条入账且为 accepted_fact",
+      "pass": true
+    },
+    {
+      "name": "chapter-card-04 恢复 active",
+      "pass": true
+    },
+    {
+      "name": "STALE 原因已清除",
+      "pass": true
+    },
+    {
+      "name": "compatibility_review.method=planner_revalidation",
+      "pass": true
+    },
+    {
+      "name": "validated_card_sha256 与实际卡片一致（内容未漂移）",
+      "pass": true
+    },
+    {
+      "name": "卡片 plan_version 与 state 同步为 2",
+      "pass": true
+    },
+    {
+      "name": "其余历史卡仍 STALE（失效传播真实、逐张推进）",
+      "pass": true
+    },
+    {
+      "name": "001 canon 零写入（前后 SHA 一致）",
+      "pass": true,
+      "detail": {
+        "before": "8e0b735d1bf4210645b90d9b0d190c82741c381e6a139cd41da6433df52e177b",
+        "after": "8e0b735d1bf4210645b90d9b0d190c82741c381e6a139cd41da6433df52e177b"
+      }
+    }
+  ],
+  "canon_sha_before": "8e0b735d1bf4210645b90d9b0d190c82741c381e6a139cd41da6433df52e177b",
+  "constructed": {
+    "plan_version": 2,
+    "emergent_facts": [
+      "E-R03-01",
+      "E-R03-02"
+    ],
+    "stale_artifacts": [
+      "chapter-card-01",
+      "chapter-card-02",
+      "chapter-card-03",
+      "chapter-card-04"
+    ],
+    "verdict_map": [
+      {
+        "change": "E3 可可欠阿萍一句软话（关系债）",
+        "verdict": "MODIFY",
+        "target": "chapter-card-04"
+      },
+      {
+        "change": "E2 可可形成观察动机",
+        "verdict": "MODIFY",
+        "target": "chapter-card-04"
+      },
+      {
+        "change": "E1 灰鸟",
+        "verdict": "KEEP",
+        "target": null
+      },
+      {
+        "change": "ch02「规矩清清楚楚让人踏实」过早判断",
+        "verdict": "INVALIDATE",
+        "target": null
+      }
+    ],
+    "pre_card_sha256": "7ece75dbd36494c8917473b4ba6aa4bc9e1c3d026f079b9ec90ffba64b6d107f",
+    "evidence_ref": "EV-R03-REVAL-04"
+  },
+  "after": {
+    "plan_version": 2,
+    "emergent_facts_present": true,
+    "chapter-card-04_status": "active",
+    "stale_reason_cleared": true,
+    "compatibility_review": {
+      "status": "compatible",
+      "reviewed_against_version": 2,
+      "method": "planner_revalidation",
+      "reviewed_by": "novel-chapter-planner",
+      "source_ref": "R03/character-state-change-01to03.md#section4-planning-verdict",
+      "review_record_ref": "EV-R03-REVAL-04",
+      "reviewed_card_sha256": "7ece75dbd36494c8917473b4ba6aa4bc9e1c3d026f079b9ec90ffba64b6d107f",
+      "validated_card_sha256": "e67a3dde5dc3482407780f318c9b7dbe6f63275f15576aff630fffc595985836"
+    },
+    "card_meta_plan_version": 2,
+    "card_meta_dependency_audit": {
+      "start_state": true,
+      "core_events": true,
+      "redlines": true,
+      "end_state": true,
+      "reviewed_by": "novel-chapter-planner",
+      "source_ref": "R03/character-state-change-01to03.md#section4-planning-verdict"
+    },
+    "validated_card_sha256_matches": true,
+    "other_cards_still_stale": [
+      "chapter-card-01",
+      "chapter-card-02",
+      "chapter-card-03"
+    ],
+    "decisions": 1
+  },
+  "canon_sha_after": "8e0b735d1bf4210645b90d9b0d190c82741c381e6a139cd41da6433df52e177b",
+  "all_pass": true,
+  "assertion_count": 13,
+  "passed_count": 13
+}

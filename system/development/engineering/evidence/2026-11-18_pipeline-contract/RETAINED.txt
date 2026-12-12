@@ -1,0 +1,37 @@
+# 应保留件清单（必需路径集合）——LEAD 裁定 #83 comment 7353489720 收尾要求 1
+# 语义：本清单逐件是「缺失即 FAIL」的证据本体，路径相对本目录。
+#   与 MANIFEST.sha256.txt 的分工：MANIFEST 记退役前 193 件的原始 SHA（含本应删除的件），
+#   本清单只圈出其中被裁定保留的 31 件——只有这 31 件必须存在且 SHA 与 MANIFEST 一致。
+#   其余 162 件按裁定本就应删除，不得设为必需。
+# 数量由 scripts/check_retired_paths.sh 里的 EXPECTED_RETAINED=31 硬断言，删行即 FAIL。
+trace-r10-lifecycle/REPORT_LIFECYCLE-01.md
+trace-r10-lifecycle/production-after.txt
+trace-r10-lifecycle/r1b-before-events.jsonl
+trace-r10-lifecycle/ring2-manuscript-review-v2.md
+trace-r10-lifecycle/ring2-manuscript-review.md
+trace-r10-lifecycle/ring2-prose-mismatch.md
+trace-r11-acceptance/REPORT_SECTION3.md
+trace-r11-acceptance/acceptance-record.md
+trace-r11-acceptance/positive-events.jsonl
+trace-r11-acceptance/positive-evidence.json
+trace-r11-acceptance/production-after.txt
+trace-r12-fullchain/REPORT_LC3-FULLCHAIN.md
+trace-r12-fullchain/acceptance-record.md
+trace-r12-fullchain/card-freeze.json
+trace-r12-fullchain/card-integrity-check-v3.md
+trace-r12-fullchain/events-final.jsonl
+trace-r12-fullchain/frozen-card.md
+trace-r12-fullchain/production-after.txt
+trace-r12-fullchain/ring2-freeze-verdict.md
+trace-r13-integration/REPORT_INTEGRATION.md
+trace-r13-integration/integration-meta.txt
+trace-r13-integration/reg-rec.json
+trace-r13-integration/reg2/REG-N2-REPORT.md
+trace-r9-gchain/REPORT_G-CHAIN-CLOSURE.md
+trace-r9-gchain/REPORT_G-CHAIN.md
+trace-r9-gchain/events-after.jsonl
+trace-r9-gchain/frozen-baseline-verify.md
+trace-r9-gchain/production-baseline.txt
+trace-r9-gchain/ring1-writer.md
+trace-r9-gchain/ring4-collab.md
+trace-r9-gchain/teg4_chain_rec.json

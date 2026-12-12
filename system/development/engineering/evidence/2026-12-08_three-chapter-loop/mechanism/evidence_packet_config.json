@@ -1,0 +1,30 @@
+{
+  "_comment": "作品层取值（R06 同源证据包）。通用脚本 system/review/check_evidence_packet.py 不含任何作品值。",
+  "required_sections": [
+    "五问评分卡",
+    "世界观设定摘要",
+    "章节卡",
+    "人物设定摘要",
+    "人物状态变化记录",
+    "第04章",
+    "规划闭环证据",
+    "待审三章正文"
+  ],
+  "_forbidden_note": "只查机读的分数/判词字段，不查自然语言声明——『本材料不含任何既有评分』这类否定声明由人读，机器不得据关键词误判为泄漏（R06 实测曾误报）。",
+  "forbidden_patterns": [
+    "\\b\\d{2,3}/100\\b",
+    "GPT\\s*\\d{2}",
+    "GLM\\s*\\d{2}",
+    "verdict_note",
+    "five_question_v1",
+    "confidence",
+    "\"total\"\\s*:",
+    "外部判词"
+  ],
+  "chapter_section_regex": "^### 第0([123])章（待审正文）\\s*$",
+  "chapter_files": {
+    "1": "chapter-01.md",
+    "2": "chapter-02.md",
+    "3": "chapter-03.md"
+  }
+}

@@ -1,0 +1,690 @@
+import express from 'express';
+import { execFile } from 'node:child_process';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import {
+  extractEmbeddedReviewData,
+  parseCharacterMarkdown,
+  resolveSafeRepoPath,
+} from './src/lib/workspaceParser.ts';
+import {
+  normalizeChapterNum,
+  parseVolumeOneBeats,
+  stripAsciiWs,
+} from './src/lib/studioRules.ts';
+
+const execFileAsync = promisify(execFile);
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const REPO_ROOT = __dirname;
+const PORT = 3000;
+const PROJECT_REL = 'projects/001_空心纪元';
+const CONFIG_REL = `${PROJECT_REL}/ledger/pipeline_config.json`;
+const CARDS_REL = `${PROJECT_REL}/outline/章节卡`;
+const DRAFTS_REL = `${PROJECT_REL}/manuscript/第一卷`;
+
+interface DocEntry {
+  id: string;
+  title: string;
+  group: string;
+  path: string;
+  description: string;
+}
+
+const CURATED_DOCS: DocEntry[] = [
+  {
+    id: 'status',
+    title: '项目状态声明 (STATUS)',
+    group: '项目权威文档',
+    path: 'projects/001_空心纪元/STATUS.md',
+    description: '《空心纪元》当前版本与机制的唯一权威声明',
+  },
+  {
+    id: 'vol1-plan',
+    title: '第一卷规划与拍点蓝图',
+    group: '项目权威文档',
+    path: 'projects/001_空心纪元/outline/第一卷规划.md',
+    description: '第一卷《白水镇·配给裂口》四幕十六拍故事蓝图',
+  },
+  {
+    id: 'book-structure',
+    title: '全书结构',
+    group: '项目权威文档',
+    path: 'projects/001_空心纪元/outline/全书结构.md',
+    description: '六阶段旅程、悬疑揭示层次与跨卷承诺',
+  },
+  {
+    id: 'worldbuilding',
+    title: '世界观与三层底盘',
+    group: '项目权威文档',
+    path: 'projects/001_空心纪元/worldbuilding/世界观.md',
+    description: '世界规则、历史、势力与白水镇地理设定',
+  },
+  {
+    id: 'author-rulings',
+    title: '作者裁定录',
+    group: '项目权威文档',
+    path: 'projects/001_空心纪元/作者裁定录.md',
+    description: '作者原话与关键设定裁定记录',
+  },
+  {
+    id: 'acceptance-vars',
+    title: '验收变量与标尺',
+    group: '项目权威文档',
+    path: 'projects/001_空心纪元/验收变量.md',
+    description: '每章验收取值、字数与禁词规则',
+  },
+  {
+    id: 'repo-overview',
+    title: '仓库总览',
+    group: '系统与协作规范',
+    path: 'system/repository-overview.md',
+    description: 'gpt-novel 仓库目录结构与维护原则',
+  },
+  {
+    id: 'collab',
+    title: '跨席协作契约 (COLLAB)',
+    group: '系统与协作规范',
+    path: 'system/COLLAB.md',
+    description: '总线布局、任务票与回执协议',
+  },
+  {
+    id: 'writing-rules',
+    title: '通用写作总则',
+    group: '系统与协作规范',
+    path: 'system/writing-rules.md',
+    description: '通用文学性要求与章节创作规范',
+  },
+  {
+    id: 'seat-ops',
+    title: '席位运维手册',
+    group: '系统与协作规范',
+    path: 'system/seat-operations-manual.md',
+    description: '通道配方、环境事实与故障处置',
+  },
+];
+
+async function readTextSafe(relPath: string): Promise<string | null> {
+  const safePath = resolveSafeRepoPath(REPO_ROOT, relPath);
+  if (!safePath) return null;
+  try {
+    return await fs.readFile(safePath, 'utf-8');
+  } catch {
+    return null;
+  }
+}
+
+async function listDirSafe(relDir: string): Promise<string[]> {
+  const safePath = resolveSafeRepoPath(REPO_ROOT, relDir);
+  if (!safePath) return [];
+  try {
+    return await fs.readdir(safePath);
+  } catch {
+    return [];
+  }
+}
+
+async function startServer() {
+  const app = express();
+  app.use(express.json());
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, workspace: 'gpt-novel', port: PORT });
+  });
+
+  app.get('/api/workspace', async (_req, res) => {
+    try {
+      const [
+        pipelineRaw,
+        statusRaw,
+        charFiles,
+        skillEntries,
+        taskFiles,
+        draftFiles,
+      ] = await Promise.all([
+        readTextSafe('projects/001_空心纪元/ledger/pipeline_config.json'),
+        readTextSafe('projects/001_空心纪元/STATUS.md'),
+        listDirSafe('projects/001_空心纪元/characters'),
+        listDirSafe('system/skills'),
+        listDirSafe('.collab/tasks'),
+        listDirSafe(DRAFTS_REL),
+      ]);
+
+      let pipelineConfig: Record<string, unknown> = {};
+      if (pipelineRaw) {
+        try {
+          pipelineConfig = JSON.parse(pipelineRaw);
+        } catch {
+          pipelineConfig = {};
+        }
+      }
+
+      const characterCount = charFiles.filter(
+        (f) => f.endsWith('.md') && f !== 'README.md',
+      ).length;
+      const skillCount = skillEntries.filter((f) => !f.startsWith('.')).length;
+      const collabTaskCount = taskFiles.filter((f) => f.endsWith('.md')).length;
+      const archivedChapters = draftFiles.filter((f) =>
+        /^第\d{2}章\.md$/.test(f),
+      ).length;
+
+      res.json({
+        projectTitle: '《空心纪元》',
+        projectCode: '001',
+        genre: '女频 · 科幻末世 · 悬疑推理 · 群像无 CP',
+        era: '约 2526 年',
+        pipelineConfig,
+        statusMarkdown: statusRaw ?? '',
+        counts: {
+          characters: characterCount,
+          skills: skillCount,
+          collabTasks: collabTaskCount,
+          archivedChapters,
+        },
+        diagrams: [
+          {
+            id: 'chapter-pipeline',
+            title: '章节编排器流程（章节生命周期）',
+            url: '/diagrams/chapter-pipeline-flow.html',
+          },
+          {
+            id: 'planner-readlist',
+            title: '章节规划器读单流程',
+            url: '/diagrams/planner-readlist-flow.html',
+          },
+        ],
+      });
+    } catch (error) {
+      console.error('Failed to load workspace overview:', error);
+      res.status(500).json({ error: '无法读取工作区概况' });
+    }
+  });
+
+  app.get('/api/characters', async (_req, res) => {
+    try {
+      const files = await listDirSafe('projects/001_空心纪元/characters');
+      const mdFiles = files
+        .filter((f) => f.endsWith('.md') && f !== 'README.md')
+        .sort((a, b) => a.localeCompare(b, 'zh-CN'));
+
+      const characters = await Promise.all(
+        mdFiles.map(async (filename) => {
+          const raw = await readTextSafe(
+            `projects/001_空心纪元/characters/${filename}`,
+          );
+          return parseCharacterMarkdown(filename, raw ?? '');
+        }),
+      );
+
+      res.json({ characters });
+    } catch (error) {
+      console.error('Failed to load characters:', error);
+      res.status(500).json({ error: '无法读取人物档案目录' });
+    }
+  });
+
+  app.get('/api/chapters', async (_req, res) => {
+    try {
+      const draftFiles = (await listDirSafe(DRAFTS_REL))
+        .filter((f) => /^第\d{2}章\.md$/.test(f))
+        .sort();
+
+      const liveChapters = (
+        await Promise.all(
+          draftFiles.map(async (file) => {
+            const m = file.match(/^第(\d{2})章\.md$/);
+            if (!m) return null;
+            const num = m[1];
+            const draftPath = `${DRAFTS_REL}/${file}`;
+            const cardPath = `${CARDS_REL}/第${num}章.md`;
+            const [raw, cardRaw] = await Promise.all([
+              readTextSafe(draftPath),
+              readTextSafe(cardPath),
+            ]);
+            if (!raw) return null;
+
+            const lines = raw.split(/\r?\n/);
+            const headingMatch = raw.match(/^#\s+(.+)$/m);
+            const title = headingMatch
+              ? headingMatch[1].trim()
+              : `第${num}章`;
+            const parasData = lines
+              .map((text, idx) => ({ line: idx + 1, text: text.trim() }))
+              .filter((p) => p.text.length > 0);
+            const chars = stripAsciiWs(raw).length;
+
+            return {
+              n: Number(num),
+              label: `CH-${num}`,
+              title,
+              chars,
+              lines: lines.length,
+              paras: parasData.length,
+              paras_data: parasData,
+              card: cardRaw ?? '（暂无对应章节卡）',
+              author: '现行第一卷定稿',
+              verified: '2026-12-12 重塑基线',
+              path: draftPath,
+              card_path: cardRaw ? cardPath : '—',
+            };
+          }),
+        )
+      ).filter((item): item is NonNullable<typeof item> => item !== null);
+
+      res.json({
+        archivedNotice:
+          '当前展示第一卷现行重塑正文（已同步章节卡与逐行文本），可直接点击行号做逐句批注与导出。',
+        chapters: liveChapters,
+      });
+    } catch (error) {
+      console.error('Failed to load chapters:', error);
+      res.status(500).json({ error: '无法读取章节数据' });
+    }
+  });
+
+  app.get('/api/docs-index', async (_req, res) => {
+    try {
+      const taskFiles = (await listDirSafe('.collab/tasks'))
+        .filter((f) => f.endsWith('.md'))
+        .sort();
+      const collabEntries: DocEntry[] = taskFiles.map((file) => ({
+        id: `task-${file}`,
+        title: file.replace(/\.md$/, ''),
+        group: '协作总线任务票 (.collab/tasks)',
+        path: `.collab/tasks/${file}`,
+        description: '双席协作任务与状态记录',
+      }));
+
+      res.json({
+        docs: [...CURATED_DOCS, ...collabEntries],
+      });
+    } catch (error) {
+      console.error('Failed to build docs index:', error);
+      res.status(500).json({ error: '无法获取文档索引' });
+    }
+  });
+
+  app.get('/api/docs', async (req, res) => {
+    const requestedPath =
+      typeof req.query.path === 'string' ? req.query.path : '';
+    const safePath = resolveSafeRepoPath(REPO_ROOT, requestedPath);
+    if (!safePath) {
+      res.status(400).json({ error: '无效或受限的文件路径' });
+      return;
+    }
+    try {
+      const content = await fs.readFile(safePath, 'utf-8');
+      res.json({ path: requestedPath, content });
+    } catch {
+      res.status(404).json({ error: '未找到目标文档' });
+    }
+  });
+
+  async function loadPipelineConfig() {
+    const raw = await readTextSafe(CONFIG_REL);
+    if (!raw) return {};
+    try {
+      return JSON.parse(raw) as Record<string, unknown>;
+    } catch {
+      return {};
+    }
+  }
+
+  async function runPythonScript(args: string[]) {
+    try {
+      const { stdout, stderr } = await execFileAsync('python3', args, {
+        cwd: REPO_ROOT,
+        timeout: 15000,
+        maxBuffer: 1024 * 1024,
+      });
+      return { exitCode: 0, stdout, stderr };
+    } catch (err: unknown) {
+      const e = err as {
+        code?: number | string;
+        stdout?: string;
+        stderr?: string;
+        message?: string;
+      };
+      return {
+        exitCode: typeof e.code === 'number' ? e.code : 1,
+        stdout: e.stdout ?? '',
+        stderr: e.stderr ?? e.message ?? '',
+      };
+    }
+  }
+
+  app.get('/api/studio/beats', async (_req, res) => {
+    try {
+      const planRaw = await readTextSafe(
+        `${PROJECT_REL}/outline/第一卷规划.md`,
+      );
+      const beats = planRaw ? parseVolumeOneBeats(planRaw) : [];
+      res.json({ beats });
+    } catch (error) {
+      console.error('Failed to parse beats:', error);
+      res.status(500).json({ error: '无法解析第一卷规划拍点' });
+    }
+  });
+
+  app.get('/api/studio/chapters', async (_req, res) => {
+    try {
+      const [cardFiles, draftFiles] = await Promise.all([
+        listDirSafe(CARDS_REL),
+        listDirSafe(DRAFTS_REL),
+      ]);
+
+      const chapterNums = new Set<string>();
+      for (const f of [...cardFiles, ...draftFiles]) {
+        const m = f.match(/^第(\d{2})章\.md$/);
+        if (m) chapterNums.add(m[1]);
+      }
+
+      const items = await Promise.all(
+        Array.from(chapterNums)
+          .sort()
+          .map(async (num) => {
+            const cardPath = `${CARDS_REL}/第${num}章.md`;
+            const draftPath = `${DRAFTS_REL}/第${num}章.md`;
+            const [cardRaw, draftRaw] = await Promise.all([
+              readTextSafe(cardPath),
+              readTextSafe(draftPath),
+            ]);
+
+            const headingSource = draftRaw ?? cardRaw ?? '';
+            const headingMatch = headingSource.match(/^#\s+(.+)$/m);
+            const title = headingMatch
+              ? headingMatch[1].trim()
+              : `第${num}章`;
+
+            return {
+              chapterNum: num,
+              title,
+              hasCard: cardRaw !== null,
+              hasDraft: draftRaw !== null,
+              draftChars: draftRaw ? stripAsciiWs(draftRaw).length : 0,
+            };
+          }),
+      );
+
+      res.json({ chapters: items });
+    } catch (error) {
+      console.error('Failed to list studio chapters:', error);
+      res.status(500).json({ error: '无法列出工作台章节' });
+    }
+  });
+
+  app.get('/api/studio/chapter/:num', async (req, res) => {
+    const num = normalizeChapterNum(req.params.num);
+    if (!num) {
+      res.status(400).json({ error: '章号必须为 01 到 99 之间的数字' });
+      return;
+    }
+    const cardPath = `${CARDS_REL}/第${num}章.md`;
+    const draftPath = `${DRAFTS_REL}/第${num}章.md`;
+    const [cardContent, draftContent] = await Promise.all([
+      readTextSafe(cardPath),
+      readTextSafe(draftPath),
+    ]);
+    res.json({
+      chapterNum: num,
+      cardPath,
+      draftPath,
+      hasCard: cardContent !== null,
+      hasDraft: draftContent !== null,
+      cardContent: cardContent ?? '',
+      draftContent: draftContent ?? '',
+    });
+  });
+
+  app.put('/api/studio/chapter/:num/card', async (req, res) => {
+    const num = normalizeChapterNum(req.params.num);
+    if (!num) {
+      res.status(400).json({ error: '章号必须为 01 到 99 之间的数字' });
+      return;
+    }
+    const content = req.body?.content;
+    const autoPrefill = Boolean(req.body?.autoPrefill);
+    if (typeof content !== 'string' || content.length > 200_000) {
+      res.status(400).json({ error: '无效的章节卡文本内容' });
+      return;
+    }
+
+    const cardRel = `${CARDS_REL}/第${num}章.md`;
+    const safeCardPath = resolveSafeRepoPath(REPO_ROOT, cardRel);
+    if (!safeCardPath) {
+      res.status(400).json({ error: '受限的文件路径' });
+      return;
+    }
+
+    try {
+      await fs.mkdir(path.dirname(safeCardPath), { recursive: true });
+      await fs.writeFile(safeCardPath, content, 'utf-8');
+
+      let finalContent = content;
+      let prefillNote = '';
+      if (autoPrefill) {
+        const prefillRes = await runPythonScript([
+          'system/review/prefill_card_constants.py',
+          cardRel,
+          '--config',
+          CONFIG_REL,
+        ]);
+        prefillNote = (prefillRes.stdout || prefillRes.stderr).trim();
+        finalContent = await fs.readFile(safeCardPath, 'utf-8');
+      }
+
+      res.json({
+        ok: true,
+        chapterNum: num,
+        path: cardRel,
+        content: finalContent,
+        prefillNote,
+      });
+    } catch (error) {
+      console.error('Failed to save chapter card:', error);
+      res.status(500).json({ error: '保存章节卡文件失败' });
+    }
+  });
+
+  app.put('/api/studio/chapter/:num/draft', async (req, res) => {
+    const num = normalizeChapterNum(req.params.num);
+    if (!num) {
+      res.status(400).json({ error: '章号必须为 01 到 99 之间的数字' });
+      return;
+    }
+    const content = req.body?.content;
+    if (typeof content !== 'string' || content.length > 500_000) {
+      res.status(400).json({ error: '无效的正文草稿内容' });
+      return;
+    }
+
+    const draftRel = `${DRAFTS_REL}/第${num}章.md`;
+    const safeDraftPath = resolveSafeRepoPath(REPO_ROOT, draftRel);
+    if (!safeDraftPath) {
+      res.status(400).json({ error: '受限的文件路径' });
+      return;
+    }
+
+    try {
+      await fs.mkdir(path.dirname(safeDraftPath), { recursive: true });
+      await fs.writeFile(safeDraftPath, content, 'utf-8');
+      res.json({
+        ok: true,
+        chapterNum: num,
+        path: draftRel,
+        charsNoWs: stripAsciiWs(content).length,
+      });
+    } catch (error) {
+      console.error('Failed to save chapter draft:', error);
+      res.status(500).json({ error: '保存正文草稿文件失败' });
+    }
+  });
+
+  app.post('/api/studio/chapter/:num/prefill-constants', async (req, res) => {
+    const num = normalizeChapterNum(req.params.num);
+    if (!num) {
+      res.status(400).json({ error: '章号必须为 01 到 99' });
+      return;
+    }
+    const cardRel = `${CARDS_REL}/第${num}章.md`;
+    const safeCardPath = resolveSafeRepoPath(REPO_ROOT, cardRel);
+    if (!safeCardPath) {
+      res.status(400).json({ error: '受限的路径' });
+      return;
+    }
+    try {
+      await fs.access(safeCardPath);
+    } catch {
+      res.status(404).json({ error: '请先保存章节卡后再填充常量' });
+      return;
+    }
+
+    const runRes = await runPythonScript([
+      'system/review/prefill_card_constants.py',
+      cardRel,
+      '--config',
+      CONFIG_REL,
+    ]);
+    const updatedContent = await fs.readFile(safeCardPath, 'utf-8');
+    res.json({
+      exitCode: runRes.exitCode,
+      output: (runRes.stdout || runRes.stderr).trim(),
+      content: updatedContent,
+    });
+  });
+
+  app.post('/api/studio/chapter/:num/check-card', async (req, res) => {
+    const num = normalizeChapterNum(req.params.num);
+    if (!num) {
+      res.status(400).json({ error: '章号必须为 01 到 99' });
+      return;
+    }
+    const cardRel = `${CARDS_REL}/第${num}章.md`;
+    const safeCardPath = resolveSafeRepoPath(REPO_ROOT, cardRel);
+    if (!safeCardPath) {
+      res.status(400).json({ error: '受限的路径' });
+      return;
+    }
+    try {
+      await fs.access(safeCardPath);
+    } catch {
+      res.status(404).json({ error: '请先保存章节卡后再运行卡面机检' });
+      return;
+    }
+
+    const cfg = await loadPipelineConfig();
+    const retired =
+      typeof cfg.forbid_names === 'string' ? cfg.forbid_names : '';
+    const runRes = await runPythonScript([
+      'system/review/check_dispatch.py',
+      cardRel,
+      '--retired',
+      retired,
+      '--config',
+      CONFIG_REL,
+      '--json',
+    ]);
+
+    let parsed: Record<string, unknown> | null = null;
+    try {
+      parsed = JSON.parse(runRes.stdout) as Record<string, unknown>;
+    } catch {
+      parsed = null;
+    }
+    res.json({
+      exitCode: runRes.exitCode,
+      report: parsed,
+      rawOutput: (runRes.stdout || runRes.stderr).trim(),
+    });
+  });
+
+  app.post('/api/studio/chapter/:num/check-draft', async (req, res) => {
+    const num = normalizeChapterNum(req.params.num);
+    if (!num) {
+      res.status(400).json({ error: '章号必须为 01 到 99' });
+      return;
+    }
+    const draftRel = `${DRAFTS_REL}/第${num}章.md`;
+    const safeDraftPath = resolveSafeRepoPath(REPO_ROOT, draftRel);
+    if (!safeDraftPath) {
+      res.status(400).json({ error: '受限的路径' });
+      return;
+    }
+    try {
+      await fs.access(safeDraftPath);
+    } catch {
+      res.status(404).json({ error: '请先保存正文草稿后再运行正文机检' });
+      return;
+    }
+
+    const cfg = await loadPipelineConfig();
+    const minChars = typeof cfg.char_min === 'number' ? cfg.char_min : 2000;
+    const maxChars = typeof cfg.char_max === 'number' ? cfg.char_max : 5200;
+    const forbid =
+      typeof cfg.forbid_names === 'string' ? cfg.forbid_names : '';
+    const banned =
+      typeof cfg.banned_words === 'string' ? cfg.banned_words : '';
+    const keywords = [forbid, banned].filter(Boolean).join(',');
+
+    const runRes = await runPythonScript([
+      'system/review/verify_chapter.py',
+      draftRel,
+      '--min',
+      String(minChars),
+      '--max',
+      String(maxChars),
+      '--keywords',
+      keywords,
+    ]);
+
+    const lines = runRes.stdout.trim().split(/\r?\n/);
+    let metrics: Record<string, unknown> | null = null;
+    const lastLine = lines[lines.length - 1] ?? '';
+    if (lastLine.startsWith('{')) {
+      try {
+        metrics = JSON.parse(lastLine) as Record<string, unknown>;
+      } catch {
+        metrics = null;
+      }
+    }
+
+    res.json({
+      exitCode: runRes.exitCode,
+      metrics,
+      rawOutput: runRes.stdout.trim() || runRes.stderr.trim(),
+    });
+  });
+
+  // Serve existing interactive HTML diagrams
+  app.use(
+    '/diagrams',
+    express.static(path.join(REPO_ROOT, 'system/development/design/diagrams')),
+  );
+
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true, hmr: false },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.join(REPO_ROOT, 'dist');
+    app.use(express.static(distDir));
+    app.get('/{*splat}', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`GPT Novel Studio listening on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

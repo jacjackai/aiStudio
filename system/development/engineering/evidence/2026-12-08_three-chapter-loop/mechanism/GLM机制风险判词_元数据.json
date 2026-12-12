@@ -1,0 +1,26 @@
+{
+  "source": "/tmp/gpt-novel-wait/glm_mechanism_reply.txt",
+  "session": "wyjb",
+  "channel": "bsk 隔离 scope / chatglm.cn",
+  "started": "2026-12-09 01:55:56 +0800",
+  "done": "2026-12-09 01:56:39 +0800",
+  "raw_sha256": "8459e2e575efdc281ed9d6ba3079cdac366bef9c6fd19f015ec91e01318acefd",
+  "raw_bytes": 15821,
+  "plaintext_sha256": "165992471e31e21bfe32a01ddc03ea4f51630a539cd998a2e1ccd2495c88c0c3",
+  "scope": "机制风险检查（非小说评分）；符合票 #108 ③ 的降级口径",
+  "questions": [
+    "1 误报风险",
+    "2 遗漏风险",
+    "3 越界风险",
+    "4 若只留两类"
+  ],
+  "verdict_keep": [
+    "P4",
+    "P5"
+  ],
+  "verdict_drop": [
+    "P3",
+    "P1",
+    "P2"
+  ]
+}

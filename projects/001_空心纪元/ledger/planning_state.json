@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "project_id": "projects/001_空心纪元",
+  "plan_version": 2,
+  "author_constraints": [
+    {
+      "constraint_id": "C001",
+      "text": "2026-12-12 重塑基线：保留 2526 空心世界、AI 隐秘筛选与六阶段旅程宏观框架；解除『账/名单』字词禁令及旧场子窄框。",
+      "source_ref": "作者裁定录.md §2",
+      "status": "active"
+    },
+    {
+      "constraint_id": "C002",
+      "text": "孙可可平民出身，无隐藏贵族血统；何欢机械体保护异常于第一卷显影，但来源谜团保留至中后期逐步推理。",
+      "source_ref": "worldbuilding/世界观.md §二.4",
+      "status": "active"
+    }
+  ],
+  "author_approvals": [],
+  "facts": [
+    {
+      "fact_id": "F001",
+      "claim_type": "event",
+      "status": "accepted_fact",
+      "claim": "孙可可回白水镇撞见『处置完毕』的林老太旧屋昨晚仍在终端领走四份日块与净水；替陈好静解围后，宋也深夜携泵房离线缓存上门求助，院外靴声骤至。",
+      "source_ref": "outline/章节卡/第01章.md"
+    },
+    {
+      "fact_id": "F002",
+      "claim_type": "event",
+      "status": "accepted_fact",
+      "claim": "陈好静闹场掩护可可与宋也潜入二号备用井道，二人发现偷接主网的银色采集箱与胸口中激光洞穿的『已死治安员』，退路被执事魏铭带人封死。",
+      "source_ref": "outline/章节卡/第02章.md"
+    }
+  ],
+  "artifacts": [
+    {
+      "artifact_id": "chapter-card-01",
+      "chapter": "01",
+      "plan_version": 2,
+      "status": "active",
+      "dependencies_complete": true,
+      "fact_dependencies": [],
+      "dependency_audit": {
+        "start_state": true,
+        "core_events": true,
+        "redlines": true,
+        "end_state": true,
+        "reviewed_by": "novel-chapter-planner",
+        "source_ref": "outline/第一卷规划.md 拍 1"
+      }
+    },
+    {
+      "artifact_id": "chapter-card-02",
+      "chapter": "02",
+      "plan_version": 2,
+      "status": "active",
+      "dependencies_complete": true,
+      "fact_dependencies": [
+        {
+          "fact_id": "F001",
+          "relation": "requires"
+        }
+      ],
+      "dependency_audit": {
+        "start_state": true,
+        "core_events": true,
+        "redlines": true,
+        "end_state": true,
+        "reviewed_by": "novel-chapter-planner",
+        "source_ref": "outline/第一卷规划.md 拍 2"
+      }
+    },
+    {
+      "artifact_id": "chapter-card-03",
+      "chapter": "03",
+      "plan_version": 2,
+      "status": "active",
+      "dependencies_complete": true,
+      "fact_dependencies": [
+        {
+          "fact_id": "F001",
+          "relation": "requires"
+        },
+        {
+          "fact_id": "F002",
+          "relation": "requires"
+        }
+      ],
+      "dependency_audit": {
+        "start_state": true,
+        "core_events": true,
+        "redlines": true,
+        "end_state": true,
+        "reviewed_by": "novel-chapter-planner",
+        "source_ref": "outline/第一卷规划.md 拍 3"
+      }
+    }
+  ],
+  "decisions": [],
+  "evidence_registry": [],
+  "rebuild_log": [
+    {
+      "date": "2026-12-12",
+      "note": "按作者令彻底清除旧档与废稿，重建新版大纲、核心人物卡与第 01—03 章"
+    }
+  ]
+}

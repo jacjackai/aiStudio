@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "project_id": "R05-rebuild",
+  "entries": [
+    {
+      "emergence_id": "R05-E1-GRAY-BIRD",
+      "chapter_id": "01",
+      "summary": "灰鸟缩着一侧翅膀并靠近可可，成为她注意到的异常对象。",
+      "source_locator": "R05 chapter-01.md:L23",
+      "impact_scope": "chapter"
+    },
+    {
+      "emergence_id": "R05-E2-NOT-MINE",
+      "chapter_id": "01",
+      "summary": "街心受伤者说“不是我拿的”，可可记住这句没头没尾的话。",
+      "source_locator": "R05 chapter-01.md:L15,L93",
+      "impact_scope": "chapter"
+    },
+    {
+      "emergence_id": "R05-E3-APPing-RELATION",
+      "chapter_id": "01",
+      "summary": "可可顶了阿萍后意识到话说重了，未解释但放慢脚步跟回去。",
+      "source_locator": "R05 chapter-01.md:L73",
+      "impact_scope": "chapter"
+    }
+  ]
+}

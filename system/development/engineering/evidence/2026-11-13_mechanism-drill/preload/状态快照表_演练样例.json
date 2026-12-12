@@ -1,0 +1,58 @@
+[
+  {
+    "id": "S12",
+    "chapter": 12,
+    "event": "夜出接人前的准备",
+    "first_occurrence": true,
+    "closed": true,
+    "expected_next": "any",
+    "actual_next": "unchanged",
+    "present": ["孙可可", "梅姨", "阿箬"],
+    "situation": "院内等货车，梅姨交代早去早回",
+    "objects": {"湿布": "梅姨交给可可", "鞋带": "阿箬脚上"},
+    "constraints": ["早去早回"],
+    "evidence_line": 3
+  },
+  {
+    "id": "S13",
+    "chapter": 13,
+    "event": "夜出接人并返回",
+    "first_occurrence": true,
+    "closed": true,
+    "expected_next": "unchanged",
+    "actual_next": "reopened",
+    "present": ["孙可可", "梅姨", "何欢", "豆腐摊女"],
+    "situation": "人已回到院内，货车拉空车走了，灯苗稳住",
+    "objects": {"湿布": "已用", "西墙小窗": "虚掩"},
+    "constraints": ["缓过来再说", "没有人回头去看"],
+    "evidence_line": 1
+  },
+  {
+    "id": "S14",
+    "chapter": 14,
+    "event": "夜出接人并返回",
+    "first_occurrence": true,
+    "closed": true,
+    "expected_next": "unchanged",
+    "actual_next": null,
+    "present": ["孙可可", "梅姨", "何欢", "豆腐摊女", "阿萍"],
+    "situation": "五人贴河沿走向桥心，对面来了一个人",
+    "objects": {"布条": "豆腐摊女脚上"},
+    "constraints": ["脚伤拖累"],
+    "evidence_line": 3
+  },
+  {
+    "id": "S15",
+    "chapter": 15,
+    "event": "次日清点",
+    "first_occurrence": true,
+    "closed": false,
+    "expected_next": "any",
+    "actual_next": "unchanged",
+    "present": ["孙可可", "梅姨", "何欢", "豆腐摊女", "阿萍"],
+    "situation": "五人贴河沿走向桥心，对面来了一个人",
+    "objects": {"布条": "豆腐摊女脚上"},
+    "constraints": ["脚伤拖累"],
+    "evidence_line": 1
+  }
+]

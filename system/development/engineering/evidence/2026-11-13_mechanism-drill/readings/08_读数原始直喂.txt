@@ -1,0 +1,5 @@
+★VERSION_UNDECLARED｜完整稿目录「第一卷_重写版v2」（22 章）未在 STATUS 声明状态
+★UNPUSHED｜本地领先远端 65 个提交，未同步
+★DEVIATION_UNACKNOWLEDGED｜偏离 D-DEMO-3 未追认
+★VERDICT_PLACEHOLDER｜判词含演练占位／自评通过／待独立判词等字样，不得作独立判词
+—— 收官交付五项，GAP 4 项（只报 GAP，不判退正文）

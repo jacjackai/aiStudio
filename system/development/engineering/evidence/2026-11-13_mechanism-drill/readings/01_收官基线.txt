@@ -1,0 +1,6 @@
+★VERSION_UNDECLARED｜完整稿目录「第一卷_重写版v2」（22 章）未在 STATUS 声明状态
+★UNPUSHED｜本地领先远端 65 个提交，未同步
+★DEVIATION_NOT_CONFIGURED｜未给 --deviations，偏离追认未检查
+★INDEPENDENT_VERDICT_MISSING｜未给 --verdict，独立判词记录缺失
+★READINGS_MISSING｜未给 --readings，全口径读数缺失
+—— 收官交付五项，GAP 5 项（只报 GAP，不判退正文）

@@ -1,0 +1,18 @@
+### system/skills/novel-spine-architect/scripts/test_spine_contract.py
+----------------------------------------------------------------------
+Ran 9 tests in 0.215s
+
+OK
+
+### system/review/tests/test_emergence_registry.py
+----------------------------------------------------------------------
+Ran 14 tests in 1.358s
+
+OK
+
+### system/review/tests/test_state_snapshot.py
+----------------------------------------------------------------------
+Ran 14 tests in 3.495s
+
+OK
+

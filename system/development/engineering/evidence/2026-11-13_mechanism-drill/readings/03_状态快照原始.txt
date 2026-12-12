@@ -1,0 +1,7 @@
+★EVENT_DUPLICATE 章13、14 夜出接人并返回｜同一事件被多章标为首次发生，回原文判是否把一段事写了两遍
+★STATE_REOPEN 章13 夜出接人并返回｜本章末已收束的状态在下一章被重新打开
+★STATE_UNVERIFIED 章14 夜出接人并返回｜本章末收束状态尚无验收回读，不能记为已核对
+★STATE_UNCHANGED 章15 次日清点｜本章声明有事件发生，四字段快照却与上一章全同；回原文判状态是否真的变化
+★TEXT_REOPEN 章13 ｜前章末收束形态与后章开卷进行态同现，回原文判是否同一事件被重写
+—— 4 条快照，候选 5 项（定位非判官，回原文核）
+{"rows": 4, "hits": [{"kind": "EVENT_DUPLICATE", "event": "夜出接人并返回", "chapters": [13, 14], "text": "同一事件被多章标为首次发生，回原文判是否把一段事写了两遍"}, {"kind": "STATE_REOPEN", "chapter": 13, "id": "S13", "event": "夜出接人并返回", "expected": "unchanged", "actual": "reopened", "text": "本章末已收束的状态在下一章被重新打开"}, {"kind": "STATE_UNVERIFIED", "chapter": 14, "id": "S14", "event": "夜出接人并返回", "text": "本章末收束状态尚无验收回读，不能记为已核对"}, {"kind": "STATE_UNCHANGED", "chapter": 15, "prev_chapter": 14, "event": "次日清点", "text": "本章声明有事件发生，四字段快照却与上一章全同；回原文判状态是否真的变化"}, {"kind": "TEXT_REOPEN", "chapter": 13, "next_chapter": 14, "close_markers": ["回来了就好", "空车走了", "没有人回头去看", "稳住了"], "reopen_markers": ["出巷口", "贴着河沿走", "过了半个桥面", "眼看要到桥心"], "text": "前章末收束形态与后章开卷进行态同现，回原文判是否同一事件被重写"}], "warnings": [], "total": 5}

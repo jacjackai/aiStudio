@@ -1,0 +1,184 @@
+{
+  "round": "R05",
+  "track": "literature",
+  "threshold": 90,
+  "self": {
+    "Q1": 18,
+    "Q2": 19,
+    "Q3": 18,
+    "Q4": 18,
+    "Q5a": 8,
+    "Q5b": 9,
+    "total": 90
+  },
+  "external": {
+    "gpt": {
+      "Q1": 18,
+      "Q2": 19,
+      "Q3": 18,
+      "Q4": 18,
+      "Q5a": 8,
+      "Q5b": 9,
+      "total": 90,
+      "verdict": "达标 · 90/100",
+      "ticket": 105,
+      "source": "chatgpt.com/c/6b183416-afd0-83ea-a123-8c1b505159f5",
+      "thinking_mode": true,
+      "independent": true,
+      "note": "与本席独立同分；Q2 18→19 有充分正文依据；旧对白实质替换、新收束非模板话、Q3 未复述过环规则、无新引入问题；机制线维持 READY；不建议再动这一处"
+    },
+    "gpt_confirmation": {
+      "status": "DONE",
+      "verdict": "90/100 仍成立；修正后的完整第03章通读未发现新阻断项，原判词无需改变",
+      "trigger": "票 #105 初版『第03章全文』误用 R04 旧快照，与 diff 不一致（GPT 自标不构成阻断项）",
+      "fix": "重生成票面 + 补第01/02章 SHA 证据 + gh issue edit 105 + 远端回读复核；正文零改动",
+      "consistency_gate": "mechanism/check_ticket_consistency.py：旧票 FAIL(rc=2) / 修正票 PASS(rc=0)"
+    },
+    "second_model": {
+      "status": "DONE",
+      "glm_first": {
+        "total": 83,
+        "verdict": "warn",
+        "model": "GLM-5.3-Flash 快速档",
+        "condition": "材料不对称（仅评分卡＋设定摘要＋三章全文）、最低档",
+        "note": "永久保留为首轮记录，不删除、不覆盖、不冒充复测；按 #108 口径不纳入硬门槛"
+      },
+      "glm_retest": {
+        "total": 93,
+        "verdict": "pass",
+        "model": "GLM-5.4 极致档（该站最高）",
+        "dimensions": {
+          "Q1": 19,
+          "Q2": 19,
+          "Q3": 18,
+          "Q4": 19,
+          "Q5a": 9,
+          "Q5b": 9
+        },
+        "confidence": 0.85,
+        "condition": "按 #107 裁定 (a) 补齐同源证据包＋新开隔离会话盲测，材料不含任何既有分数",
+        "evidence": [
+          "rounds/R05/external-review-second-model-r02.md",
+          "rounds/R06/glm-v2-verdict.md"
+        ],
+        "note": "+10 不作单变量归因（证据包与档位两变量同时改变）"
+      }
+    }
+  },
+  "exit": false,
+  "exit_reason": "评分门已通过（本席 90／GPT 90／GLM 复测 93，external_model_threshold_met=true）；但整体 exit 暂不置 true：通宵值守到 09:00 未结束、三处勘误与机制补丁验收虽已完成但 RESULT.md 待最终回写、DeepSeek/Grok 机制风险检查由探针席进行中、最终达标口径待作者确认",
+  "gap": {
+    "self_to_threshold": 0,
+    "gpt_to_threshold": 0,
+    "glm_retest_to_threshold": 3
+  },
+  "basis": "gpt-targets.md（GPT R04 判词唯一靶子逐字摘录）＋diff-r04-r05.md（唯一一处改动）＋external-review.md（判词与交付修正确认全文）",
+  "mechanism_delta": "本轮正文/机制线零改动、零 001 canon 改动、零新增写手交付物；另立的『五问反思→机制改进提案』经票 #106 GPT 裁定后按条件落地（属机制线之外新工作项，独立登记，不改 R03 READY）",
+  "changes": 1,
+  "change_scope": [
+    "ch03 L107—L113 何欢重逢段收束：删除模板化关系台词，改为现场物件＋工作节奏里长出的应答"
+  ],
+  "boundaries_kept": [
+    "无口头禅",
+    "无金句",
+    "无刻意怪癖",
+    "无回忆段",
+    "无解释段",
+    "无新增涌现",
+    "未复述已有世界观规则",
+    "未扩大至 GPT 未点名段落",
+    "第01/02章逐字节不变"
+  ],
+  "machine_checks": {
+    "chars": [
+      2434,
+      2147,
+      2557
+    ],
+    "english_residue": 0,
+    "banned_terms": 0,
+    "duplicate_lines": 0,
+    "r04_r05_diff_lines": "4→4 (ch03 only)"
+  },
+  "next": [
+    "票 #108 裁定已收并落档；RESULT.md 初版已固定 R05 原始评审快照与四份判词",
+    "三处精确勘误已另存 rounds/R05-errata/（22/22 边界验收全绿），原 R05 快照逐字节未动",
+    "A′/B′/C′ 按 #108 边界校准与验收：本席 22/22、探针席 8/8＋9/9、D 项 11/11 全绿",
+    "DeepSeek／Grok 由探针席降级为只查机制误报／遗漏风险，结果写 R06/third-model-mechanism-risk.md",
+    "通宵持续到 09:00 后回写 RESULT.md 执行结果；不 push、不碰 001 canon、不碰另一席未提交技能文件"
+  ],
+  "external_model_threshold_met": true,
+  "threshold_rule": "票 #108：每个不同外部模型至少一次满足完整证据包／独立会话／合格档位的盲测 ≥90；最终口径由作者确认",
+  "errata": {
+    "version": "rounds/R05-errata/",
+    "authorization": "票 #108 准许一次、仅限三处的精确勘误（事实勘误例外，不重开 R05 文学评分）",
+    "changes": 3,
+    "scope": [
+      "ch02 L55 删幽灵引语→概括回指",
+      "ch03 L27 昨天→前天",
+      "ch03 L69 删凭空知情时点"
+    ],
+    "original_snapshot_preserved": true,
+    "scores_not_migrated": "GPT 90 与 GLM 93 只对应原 R05 文本，勘误版未重新评分"
+  },
+  "ruling_108": {
+    "ticket": 108,
+    "verdict": "评分门槛成立；三处勘误获准；A′有条件认可（严禁阻断闸）／B′认可／C′认可不重开R03 READY；第三席暂不引入；整体exit暂不置true",
+    "evidence": "rounds/R06/gpt-ruling-108.md"
+  },
+  "ruling_109": {
+    "ticket": 109,
+    "scope": "机制治理分歧的独立裁定（非复审、非重开 R05 评分、不改正文、不置 exit=true、不引入第三席）",
+    "verdict": {
+      "q1_discard_classes": "不采纳 · 保留 P1—P5 分类，P3 停用不安全自动拆字 fallback；P1/P2 是 #108 已裁定勘误的唯一定位器",
+      "q2_general_discipline": "认可 · 不增加写手交付负担、不成新硬闸；8 类盲区登记须附『不覆盖范围／暂缓理由／重评触发条件』三要素，否则只是把风险写进文档",
+      "q3_form_check": "有条件认可 · 须证明 --strict 与 findings 不会被上游接成阻断条件，且不能只靠 rc=0 证明非阻断，要做调用关系检查",
+      "q4_two_seats": "统一治理结论，独立实施、独立验收；其中一席通过不能替另一席背书"
+    },
+    "delivery": "DELIVERY CONFIRMED（判词原文 rounds/R07/gpt-ruling-109-raw.txt，SHA-256 7d46ed57…f7ff77，7,426 字节）",
+    "landing_by_workbuddy_seat": {
+      "q2_triple_registry": "system/external-model-mechanism-verdict-recheck.md §3.1 新增登记三要素；(workbuddy 席 02:24)",
+      "q3_form_check": "mechanism/check_mechanism_verdict.py 新增 F 判据（上游拦截风险）＋ 负测试（09b/09c/09d/09e/09f，含四态零阻断）；02:5x 据探针席回执 12 修复 by_prefix 缺 F 缺陷并把 test_09e 三态弱断言升级为四态强断言，实跑 19/19 OK；(workbuddy 席 02:24—02:5x)",
+      "independent_wiring_audit": "workbuddy 席 02:3x 独立执行：全仓 .py/.sh 扫描确认无任何生产脚本引用 check_mechanism_verdict、无上游读取 findings 后拦截；四态零阻断实测；体检对真实仓库 PASS findings=0 rc=0",
+      "fix_by_prefix_incomplete": "02:5x 据探针席回执 12 修复 check_mechanism_verdict.py 报告 summary.by_prefix 只统计 ABCDE、漏 F 的交付清洁缺陷：改为从 checks 声明动态派生前缀，新增 test_09f 不变量断言；同时把 test_09e 三态弱断言升级为四态强断言。独立复现缺陷→修复→19/19 OK。不改变非阻断性质、不擅自升级『有条件认可』为『独立 PASS』"
+    },
+    "landing_by_probe_seat": "rounds/R07/ 独占件：判词归档与回原文核（gpt-ruling-109.md）、盲区逐类三要素核查表 11 条（blind-spot-triple-registry.md，机检 12/12 OK）、只读非阻断三要素机检器、independent-wiring-audit.md（全仓 128 生产脚本零接入 + 真实调用派工闸四态实测，负测试 8/8 OK）、unified-governance-ruling.md（统一治理判词）；两席按 q4 独立实施、独立验收、互不背书",
+    "evidence": ["rounds/R07/gpt-ruling-109.md", "rounds/R07/gpt-ruling-109-raw.txt"],
+    "exit_still_false": true
+  },
+  "mechanism_risk_review_r07": {
+    "scope": "外部模型对机制设计所下判词的回核（非小说评分、不改分数、不重开R03 READY）",
+    "glm_mechanism_verdict": {
+      "model": "GLM-5.4 极致档（隔离会话 wyjb）",
+      "done": "2026-12-09 01:56:39 +0800",
+      "raw_sha256": "8459e2e575efdc281ed9d6ba3079cdac366bef9c6fd19f015ec91e01318acefd",
+      "questions": ["误报风险", "遗漏风险", "越界风险", "若只留两类"],
+      "recommendation": "只留 P4+P5，弃 P1/P2/P3",
+      "adopted": false,
+      "reason": "回原文核：P1/P2 是两处 #108 已裁定勘误的确凿事实错误的唯一定位器；实测回归 P1 1→0 / P2 1→0 / P4 1→0（8→5，差 −3）。判词对实现的假设（自动拆字／逐字匹配／自动章距映射）与真实实现不符，按锚点闸不整包采纳"
+    },
+    "third_model_channels": {
+      "deepseek": "缺席 · sign_in 登录墙，不伪造判词",
+      "grok": "缺席 · 未登录 + permission_denied/control_context_invalid，不伪造判词",
+      "glm": "到手并已回核（机制判词，非评分）",
+      "gpt": "#107/#108 裁定（机制线）",
+      "third_model_task_status": "DONE · 探针席 R06/third-model-mechanism-risk.md 与 R06/mechanism-execution-summary.md 已落盘（02:2x）；本席独立复跑核实"
+    },
+    "mechanism_delta": "新增 system/external-model-mechanism-verdict-recheck.md（通用层，零作品专名、零写手负担）＋ mechanism/check_mechanism_verdict.py（只读非阻断形式体检）；五类探针全部保留；本席配置层零改动，探针席独占脚本另做 P3 自动拆字 fallback 删除与五类 note 清单校准（02:10:36，与本席配置层告警互补串联），体检工具对校准后脚本重跑 PASS（probe_script.sha256=aee1dfce…f7ec56d5b281 一致）",
+    "acceptance": {
+      "mechanism_verdict_real_repo": "PASS findings=0 scanned=8 non_blocking=True rc=0",
+      "negative_tests": "19/19 OK（14/14 初记 → 18/18 票 #109 新增 4 项 → 19/19 回执 12 修复 by_prefix 不变量 1 项；F 上游读取 findings 拦截／F 假阳性回归／登记三要素缺一／四态零阻断／by_prefix 覆盖全部 checks 前缀）",
+      "full_regression": "全绿（19/19 体检 + 9/9 交付一致性 + 9/9 事实连续性验收 + 15/15 探针 + 11/11 证据包 + 22/22 #108 边界 + 探针席 R07 12/12 盲区三要素 + 8/8 独立接线审计 + 体检对真实仓库实跑 PASS）",
+      "body_unchanged": "三章 SHA 与 RESULT.md §三 一致；一致性闸 PASS；机检 2441/2155/2564 零禁词/零英文/零重复行",
+      "counts_note": "验收计数以测试脚本 `Ran N tests … OK` 实跑为唯一真源；RESULT.md §十 各历史增量段按 append-only 保留 14/14、8/8 等早期快照，不抹除"
+    },
+    "evidence": [
+      "mechanism/GLM机制风险判词_原始快照.txt",
+      "mechanism/GLM机制风险判词_纯文本.md",
+      "mechanism/GLM机制风险判词_回原文核与裁定.md",
+      "mechanism/mechanism_verdict_R06_report.json",
+      "mechanism/test_check_mechanism_verdict.py"
+    ],
+    "exit_still_false": true
+  }
+}

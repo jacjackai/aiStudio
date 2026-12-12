@@ -1,0 +1,47 @@
+{
+ "card_path": "outline/01.md",
+ "source_version": "outline/01-v3.md",
+ "card_sha256": "d8e77316200bf2694e04b58dd81e57ec7a1e7697b8b0cc5d41a1b2f9cee4780c",
+ "frozen_at": "2026-11-18T02:41:04.149807+00:00",
+ "frozen_by": "local-exec-seat",
+ "integrity_checks": [
+  {
+   "round": 1,
+   "file": "reviews/card-integrity-check.md",
+   "verdict": "NEED_PATCH",
+   "items": "P1-P11"
+  },
+  {
+   "round": 2,
+   "file": "reviews/card-integrity-check-v2.md",
+   "verdict": "NEED_PATCH",
+   "items": "M1-M5"
+  },
+  {
+   "round": 3,
+   "file": "reviews/card-integrity-check-v3.md",
+   "verdict": "READY_TO_FREEZE",
+   "items": "N1-N4 notes"
+  }
+ ],
+ "freeze_notes": [
+  "N1: ±5 人次阈值只用于跨日基线对比，不用于昨日 20:55 绝对值",
+  "N2: 昨日/前日 14:00→20:55 的 47/51 为参考值，不写昨日 20:55 绝对值",
+  "N3: 「四小时半」指距 05:00 交班",
+  "N4: 值班长属「不具名」，已在 §2 无名边界内"
+ ],
+ "writer_must_not": [
+  "修改卡片",
+  "增加卡外承重项",
+  "边写边补卡"
+ ],
+ "rule": "writer 严格按此冻结卡写；reviewer 只按此卡验收，不得扩大范围",
+ "refreeze_history": [
+  {
+   "previous_sha256": "339b20e90c2fb41bd62681ee29cc713d4e2de03d22a8af0b71ea25e9157966c4",
+   "reason": "注入 planning-dependencies 元数据块（artifact_id=card-lc3），使 check_planning_dependencies 可校验",
+   "at": "2026-11-18T02:41:04.149187+00:00",
+   "content_change": "仅新增一行 HTML 注释形式的元数据，正文卡片正文内容未改动"
+  }
+ ]
+}

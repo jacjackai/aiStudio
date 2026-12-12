@@ -1,0 +1,42 @@
+{
+  "tool": "check_mechanism_verdict",
+  "inputs": {
+    "rules": {
+      "path": "system/external-model-mechanism-verdict-recheck.md",
+      "sha256": "c09d39d435553d84f8c309f686ab3691bbc3beddd8670a656bfbe87a8d56872d"
+    },
+    "config": {
+      "path": "system/development/engineering/evidence/2026-12-08_three-chapter-loop/mechanism/factual_continuity_config.json",
+      "sha256": "8483ccc8dd92fee0734345ff334cf307795c67df61296b96eb2f4907fcff0f7c"
+    },
+    "probe_script": {
+      "path": "system/scripts/check_factual_continuity.py",
+      "sha256": "aee1dfce97eedcbca614e2266a7e3c3b62f726669077cdd85f41f7ec56d5b281"
+    },
+    "scan_dir": "system/scripts",
+    "files_scanned": 8
+  },
+  "checks": [
+    "A 配置显式性",
+    "B 清单完整性",
+    "C 非阻断契约",
+    "D 派工链零接入",
+    "E 交付物冻结",
+    "F 上游拦截风险"
+  ],
+  "findings": [],
+  "summary": {
+    "total": 0,
+    "by_prefix": {
+      "A": 0,
+      "B": 0,
+      "C": 0,
+      "D": 0,
+      "E": 0,
+      "F": 0
+    }
+  },
+  "non_blocking": true,
+  "strict": false,
+  "verdict": "PASS"
+}

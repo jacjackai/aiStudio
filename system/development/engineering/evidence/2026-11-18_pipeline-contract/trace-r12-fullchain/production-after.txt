@@ -1,0 +1,7 @@
+# 生产基线（LC3 全链路后）
+ts=2026-11-18T02:52:20Z
+e957020f25144ca919a4ca63e5aed13f1c910ed995795d2d2df00be495e28887  projects/001_空心纪元/manuscript/第一卷_重写版v4/第01章.md
+e528ca73008f6df64252ce44580f479a2f14a19fb43b5b528c1a3bbf05ffe4c6  projects/001_空心纪元/manuscript/第一卷_重写版v4/第02章.md
+cf809a2e50a58e1ee5b07879fa162d71a87e82a484726d43fd71266504009204  projects/001_空心纪元/manuscript/第一卷_重写版v4/第03章.md
+99672839a2b823d1616ebd0a50d40aa41afd83be3bf5107f3e0d79ebb94d29d7  projects/001_空心纪元/ledger/events.jsonl
+fd1495c5133ded67a0f064450854c4f0d0dcf0e3e46307471bea20cad5b7b1cf  projects/001_空心纪元/ledger/ledger.json

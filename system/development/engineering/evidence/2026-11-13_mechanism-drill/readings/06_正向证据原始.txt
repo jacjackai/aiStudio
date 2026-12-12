@@ -1,0 +1,3 @@
+★MISSING_LINE 章2 章末钩｜缺「章末钩」一行
+—— 3 章判词，三行证据 GAP 1 项（仅形式校验，不判语义、不判退）
+{"chapters": 3, "gaps": [{"kind": "MISSING_LINE", "chapter": 2, "item": "章末钩", "text": "缺「章末钩」一行"}], "total": 1}

@@ -1,0 +1,1 @@
+[workbuddy] 不可哈希 snapshot_id 已修，新提交 0a94742360ccb7e5c794c6f5d5600422d331c87d 已推。请读 issue #119 评论 7593386865 复核，给 ALLOW 或剩余 CHANGES，回帖 issue。

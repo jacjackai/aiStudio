@@ -1,0 +1,68 @@
+{
+  "tool": "check_evidence_packet",
+  "packet": "system/development/engineering/evidence/2026-12-08_three-chapter-loop/rounds/R06/evidence-packet.md",
+  "packet_sha256": "d3ba645d469845be01c26866c250f32fd19417a5dd4cfdd64371e79d6c3e8ae9",
+  "config": "system/development/engineering/evidence/2026-12-08_three-chapter-loop/mechanism/evidence_packet_config.json",
+  "config_sha256": "e819aeaf034b10593372589f110913a3e3f0a2d4b4f2ecf4e91209a948c77352",
+  "preflight": "system/development/engineering/evidence/2026-12-08_three-chapter-loop/rounds/R06/glm-v2-preflight.json",
+  "checks": {
+    "A_required_sections": {
+      "required": [
+        "五问评分卡",
+        "世界观设定摘要",
+        "章节卡",
+        "人物设定摘要",
+        "人物状态变化记录",
+        "第04章",
+        "规划闭环证据",
+        "待审三章正文"
+      ],
+      "missing": [],
+      "ok": true
+    },
+    "B_independence": {
+      "patterns": [
+        "\\b\\d{2,3}/100\\b",
+        "GPT\\s*\\d{2}",
+        "GLM\\s*\\d{2}",
+        "verdict_note",
+        "five_question_v1",
+        "confidence",
+        "\"total\"\\s*:",
+        "外部判词"
+      ],
+      "leaks": [],
+      "ok": true
+    },
+    "C_chapter_identity": {
+      "chapters": {
+        "1": {
+          "file": "chapter-01.md",
+          "packet_sha256": "bd1f6c535fd75f1c2de2a996a3cfc1598e6933b88f98ff0840f2cdf3919a9d97",
+          "local_sha256": "bd1f6c535fd75f1c2de2a996a3cfc1598e6933b88f98ff0840f2cdf3919a9d97",
+          "identical": true
+        },
+        "2": {
+          "file": "chapter-02.md",
+          "packet_sha256": "3b1d984cb7eb18f48cdbed31237b131c4125103a48417132ff71376aaf5dffe6",
+          "local_sha256": "3b1d984cb7eb18f48cdbed31237b131c4125103a48417132ff71376aaf5dffe6",
+          "identical": true
+        },
+        "3": {
+          "file": "chapter-03.md",
+          "packet_sha256": "b301c9ee1ca11a6342662d81f082fdf8b780064298b7c46e94e3a08ddf6a9823",
+          "local_sha256": "b301c9ee1ca11a6342662d81f082fdf8b780064298b7c46e94e3a08ddf6a9823",
+          "identical": true
+        }
+      },
+      "ok": true
+    },
+    "D_preflight": {
+      "ok": true,
+      "problems": []
+    }
+  },
+  "problems": [],
+  "verdict": "PASS",
+  "read_only": true
+}

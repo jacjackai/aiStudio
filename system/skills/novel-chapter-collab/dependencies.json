@@ -1,0 +1,209 @@
+{
+  "name": "novel-chapter-collab",
+  "contract_version": 1,
+  "dependencies": [
+    {
+      "id": "creative-emergence-protocol",
+      "path": "system/creative-emergence-evaluation-protocol.md",
+      "owner": "system",
+      "purpose": "跨技能涌现判定共同语义真源；编排器不得自行评定文学价值，引用不复制。",
+      "kind": "required"
+    },
+    {
+      "id": "planning-decision-example",
+      "path": "system/templates/planning-decision.example.json",
+      "owner": "system",
+      "purpose": "规划决策 JSON 现行格式基准（SKILL.md §5 明文指定）。",
+      "kind": "required"
+    },
+    {
+      "id": "writing-general-rules",
+      "path": "system/writing-rules.md",
+      "owner": "system",
+      "purpose": "派工写手时传入的「作品层写作总则」真源（SKILL.md §派工段）；项目专属变量是运行数据，不随包。",
+      "kind": "required"
+    },
+    {
+      "id": "novel-dialogue.skill-source",
+      "path": "system/skills/novel-dialogue/SKILL.md",
+      "owner": "novel-dialogue",
+      "purpose": "外部技能（不在本任务五技能集合内）对话判据真源（其 §5 八项对话验收由审查席按当前正文版本执行）。白名单只收具体文件条目，不做整目录打包：取该技能目录的 SKILL.md 作为真源锚点（客户端技能发现约定即 SKILL.md 定技能）；声明为 optional：闭包解析不因其缺失误报 DEP_MISSING，随包可得时自动携带并递归其 dependencies.json 传递闭包，不可得时由客户端预装。",
+      "kind": "optional"
+    },
+    {
+      "id": "general-acceptance-ten-questions.skill-source",
+      "path": "system/skills/general-acceptance-ten-questions/SKILL.md",
+      "owner": "general-acceptance-ten-questions",
+      "purpose": "外部技能（不在本任务五技能集合内）：通用验收十问真源，章节闭环中由审查席按现行模式调用。取该技能目录的 SKILL.md 为真源锚点（白名单只收具体文件条目，不做整目录打包）；理由同 novel-dialogue：optional＋客户端预装，闭包不阻断。",
+      "kind": "optional"
+    },
+    {
+      "id": "review-engine.acceptance_check",
+      "path": "system/review/acceptance_check.py",
+      "dest": "scripts/acceptance_check.py",
+      "owner": "novel-chapter-collab",
+      "purpose": "章节审查引擎运行时闭包（#85 阶段 4）：唯一可编辑源码在 system/review/，安装包内经 dest 落回 scripts/ 兄弟接口。",
+      "kind": "required"
+    },
+    {
+      "id": "review-engine.chapter_pipeline",
+      "path": "system/review/chapter_pipeline.sh",
+      "dest": "scripts/chapter_pipeline.sh",
+      "owner": "novel-chapter-collab",
+      "purpose": "章节审查引擎运行时闭包（#85 阶段 4）：唯一可编辑源码在 system/review/，安装包内经 dest 落回 scripts/ 兄弟接口。",
+      "kind": "required"
+    },
+    {
+      "id": "review-engine.check_chapter_source",
+      "path": "system/review/check_chapter_source.py",
+      "dest": "scripts/check_chapter_source.py",
+      "owner": "novel-chapter-collab",
+      "purpose": "章节审查引擎运行时闭包（#85 阶段 4）：唯一可编辑源码在 system/review/，安装包内经 dest 落回 scripts/ 兄弟接口。",
+      "kind": "required"
+    },
+    {
+      "id": "review-engine.check_dialogue_shape",
+      "path": "system/review/check_dialogue_shape.py",
+      "dest": "scripts/check_dialogue_shape.py",
+      "owner": "novel-chapter-collab",
+      "purpose": "章节审查引擎运行时闭包（#85 阶段 4）：唯一可编辑源码在 system/review/，安装包内经 dest 落回 scripts/ 兄弟接口。",
+      "kind": "required"
+    },
+    {
+      "id": "review-engine.check_dispatch",
+      "path": "system/review/check_dispatch.py",
+      "dest": "scripts/check_dispatch.py",
+      "owner": "novel-chapter-collab",
+      "purpose": "章节审查引擎运行时闭包（#85 阶段 4）：唯一可编辑源码在 system/review/，安装包内经 dest 落回 scripts/ 兄弟接口。",
+      "kind": "required"
+    },
+    {
+      "id": "review-engine.check_ghost_reference",
+      "path": "system/review/check_ghost_reference.py",
+      "dest": "scripts/check_ghost_reference.py",
+      "owner": "novel-chapter-collab",
+      "purpose": "章节审查引擎运行时闭包（#85 阶段 4）：唯一可编辑源码在 system/review/，安装包内经 dest 落回 scripts/ 兄弟接口。",
+      "kind": "required"
+    },
+    {
+      "id": "review-engine.check_keywords_vs_card",
+      "path": "system/review/check_keywords_vs_card.py",
+      "dest": "scripts/check_keywords_vs_card.py",
+      "owner": "novel-chapter-collab",
+      "purpose": "章节审查引擎运行时闭包（#85 阶段 4）：唯一可编辑源码在 system/review/，安装包内经 dest 落回 scripts/ 兄弟接口。",
+      "kind": "required"
+    },
+    {
+      "id": "review-engine.check_names",
+      "path": "system/review/check_names.py",
+      "dest": "scripts/check_names.py",
+      "owner": "novel-chapter-collab",
+      "purpose": "章节审查引擎运行时闭包（#85 阶段 4）：唯一可编辑源码在 system/review/，安装包内经 dest 落回 scripts/ 兄弟接口。",
+      "kind": "required"
+    },
+    {
+      "id": "review-engine.check_object_state",
+      "path": "system/review/check_object_state.py",
+      "dest": "scripts/check_object_state.py",
+      "owner": "novel-chapter-collab",
+      "purpose": "章节审查引擎运行时闭包（#85 阶段 4）：唯一可编辑源码在 system/review/，安装包内经 dest 落回 scripts/ 兄弟接口。",
+      "kind": "required"
+    },
+    {
+      "id": "review-engine.check_planning_dependencies",
+      "path": "system/review/check_planning_dependencies.py",
+      "dest": "scripts/check_planning_dependencies.py",
+      "owner": "novel-chapter-collab",
+      "purpose": "章节审查引擎运行时闭包（#85 阶段 4）：唯一可编辑源码在 system/review/，安装包内经 dest 落回 scripts/ 兄弟接口。",
+      "kind": "required"
+    },
+    {
+      "id": "review-engine.check_pov_order",
+      "path": "system/review/check_pov_order.py",
+      "dest": "scripts/check_pov_order.py",
+      "owner": "novel-chapter-collab",
+      "purpose": "章节审查引擎运行时闭包（#85 阶段 4）：唯一可编辑源码在 system/review/，安装包内经 dest 落回 scripts/ 兄弟接口。",
+      "kind": "required"
+    },
+    {
+      "id": "review-engine.check_regression",
+      "path": "system/review/check_regression.py",
+      "dest": "scripts/check_regression.py",
+      "owner": "novel-chapter-collab",
+      "purpose": "章节审查引擎运行时闭包（#85 阶段 4）：唯一可编辑源码在 system/review/，安装包内经 dest 落回 scripts/ 兄弟接口。",
+      "kind": "required"
+    },
+    {
+      "id": "review-engine.check_review_record",
+      "path": "system/review/check_review_record.py",
+      "dest": "scripts/check_review_record.py",
+      "owner": "novel-chapter-collab",
+      "purpose": "章节审查引擎运行时闭包（#85 阶段 4）：唯一可编辑源码在 system/review/，安装包内经 dest 落回 scripts/ 兄弟接口。",
+      "kind": "required"
+    },
+    {
+      "id": "review-engine.check_shape_families",
+      "path": "system/review/check_shape_families.py",
+      "dest": "scripts/check_shape_families.py",
+      "owner": "novel-chapter-collab",
+      "purpose": "章节审查引擎运行时闭包（#85 阶段 4）：唯一可编辑源码在 system/review/，安装包内经 dest 落回 scripts/ 兄弟接口。",
+      "kind": "required"
+    },
+    {
+      "id": "review-engine.check_terms",
+      "path": "system/review/check_terms.py",
+      "dest": "scripts/check_terms.py",
+      "owner": "novel-chapter-collab",
+      "purpose": "章节审查引擎运行时闭包（#85 阶段 4）：唯一可编辑源码在 system/review/，安装包内经 dest 落回 scripts/ 兄弟接口。",
+      "kind": "required"
+    },
+    {
+      "id": "review-engine.check_word_gravity",
+      "path": "system/review/check_word_gravity.py",
+      "dest": "scripts/check_word_gravity.py",
+      "owner": "novel-chapter-collab",
+      "purpose": "章节审查引擎运行时闭包（#85 阶段 4）：唯一可编辑源码在 system/review/，安装包内经 dest 落回 scripts/ 兄弟接口。",
+      "kind": "required"
+    },
+    {
+      "id": "review-engine.record_review",
+      "path": "system/review/record_review.py",
+      "dest": "scripts/record_review.py",
+      "owner": "novel-chapter-collab",
+      "purpose": "章节审查引擎运行时闭包（#85 阶段 4）：唯一可编辑源码在 system/review/，安装包内经 dest 落回 scripts/ 兄弟接口。",
+      "kind": "required"
+    },
+    {
+      "id": "review-engine.refresh_planning_artifact",
+      "path": "system/review/refresh_planning_artifact.py",
+      "dest": "scripts/refresh_planning_artifact.py",
+      "owner": "novel-chapter-collab",
+      "purpose": "章节审查引擎运行时闭包（#85 阶段 4）：唯一可编辑源码在 system/review/，安装包内经 dest 落回 scripts/ 兄弟接口。",
+      "kind": "required"
+    },
+    {
+      "id": "review-engine.regression_p0lift",
+      "path": "system/review/regression_p0lift.py",
+      "dest": "scripts/regression_p0lift.py",
+      "owner": "novel-chapter-collab",
+      "purpose": "章节审查引擎运行时闭包（#85 阶段 4）：唯一可编辑源码在 system/review/，安装包内经 dest 落回 scripts/ 兄弟接口。",
+      "kind": "required"
+    },
+    {
+      "id": "review-engine.shape_families",
+      "path": "system/review/shape_families.py",
+      "dest": "scripts/shape_families.py",
+      "owner": "novel-chapter-collab",
+      "purpose": "章节审查引擎运行时闭包（#85 阶段 4）：唯一可编辑源码在 system/review/，安装包内经 dest 落回 scripts/ 兄弟接口。",
+      "kind": "required"
+    },
+    {
+      "id": "review-engine.verify_chapter",
+      "path": "system/review/verify_chapter.py",
+      "dest": "scripts/verify_chapter.py",
+      "owner": "novel-chapter-collab",
+      "purpose": "章节审查引擎运行时闭包（#85 阶段 4）：唯一可编辑源码在 system/review/，安装包内经 dest 落回 scripts/ 兄弟接口。",
+      "kind": "required"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "_status": "事后据页面事实补录，不冒充投递前已跑闸",
+  "_note": "GLM v2 实际投递的是第二席位 01:2x 拼装的补齐版材料（16,628 字符），早于规范化 R06/evidence-packet.md 落档（01:32）。本 preflight 记录的是那次投递的页面事实，供证据包闸做负测试与流程留痕；规范化证据包将用于后续 DeepSeek/Grok 投递，并在那次投递前真正跑闸。",
+  "seat": "GLM",
+  "observed_tiers": ["GLM-5.4NEW", "GLM-5.3", "GLM-5.3-Flash"],
+  "observed_thinking_strengths": ["极致", "快速", "深度"],
+  "selected_tier": "GLM-5.4 极致",
+  "selected_tier_is_highest": true,
+  "thinking_enabled": true,
+  "thinking_evidence": "回复文本含『展开思考／结束思考』段；页面尾注『GLM-5.4极致内容由AI生成』；控件快照列思考强度 极致/快速/深度",
+  "isolated_session": true,
+  "session_evidence": "bsk 隔离 scope wb-second-model，新开会话隔离首投 83 分历史（R05/COORDINATION.md 第二席位回报 01:3x）",
+  "first_attempt_defect": "首投落 GLM-5.3-Flash 快速档且材料不含规划证据 → 83/warn；按 web-llm-probe §1.6 补救规则用最高可用档位新开对话重发，以重发那份为准",
+  "packet_actually_delivered": "补齐版材料 16,628 字符（非 R06/evidence-packet.md）",
+  "evidence": "/tmp/gpt-novel-wait/glm_v2_reply.txt、glm_r05_v2_watch.log"
+}

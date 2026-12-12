@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "_comment": "001 空心纪元 2026-12-12 清零重塑后管线配置：解除普通汉字禁词枷锁，保留退役旧稿废名防回流，更新现行核心角色表。",
+  "project": "projects/001_空心纪元",
+  "repo": "jacjackai/gpt-novel",
+  "ticket": 120,
+  "manuscript_dir": "manuscript/第一卷",
+  "chapter_file": "第{num:02d}章.md",
+  "card_dir": "outline/章节卡",
+  "card_file": "第{num:02d}章.md",
+  "keywords_file": "outline/keywords/第{num:02d}章.txt",
+  "record_file": "reviews/对话验收记录.md",
+  "regression_list": "定点回归清单.json",
+  "object_ledger": "objects.json",
+  "char_min": 2000,
+  "char_max": 5200,
+  "forbid_names": "伊莲,伊莲·维尔,Elen,Elen Veyr,阿棠,梁秋禾,秋禾,梅姐,亚纶,阿箬,梅希尔,马尔科",
+  "banned_words": "",
+  "pov_names": "孙可可,何欢,宋也,陈好静,梅姨,魏铭,阿蔓,罗医生",
+  "reviewer_github_logins": [
+    "jacjackai"
+  ]
+}

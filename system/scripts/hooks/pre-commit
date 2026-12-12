@@ -1,0 +1,31 @@
+#!/bin/bash
+# 章节验收闸钩子 v3（issue #33）：staged 内容 vs 验收绑定 blob——缺字段/不匹配均拒（fail-closed）
+# 2026-11-29：不再写死某一稿本目录与某一本书——按「任一项目的 manuscript/<目录>/第NN章.md」匹配，
+# 台账取该项目自己的 ledger/ledger.json（正文目录改名或换书后钩子不会静默失效）。
+# 路径拆解只用 bash 字符串截取，不用 sed/正则处理中文路径（实测 sed 在中文目录名上不匹配会 fail-open）。
+STAGED=$(git -c core.quotepath=false diff --cached --name-only --diff-filter=ACM | grep -E '/manuscript/[^/]+/第[0-9]+章\.md$' || true)
+if [ -n "${STAGED}" ]; then
+  ROOT=$(git rev-parse --show-toplevel)
+  for f in ${STAGED}; do
+    PROJ="${f%%/manuscript/*}"
+    case "${PROJ}" in
+      projects/*|*/projects/*) ;;
+      *) continue ;;
+    esac
+    N=$(basename "${f}")
+    N="${N//[^0-9]/}"
+    TMP=$(mktemp /tmp/staged-chapter-XXXXXX)
+    git show ":${f}" > "${TMP}" || { echo "[pre-commit] 无法读取 staged: ${f}"; rm -f "${TMP}"; exit 1; }
+    SBLOB=$(git hash-object "${TMP}")
+    LB=$(python3 -c "import json;print(json.load(open('${ROOT}/${PROJ}/ledger/ledger.json')).get('${N}',{}).get('body_blob',''))" 2>/dev/null || echo "")
+    if [ -z "${LB}" ]; then
+      echo "[pre-commit] 拒绝：章 ${N} 在台账中无 body_blob（先走 chapter_pipeline 状态机）"; rm -f "${TMP}"; exit 1
+    fi
+    if [ "${SBLOB}" != "${LB}" ]; then
+      echo "[pre-commit] 拒绝：staged blob ${SBLOB:0:12} ≠ 验收绑定 blob ${LB:0:12}（第${N}章正文在验收后被改）——先重新验收"; rm -f "${TMP}"; exit 1
+    fi
+    echo "[pre-commit] 章 ${N} staged blob = 验收绑定 blob（${SBLOB:0:12}）✓"
+    rm -f "${TMP}"
+  done
+fi
+exit 0

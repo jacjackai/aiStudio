@@ -1,0 +1,39 @@
+{
+  "_comment": "web_committee 角色注册表：schema=产出 schema 名；required=strict/loose 解析的必备键（缺则判 fail）；loose_keys=散文判词兜底正则抽取的分数键（全齐才收 loose2）；loose_aliases=loose2 的中文别名映射（别名→键名，散文判词命中率）；placeholders=该角色模板可用占位符（渲染后强校验，残留即拒发）",
+  "E": {
+    "schema": "editor_committee_v1",
+    "required": ["scores", "verdict"],
+    "loose_keys": ["theme_direction", "hook_300chars", "character", "mainline_clarity", "pacing", "text_defects"],
+    "loose_aliases": {
+      "题材方向": "theme_direction", "题材": "theme_direction",
+      "开篇代入感": "hook_300chars", "开篇": "hook_300chars", "钩子": "hook_300chars",
+      "人设": "character",
+      "主线": "mainline_clarity", "主线清晰度": "mainline_clarity",
+      "节奏": "pacing",
+      "硬伤": "text_defects", "文本硬伤": "text_defects"
+    },
+    "placeholders": ["chapter", "chapter_text"]
+  },
+  "A": {
+    "schema": "editor_committee_v1",
+    "required": ["ai_trace_score"],
+    "loose_keys": ["ai_trace_score"],
+    "loose_aliases": {
+      "AI痕迹分": "ai_trace_score", "AI痕迹": "ai_trace_score", "痕迹分": "ai_trace_score"
+    },
+    "placeholders": ["chapter", "chapter_text"]
+  },
+  "SEED": {
+    "schema": "topic_review_v1",
+    "required": ["scores", "verdict"],
+    "loose_keys": ["genre_fit", "cheat_strength", "hook_potency", "cool_density", "differentiation"],
+    "loose_aliases": {
+      "题材匹配度": "genre_fit", "题材": "genre_fit",
+      "金手指": "cheat_strength",
+      "钩子力": "hook_potency", "钩子": "hook_potency",
+      "爽点密度": "cool_density", "爽点": "cool_density",
+      "差异化": "differentiation"
+    },
+    "placeholders": ["seed_label", "seed_text"]
+  }
+}
