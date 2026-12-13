@@ -1,4 +1,10 @@
-export type TabKey = 'overview' | 'studio' | 'characters' | 'reader' | 'docs';
+export type TabKey =
+  | 'overview'
+  | 'studio'
+  | 'characters'
+  | 'reader'
+  | 'docs'
+  | 'settings';
 
 export interface DiagramEntry {
   id: string;
@@ -145,3 +151,117 @@ export interface ArcCheckpointResponse {
   status: ArcCheckpointStatus;
   questions: string[];
 }
+
+export type PipelineMode = 'full' | 'card-only' | 'draft-only';
+export type PipelineThinkingLevel = 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH';
+export type ArcCheckpointPolicy = 'auto-calibrate' | 'pause' | 'ignore';
+export type TargetWordRange = '2400-3600' | '2800-3800' | '3500-4800';
+export type LlmProviderType = 'gemini' | 'openai-compatible' | 'anthropic';
+export type AllowedApiKeyEnvVar =
+  | 'GEMINI_API_KEY'
+  | 'OPENAI_API_KEY'
+  | 'DEEPSEEK_API_KEY'
+  | 'ANTHROPIC_API_KEY'
+  | 'OPENROUTER_API_KEY'
+  | 'BIGMODEL_API_KEY'
+  | 'CUSTOM_LLM_API_KEY';
+
+export interface LlmModelConfig {
+  provider: LlmProviderType;
+  presetId: string;
+  modelId: string;
+  baseUrl: string;
+  apiKeyEnvVar: AllowedApiKeyEnvVar;
+  temperature: number;
+  maxTokens: number;
+}
+
+export interface LlmModelProfile extends LlmModelConfig {
+  id: string;
+  name: string;
+  roleNote?: string;
+}
+
+export interface ObjectLedgerItem {
+  id: string;
+  name: string;
+  aliases: string[];
+  location: string;
+  holder: string;
+  condition: string;
+  since_chapter: number;
+  since_line?: number;
+}
+
+export interface PipelineRunnerConfig {
+  startChapter: number;
+  endChapter: number;
+  mode: PipelineMode;
+  thinkingLevel: PipelineThinkingLevel;
+  arcCheckpointPolicy: ArcCheckpointPolicy;
+  enableCardSelfReview: boolean;
+  enableRethinkRevise: boolean;
+  autoRetryOnVerifyFail: boolean;
+  backupBeforeOverwrite: boolean;
+  targetWordRange: TargetWordRange;
+  activeProfileId: string;
+  plannerProfileId?: string;
+  llmProfiles: LlmModelProfile[];
+  llm: LlmModelConfig;
+}
+
+export type ChapterStepStatus =
+  | 'pending'
+  | 'running'
+  | 'done'
+  | 'skipped'
+  | 'paused'
+  | 'failed';
+
+export interface ChapterRunRecord {
+  chapterNum: string;
+  title: string;
+  status: ChapterStepStatus;
+  stage: string;
+  draftChars?: number;
+  cardCheckRc?: number;
+  cardSelfReviewed?: boolean;
+  cardRevised?: boolean;
+  draftCheckRc?: number;
+  rethinkNote?: string;
+  revised?: boolean;
+  arcCalibrated?: boolean;
+  snapshotPath?: string;
+  diagnosticNotes?: string[];
+  error?: string;
+  startedAt?: string;
+  finishedAt?: string;
+}
+
+export interface PipelineRunState {
+  runId: string | null;
+  status: 'idle' | 'running' | 'paused' | 'completed' | 'failed' | 'cancelled';
+  currentChapter: string | null;
+  currentStage: string;
+  pauseReason?: string;
+  error?: string;
+  startedAt?: string;
+  finishedAt?: string;
+  chapters: ChapterRunRecord[];
+}
+
+export interface EnvVarKeyStatus {
+  name: AllowedApiKeyEnvVar;
+  configured: boolean;
+}
+
+export interface PipelineConfigResponse {
+  config: PipelineRunnerConfig;
+  providerConfigured: boolean;
+  geminiConfigured: boolean;
+  modelLabel: string;
+  envStatuses: EnvVarKeyStatus[];
+  runState: PipelineRunState;
+}
+
+

@@ -13,6 +13,7 @@ import { StudioPanel } from './components/StudioPanel';
 import { CharactersPanel } from './components/CharactersPanel';
 import { ReaderPanel } from './components/ReaderPanel';
 import { DocsPanel } from './components/DocsPanel';
+import { SettingsPanel } from './components/SettingsPanel';
 
 const NOTES_STORAGE_PREFIX = 'gpt_novel_note_v1_';
 
@@ -210,7 +211,15 @@ export function App() {
         )}
 
         {activeTab === 'studio' && (
-          <StudioPanel workspace={workspace} characters={characters} />
+          <StudioPanel
+            workspace={workspace}
+            characters={characters}
+            onOpenSettings={() => setActiveTab('settings')}
+            onWorkspaceRefresh={() => {
+              void loadWorkspace();
+              void loadChapters();
+            }}
+          />
         )}
 
         {activeTab === 'characters' && (
@@ -242,6 +251,10 @@ export function App() {
             selectedDocPath={selectedDocPath}
             onSelectDocPath={setSelectedDocPath}
           />
+        )}
+
+        {activeTab === 'settings' && (
+          <SettingsPanel onOpenStudio={() => setActiveTab('studio')} />
         )}
       </main>
     </div>

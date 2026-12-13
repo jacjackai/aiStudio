@@ -31,10 +31,13 @@ import {
   type BeatItem,
 } from '../lib/studioRules';
 import { MarkdownView } from './MarkdownView';
+import { PipelineRunnerPanel } from './PipelineRunnerPanel';
 
 interface StudioPanelProps {
   workspace: WorkspaceSummary | null;
   characters: CharacterItem[];
+  onWorkspaceRefresh?: () => void;
+  onOpenSettings: () => void;
 }
 
 type EditorMode = 'card' | 'draft';
@@ -72,6 +75,8 @@ const VERDICT_STYLE: Record<string, string> = {
 export const StudioPanel: React.FC<StudioPanelProps> = ({
   workspace,
   characters,
+  onWorkspaceRefresh,
+  onOpenSettings,
 }) => {
   const [beats, setBeats] = useState<BeatItem[]>([]);
   const [chapters, setChapters] = useState<StudioChapterSummary[]>([]);
@@ -97,6 +102,7 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
   } | null>(null);
 
   const [showNewChapter, setShowNewChapter] = useState(false);
+  const [showPipelineRunner, setShowPipelineRunner] = useState(false);
   const [newNumInput, setNewNumInput] = useState('01');
   const [newTitleInput, setNewTitleInput] = useState('');
   const [selectedBeatIds, setSelectedBeatIds] = useState<number[]>([1]);
@@ -653,7 +659,10 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
 
             <button
               type="button"
-              onClick={() => setShowNewChapter((v) => !v)}
+              onClick={() => {
+                setShowNewChapter((v) => !v);
+                setShowPipelineRunner(false);
+              }}
               className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
                 showNewChapter
                   ? 'border-[#1E40AF] bg-blue-50 text-[#1E40AF]'
@@ -662,6 +671,22 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
             >
               <FilePlus2 className="h-3.5 w-3.5" aria-hidden="true" />
               <span>从规划拍点新建</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowPipelineRunner((v) => !v);
+                setShowNewChapter(false);
+              }}
+              className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
+                showPipelineRunner
+                  ? 'border-[#1E40AF] bg-blue-50 text-[#1E40AF]'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Play className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>批量自动连写</span>
             </button>
           </div>
 
@@ -796,6 +821,20 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
           </div>
         )}
       </section>
+
+      {showPipelineRunner && (
+        <PipelineRunnerPanel
+          onClose={() => setShowPipelineRunner(false)}
+          onOpenSettings={onOpenSettings}
+          onRunFinished={() => {
+            void refreshChapterList();
+            if (selectedNum) {
+              void loadChapterDetail(selectedNum);
+            }
+            onWorkspaceRefresh?.();
+          }}
+        />
+      )}
 
       {showNewChapter && (
         <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">

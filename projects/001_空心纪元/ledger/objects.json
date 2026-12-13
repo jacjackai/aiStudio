@@ -1,1 +1,92 @@
-{}
+[
+  {
+    "id": "O01",
+    "name": "存储卡",
+    "aliases": ["只读存储插卡", "八十四人存储卡", "存储芯"],
+    "location": "重卡驾驶座底下防水铁盒",
+    "holder": "宋也",
+    "condition": "完好（市政铜插头射频线圈已熔断）",
+    "since_chapter": 11,
+    "since_line": 59
+  },
+  {
+    "id": "O02",
+    "name": "硬壳笔记本",
+    "aliases": ["硬壳笔记", "微缩地图笔记", "微缩拓印地图"],
+    "location": "孙可可右掌心（重卡旁交托）",
+    "holder": "孙可可",
+    "condition": "完好（夹层含防水油纸地图与 N-73 纸条）",
+    "since_chapter": 11,
+    "since_line": 97
+  },
+  {
+    "id": "O03",
+    "name": "半截金属管",
+    "aliases": ["金属管", "旧金属管", "金属小管"],
+    "location": "孙可可右掌心（随硬壳笔记一起）",
+    "holder": "孙可可",
+    "condition": "从小黑脚环脱扣、边缘磨亮、内部空",
+    "since_chapter": 11,
+    "since_line": 137
+  },
+  {
+    "id": "O04",
+    "name": "改装重卡",
+    "aliases": ["重卡", "军用老式重卡", "柴油重卡"],
+    "location": "红砖院货栈后门",
+    "holder": "宋也（驾驶位）",
+    "condition": "预热就绪、载两箱黑柴油及备用电瓶",
+    "since_chapter": 11,
+    "since_line": 85
+  },
+  {
+    "id": "O05",
+    "name": "低温血清箱",
+    "aliases": ["低温血清", "冷链箱"],
+    "location": "重卡后斗备用电瓶组",
+    "holder": "何欢",
+    "condition": "完好、稳温四度",
+    "since_chapter": 11,
+    "since_line": 59
+  },
+  {
+    "id": "O06",
+    "name": "病历箱",
+    "aliases": ["病历底册", "血型底册"],
+    "location": "重卡驾驶座底下防水铁盒",
+    "holder": "宋也",
+    "condition": "完好",
+    "since_chapter": 11,
+    "since_line": 59
+  },
+  {
+    "id": "O07",
+    "name": "黄铜扳手",
+    "aliases": ["罗医生的黄铜扳手"],
+    "location": "重卡后斗棉被夹层（罗医生手边）",
+    "holder": "罗医生",
+    "condition": "完好",
+    "since_chapter": 11,
+    "since_line": 87
+  },
+  {
+    "id": "O08",
+    "name": "重油库大铁钥匙",
+    "aliases": ["重油库钥匙", "铁钥匙"],
+    "location": "梅姨帆布背心扣环",
+    "holder": "梅姨",
+    "condition": "留守红砖院未交出",
+    "since_chapter": 11,
+    "since_line": 99
+  },
+  {
+    "id": "O09",
+    "name": "满电锂芯",
+    "aliases": ["锂芯"],
+    "location": "孙可可帆布工具包侧袋",
+    "holder": "孙可可",
+    "condition": "两节满电、黑胶布缠裹",
+    "since_chapter": 11,
+    "since_line": 79
+  }
+]

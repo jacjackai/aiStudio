@@ -1,5 +1,8 @@
 {
   "name": "GPT Novel Studio",
   "description": "《空心纪元》小说创作工作区：项目总览、人物档案、逐章审阅与系统管线文档浏览器。",
-  "requestFramePermissions": []
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

@@ -11,7 +11,7 @@ description: 小说单章生产编排器。定位为「写前给清方向边界�
 1. **创作期松绑，写后再反省与体检**：写手写初稿（`write`）时只背章节卡给出的「目标、在场人物、硬红线」，在自由区内放开写人和生活质感；初稿落地后再过一道**写后反省（`rethink`）＋ 条件微调（`revise`）**把关「阻力是否太顺、手段是否同构撞车」，最后跑机器脚本与轻量审查抓出真穿帮（废名、字数、POV 时序、设定冲突、吃书断链）。
 2. **双模式自适应**：
    - **完整多席 CI 模式**：运行 GitHub issue 投递、独立 `novel-chapter-review` 与 `chapter_pipeline.sh` 全套状态机；
-   - **单席 / Web 工作台创作模式**：执行「（幕间节点先跑 `novel-spine-architect §4` 幕间五问巡检校准） → 规划出卡 → 常量填充与卡面检 → 写手热写初稿（`write`） → 写后反省四问（`rethink`） → 条件外科微调（`revise`） → 跑机检（`verify_chapter` / `check_pov_order` / `check_dialogue_shape`）＋ 读者三问复核 → 更新 `planning_state.json`」核心闭环，既不加重写作负担，又防止多章连写滑向套路。
+   - **单席 / Web 工作台创作模式**：执行「（幕间节点先跑 `novel-spine-architect §4` 幕间五问巡检校准） → 规划出卡 → 常量填充与卡面检 → 卡面自省五问 → 写手热写初稿（`write`） → 写后反省四问（`rethink`） → 条件外科微调（`revise`） → 跑机检（`verify_chapter` / `check_pov_order` / `check_dialogue_shape` / `check_object_state`）＋ 读者三问复核 → 更新 `planning_state.json` 与 `objects.json`」核心闭环，既不加重写作负担，又防止多章连写滑向套路。
 
 | 能力 | 唯一规则源 / 执行技能 |
 |---|---|
@@ -30,6 +30,7 @@ description: 小说单章生产编排器。定位为「写前给清方向边界�
 ### 1.1 卡先行：目标清楚、不绑手脚
 1. 规划产出章节卡（模板 `templates/dispatch-sheet.md`）→ 运行 `prefill_card_constants.py` 注入项目常驻废名常量 → 运行 `check_dispatch.py --config <pipeline_config.json>`（与可选 `check_planning_dependencies.py`、`check_keywords_vs_card.py`）。
 2. **卡面铁律**：卡面只锁死「必须推进的核心事件、在场/不出场名单、硬红线、物质锚点」，**严禁在卡面规定具体台词、动作顺序或禁止写手加日常细节**。
+3. **卡面自省五问（交写手前必过）**：机检只查形式，查不出因果洞。按 `novel-chapter-planner §3.5` 逐条自问：① 每条必满足事实的前置条件成立吗；② 对手有没有一条没堵死的退路；③ 代价是否落在具体物件上且只落一半（下一章还要用它）；④ 主角是不是只剩一条路；⑤ 章末局面与下一拍接口对得上吗。答不上就改卡，改完重跑四道机检。
 
 ### 1.2 写作、反省（rethink）与条件微调（revise）
 1. **热写初稿（`write`）**：`novel-chapter-writer` 按冻结卡、在场人物卡与前章正文自由创作，**不改变写手自由区规则、不加微观束缚**，先拿出有活人气的初稿全文。

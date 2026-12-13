@@ -15,6 +15,7 @@ const NAV_ITEMS: Array<{ key: TabKey; label: string }> = [
   { key: 'characters', label: '人物档案' },
   { key: 'reader', label: '逐章审阅' },
   { key: 'docs', label: '文档与流程' },
+  { key: 'settings', label: '系统配置' },
 ];
 
 export const TopBar: React.FC<TopBarProps> = ({

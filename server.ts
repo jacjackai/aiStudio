@@ -16,6 +16,7 @@ import {
   parseVolumeOneBeats,
   stripAsciiWs,
 } from './src/lib/studioRules.ts';
+import { ServerPipelineManager } from './src/lib/serverPipelineRunner.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -132,6 +133,7 @@ async function listDirSafe(relDir: string): Promise<string[]> {
 async function startServer() {
   const app = express();
   app.use(express.json());
+  const pipelineManager = new ServerPipelineManager(REPO_ROOT);
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, workspace: 'gpt-novel', port: PORT });
@@ -462,6 +464,94 @@ async function startServer() {
       console.error('Failed to acknowledge arc checkpoint:', error);
       res.status(500).json({ error: '更新幕间巡检基准失败' });
     }
+  });
+
+  app.get('/api/studio/pipeline/config', async (_req, res) => {
+    try {
+      const config = await pipelineManager.loadConfig();
+      res.json({
+        config,
+        providerConfigured: pipelineManager.isProviderConfigured(config.llm),
+        geminiConfigured: pipelineManager.isGeminiConfigured(),
+        modelLabel: pipelineManager.getModelLabel(config.llm),
+        envStatuses: pipelineManager.getEnvStatuses(),
+        runState: pipelineManager.getRunState(),
+      });
+    } catch (error) {
+      console.error('Failed to load pipeline config:', error);
+      res.status(500).json({ error: '无法读取自动流水线配置' });
+    }
+  });
+
+  app.put('/api/studio/pipeline/config', async (req, res) => {
+    try {
+      const saved = await pipelineManager.saveConfig(req.body ?? {});
+      res.json({
+        ok: true,
+        config: saved,
+        providerConfigured: pipelineManager.isProviderConfigured(saved.llm),
+        geminiConfigured: pipelineManager.isGeminiConfigured(),
+        modelLabel: pipelineManager.getModelLabel(saved.llm),
+        envStatuses: pipelineManager.getEnvStatuses(),
+        runState: pipelineManager.getRunState(),
+      });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : '保存自动流水线配置失败';
+      const isValidationError =
+        msg.includes('接口') ||
+        msg.includes('模型') ||
+        msg.includes('档案') ||
+        msg.includes('https://') ||
+        msg.includes('公网域名');
+      if (isValidationError) {
+        res.status(400).json({ ok: false, error: msg });
+        return;
+      }
+      console.error('Failed to save pipeline config:', error);
+      res.status(500).json({ ok: false, error: msg });
+    }
+  });
+
+  app.get('/api/studio/pipeline/status', async (_req, res) => {
+    const config = await pipelineManager.loadConfig().catch(() => null);
+    res.json({
+      providerConfigured: config ? pipelineManager.isProviderConfigured(config.llm) : false,
+      geminiConfigured: pipelineManager.isGeminiConfigured(),
+      modelLabel: pipelineManager.getModelLabel(config?.llm),
+      envStatuses: pipelineManager.getEnvStatuses(),
+      runState: pipelineManager.getRunState(),
+    });
+  });
+
+  app.post('/api/studio/pipeline/test-connection', async (req, res) => {
+    try {
+      const result = await pipelineManager.testConnection(req.body);
+      res.json(result);
+    } catch (error) {
+      const { formatLlmErrorMessage } = await import('./src/lib/pipelineLogic.ts');
+      res.status(400).json({
+        ok: false,
+        error: formatLlmErrorMessage(error),
+      });
+    }
+  });
+
+  app.post('/api/studio/pipeline/start', async (req, res) => {
+    try {
+      const runState = await pipelineManager.startRun(req.body);
+      res.json({ ok: true, runState });
+    } catch (error) {
+      res.status(400).json({
+        ok: false,
+        error: error instanceof Error ? error.message : '启动流水线失败',
+        runState: pipelineManager.getRunState(),
+      });
+    }
+  });
+
+  app.post('/api/studio/pipeline/cancel', (_req, res) => {
+    const runState = pipelineManager.cancelRun();
+    res.json({ ok: true, runState });
   });
 
   app.get('/api/studio/beats', async (_req, res) => {

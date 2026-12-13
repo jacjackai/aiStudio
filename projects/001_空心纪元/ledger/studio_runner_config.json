@@ -1,0 +1,36 @@
+{
+  "startChapter": 12,
+  "endChapter": 15,
+  "mode": "full",
+  "thinkingLevel": "HIGH",
+  "arcCheckpointPolicy": "auto-calibrate",
+  "enableCardSelfReview": true,
+  "enableRethinkRevise": true,
+  "autoRetryOnVerifyFail": true,
+  "backupBeforeOverwrite": true,
+  "targetWordRange": "2800-3800",
+  "activeProfileId": "default-writer",
+  "plannerProfileId": "",
+  "llmProfiles": [
+    {
+      "provider": "openai-compatible",
+      "presetId": "bigmodel-coding",
+      "modelId": "glm-4.7",
+      "baseUrl": "https://open.bigmodel.cn/api/coding/paas/v4",
+      "apiKeyEnvVar": "BIGMODEL_API_KEY",
+      "temperature": 0.7,
+      "maxTokens": 8192,
+      "id": "default-writer",
+      "name": "智谱 BigModel · glm-4.7"
+    }
+  ],
+  "llm": {
+    "provider": "openai-compatible",
+    "presetId": "bigmodel-coding",
+    "modelId": "glm-4.7",
+    "baseUrl": "https://open.bigmodel.cn/api/coding/paas/v4",
+    "apiKeyEnvVar": "BIGMODEL_API_KEY",
+    "temperature": 0.7,
+    "maxTokens": 8192
+  }
+}
