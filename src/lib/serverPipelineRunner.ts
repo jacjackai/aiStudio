@@ -878,13 +878,15 @@ export class ServerPipelineManager {
 
   private async runDraftDiagnostics(params: {
     draftRel: string;
+    prevDraftRel?: string;
     presentNames: string[];
     povName: string;
     allCharacterNames: string[];
     hasObjects: boolean;
   }): Promise<string[]> {
     const notes: string[] = [];
-    const { draftRel, presentNames, povName, allCharacterNames, hasObjects } = params;
+    const { draftRel, prevDraftRel, presentNames, povName, allCharacterNames, hasObjects } =
+      params;
 
     const namesArg = (
       presentNames.length > 0 ? presentNames : allCharacterNames.slice(0, 5)
@@ -967,6 +969,55 @@ export class ServerPipelineManager {
         );
       } catch {
         notes.push(`物件流转定位：rc=${objRes.exitCode}`);
+      }
+    }
+
+    // 章间接缝定位器：上一章结尾 → 本章开头的重演/画外/时间锚候选（定位非判官）。
+    if (prevDraftRel) {
+      const seamRes = await this.runPython([
+        'system/review/check_chapter_seam.py',
+        prevDraftRel,
+        draftRel,
+        '--roster',
+        allCharacterNames.join(','),
+        '--json',
+      ]);
+      try {
+        const parsed = JSON.parse(seamRes.output) as {
+          replay?: {
+            shared_gram_count?: number;
+            head_coverage?: number;
+            candidate?: boolean;
+            examples?: string[];
+          };
+          offstage?: Array<{ name?: string }>;
+          time_anchors?: { prev_tail?: string[]; current_head?: string[] };
+        };
+        const parts: string[] = [];
+        const r = parsed.replay;
+        if (r && typeof r.shared_gram_count === 'number') {
+          parts.push(
+            r.candidate
+              ? `重演候选：共享${r.shared_gram_count}个4字串（覆盖${((r.head_coverage ?? 0) * 100).toFixed(1)}%${r.examples?.length ? `，如${r.examples.slice(0, 4).join('、')}` : ''}，人工判收）`
+              : `重演候选：共享${r.shared_gram_count}个4字串（低于阈值）`,
+          );
+        }
+        if (parsed.offstage && parsed.offstage.length > 0) {
+          parts.push(
+            `画外人物候选：${parsed.offstage.map((h) => h.name ?? '?').join('、')}（上章结尾清点未出现，人工判收）`,
+          );
+        }
+        const anchors = parsed.time_anchors;
+        if (anchors) {
+          parts.push(
+            `时间锚：上章[${(anchors.prev_tail ?? []).join('/') || '—'}]本章[${(anchors.current_head ?? []).join('/') || '—'}]`,
+          );
+        }
+        if (parts.length > 0) {
+          notes.push(`章间接缝：${parts.join('｜')}`);
+        }
+      } catch {
+        notes.push(`章间接缝：已复核 (rc=${seamRes.exitCode})`);
       }
     }
 
@@ -1298,6 +1349,7 @@ export class ServerPipelineManager {
       // Pre-rethink locator signals (定位非判官，直接喂给反省四问作线索)
       const preDiagnostics = await this.runDraftDiagnostics({
         draftRel,
+        prevDraftRel: numInt > 1 ? `${DRAFTS_REL}/第${prevNumStr}章.md` : undefined,
         presentNames,
         povName,
         allCharacterNames,
@@ -1387,6 +1439,7 @@ export class ServerPipelineManager {
       const finalDiagnostics = revised
         ? await this.runDraftDiagnostics({
             draftRel,
+            prevDraftRel: numInt > 1 ? `${DRAFTS_REL}/第${prevNumStr}章.md` : undefined,
             presentNames,
             povName,
             allCharacterNames,
