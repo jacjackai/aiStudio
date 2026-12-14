@@ -45,6 +45,36 @@ async function upsertEnvSecret(name: string, value: string): Promise<void> {
   }
   await fs.writeFile(ENV_FILE_PATH, content, { encoding: 'utf-8', mode: 0o600 });
 }
+
+// 启动时从本机 .env 恢复密钥：只认合法 *_API_KEY 变量名，已有环境变量优先，不回显值。
+// 没有这一步，重启服务后密钥会丢（.env 只有「保存供应商」时才被写进运行中进程）。
+async function loadEnvSecrets(): Promise<void> {
+  let content = '';
+  try {
+    content = await fs.readFile(ENV_FILE_PATH, 'utf-8');
+  } catch {
+    return; // 无 .env：视为尚未配置密钥，走界面「保存供应商」流程
+  }
+  let injected = 0;
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq <= 0) continue;
+    const name = line.slice(0, eq).trim();
+    if (!isValidApiKeyEnvVar(name) || process.env[name]) continue;
+    const value = line
+      .slice(eq + 1)
+      .trim()
+      .replace(/^["']|["']$/g, '');
+    if (!value || /[\r\n]/.test(value)) continue;
+    process.env[name] = value;
+    injected += 1;
+  }
+  if (injected > 0) {
+    console.log(`[startup] 已从本机 .env 恢复 ${injected} 个密钥变量（不回显内容）。`);
+  }
+}
 const PROJECT_REL = 'projects/001_空心纪元';
 const CONFIG_REL = `${PROJECT_REL}/ledger/pipeline_config.json`;
 const CARDS_REL = `${PROJECT_REL}/outline/章节卡`;
@@ -152,6 +182,7 @@ async function listDirSafe(relDir: string): Promise<string[]> {
 }
 
 async function startServer() {
+  await loadEnvSecrets();
   const app = express();
   app.use(express.json());
   const pipelineManager = new ServerPipelineManager(REPO_ROOT);
