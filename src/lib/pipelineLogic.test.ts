@@ -14,6 +14,7 @@ import {
   formatObjectLedgerForPrompt,
   normalizeObjectLedger,
   normalizeRunnerConfig,
+  parseArcMemoJson,
   parseObjectLedgerUpdatesJson,
   parseRethinkJson,
   resolveProfileById,
@@ -257,6 +258,12 @@ test('upgraded card, self-review, draft, and rethink prompts enforce single-POV,
   });
   assert.match(cardPrompt, /\[O03\] 半截金属管/);
   assert.match(cardPrompt, /严禁写进非 POV 角色的内心活动/);
+  // 红线第 1 行必须让模型写占位符（prefill_card_constants.py 只认占位符或脚本生成行），
+  // 不得要求模型手抄废名清单——否则卡检「全书常驻常量」必失败。
+  assert.match(cardPrompt, /1\. 全书常驻：〈废名旧名清单〉/);
+  assert.match(cardPrompt, /严禁自行把它替换成具体名字/);
+  const redlineSection = cardPrompt.slice(cardPrompt.indexOf('## 红线'));
+  assert.ok(!redlineSection.includes('1. 全书常驻：伊莲'));
 
   const selfReviewPrompt = buildCardSelfReviewPrompt({
     chapterNum: '12',
@@ -329,4 +336,26 @@ test('formatLlmErrorMessage explains missing env var, bad URL, and auth/quota er
     formatLlmErrorMessage(new Error('PERMISSION_DENIED 403')),
     /密钥无效/,
   );
+});
+
+test('parseArcMemoJson validates memo shape and records deviations without blocking', () => {
+  const good = parseArcMemoJson(
+    '{"memo":"①节奏该换挡了；②破局别再用插屏读数；③罗医生伤势要持续折旧","highlights":["a"]}',
+  );
+  assert.equal(good.memo, '①节奏该换挡了；②破局别再用插屏读数；③罗医生伤势要持续折旧');
+  assert.match(good.note, /格式合格/);
+
+  const fenced = parseArcMemoJson('```json\n{"memo":"①一条就够；②两条凑数"}\n```');
+  assert.equal(fenced.memo, '①一条就够；②两条凑数');
+  assert.match(fenced.note, /格式合格/);
+
+  const badJson = parseArcMemoJson('这不是 JSON，只是模型随手写的备忘，被截取前 260 字当作 memo 使用。');
+  assert.match(badJson.memo, /^这不是 JSON/);
+  assert.match(badJson.note, /JSON 解析失败/);
+
+  const offShape = parseArcMemoJson(
+    `{"memo":"①这一条正常；②${'这一条故意写得非常长'.repeat(6)}"}`,
+  );
+  assert.match(offShape.note, /超 45 字/);
+  assert.doesNotMatch(offShape.note, /拆出/);
 });

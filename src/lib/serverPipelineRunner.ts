@@ -35,8 +35,10 @@ import {
   normalizeObjectLedger,
   normalizeRunnerConfig,
   parseObjectLedgerUpdatesJson,
+  parseArcMemoJson,
   parseRethinkJson,
   resolveProfileById,
+  isValidApiKeyEnvVar,
   validateLlmBaseUrl,
 } from './pipelineLogic.ts';
 import {
@@ -162,7 +164,11 @@ export class ServerPipelineManager {
   }
 
   public getEnvStatuses(): EnvVarKeyStatus[] {
-    return ALLOWED_API_KEY_ENV_VARS.map((name) => ({
+    const names = new Set<string>(ALLOWED_API_KEY_ENV_VARS);
+    for (const key of Object.keys(process.env)) {
+      if (/_API_KEY(?:_\d+)?$/.test(key)) names.add(key);
+    }
+    return [...names].map((name) => ({
       name,
       configured: Boolean(process.env[name]?.trim()),
     }));
@@ -173,7 +179,7 @@ export class ServerPipelineManager {
   }
 
   public isProviderConfigured(llm: LlmModelConfig): boolean {
-    if (!ALLOWED_API_KEY_ENV_VARS.includes(llm.apiKeyEnvVar)) {
+    if (!isValidApiKeyEnvVar(llm.apiKeyEnvVar)) {
       return false;
     }
     return Boolean(process.env[llm.apiKeyEnvVar]?.trim());
@@ -198,7 +204,7 @@ export class ServerPipelineManager {
   }
 
   private getApiKeyForConfig(llm: LlmModelConfig): string {
-    if (!ALLOWED_API_KEY_ENV_VARS.includes(llm.apiKeyEnvVar)) {
+    if (!isValidApiKeyEnvVar(llm.apiKeyEnvVar)) {
       throw new Error(`MISSING_API_KEY:CUSTOM_LLM_API_KEY`);
     }
     const apiKey = process.env[llm.apiKeyEnvVar]?.trim();
@@ -395,6 +401,7 @@ export class ServerPipelineManager {
 
   public async testConnection(
     overrideConfig?: Partial<PipelineRunnerConfig> & { profileId?: string },
+    secret?: { apiKey?: string },
   ): Promise<{
     ok: true;
     modelLabel: string;
@@ -416,7 +423,8 @@ export class ServerPipelineManager {
     if (llm.provider !== 'gemini') {
       await assertPublicHttpsEndpoint(llm.baseUrl, llm.provider);
     }
-    const apiKey = this.getApiKeyForConfig(llm);
+    const typedKey = secret?.apiKey?.trim() ?? '';
+    const apiKey = typedKey || this.getApiKeyForConfig(llm);
     const started = Date.now();
     const reply =
       llm.provider === 'gemini'
@@ -433,6 +441,88 @@ export class ServerPipelineManager {
       latencyMs: Date.now() - started,
       replyPreview: reply.slice(0, 60),
     };
+  }
+
+  // 从供应商的 /models 接口自动获取可用模型清单（DSH「获取可用模型」同款）
+  public async listProviderModels(input: {
+    provider: LlmProviderType;
+    baseUrl: string;
+    apiKeyEnvVar: string;
+    apiKeyOverride?: string;
+  }): Promise<string[]> {
+    const provider = input.provider;
+    let apiKey = input.apiKeyOverride?.trim() ?? '';
+    if (!apiKey) {
+      if (!isValidApiKeyEnvVar(input.apiKeyEnvVar)) {
+        throw new Error('MISSING_API_KEY:CUSTOM_LLM_API_KEY');
+      }
+      apiKey = process.env[input.apiKeyEnvVar]?.trim() ?? '';
+      if (!apiKey) {
+        throw new Error(`MISSING_API_KEY:${input.apiKeyEnvVar}`);
+      }
+    }
+
+    const base = input.baseUrl
+      .trim()
+      .replace(/\/+$/, '')
+      .replace(/\/chat\/completions$/, '');
+    if (!base) {
+      throw new Error('请先填写接口地址');
+    }
+
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    let url = '';
+    if (provider === 'gemini') {
+      const root = base.replace(/\/v1beta$/, '');
+      url = `${root}/v1beta/models?key=${encodeURIComponent(apiKey)}`;
+      await assertPublicHttpsEndpoint(root, 'gemini');
+    } else if (provider === 'anthropic') {
+      url = /\/models$/.test(base) ? base : `${base}/models`;
+      headers['x-api-key'] = apiKey;
+      headers['anthropic-version'] = '2023-06-01';
+      await assertPublicHttpsEndpoint(base, 'anthropic');
+    } else {
+      url = /\/models$/.test(base) ? base : `${base}/models`;
+      headers.Authorization = `Bearer ${apiKey}`;
+      await assertPublicHttpsEndpoint(base, 'openai-compatible');
+    }
+
+    const res = await fetch(url, {
+      headers,
+      redirect: 'error',
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) {
+      const detail = (await res.text().catch(() => '')).slice(0, 200);
+      throw new Error(
+        `获取模型清单失败（HTTP ${res.status}）${detail ? `：${detail}` : ''}`,
+      );
+    }
+    const raw = (await res.json().catch(() => null)) as
+      | { models?: unknown; data?: unknown }
+      | null;
+    const ids: string[] = [];
+    const push = (value: unknown) => {
+      if (typeof value !== 'string') return;
+      const id = value.replace(/^models\//, '').trim();
+      if (!id || /embedding|aqa/i.test(id) || ids.includes(id)) return;
+      ids.push(id);
+    };
+    if (Array.isArray(raw?.models)) {
+      for (const item of raw.models) {
+        const entry = item as Record<string, unknown>;
+        push(entry.id ?? entry.name);
+      }
+    } else if (Array.isArray(raw?.data)) {
+      for (const item of raw.data) {
+        const entry = item as Record<string, unknown>;
+        push(entry.id ?? entry.name);
+      }
+    }
+    if (ids.length === 0) {
+      throw new Error('接口未返回任何模型 ID');
+    }
+    return ids.slice(0, 200);
   }
 
   private abs(rel: string): string {
@@ -946,9 +1036,15 @@ export class ServerPipelineManager {
       const stateObj = (stateRaw ? JSON.parse(stateRaw) : {}) as {
         last_arc_checkpoint_chapter?: number;
         arc_checkpoint_interval?: number;
+        last_arc_memo?: string;
         facts?: Array<{ fact_id: string; claim: string; source_ref?: string; status?: string }>;
         artifacts?: Array<Record<string, unknown>>;
       };
+      // 跨批次沿用已落盘的巡检备忘（SKILL：日常普通章直接沿用既有备忘）。
+      if (!cachedArcMemo && typeof stateObj.last_arc_memo === 'string' && stateObj.last_arc_memo.trim()) {
+        cachedArcMemo = stateObj.last_arc_memo.trim();
+      }
+      const diagnosticNotes: string[] = [];
       const emRaw = await this.readOptional(EMERGENCE_REL);
       const emEntries = emRaw
         ? ((JSON.parse(emRaw) as { entries?: Array<Record<string, unknown>> }).entries ?? [])
@@ -993,14 +1089,12 @@ export class ServerPipelineManager {
           lastCheckpointChapter: cpCheck.lastCheckpointChapter,
         });
         const arcResText = await this.callModel(plannerLlm, arcPrompt, config.thinkingLevel, true);
-        try {
-          const parsedArc = JSON.parse(arcResText) as { memo?: string };
-          if (parsedArc.memo) {
-            cachedArcMemo = parsedArc.memo;
-          }
-        } catch {
-          cachedArcMemo = arcResText.slice(0, 260);
+        const parsedArc = parseArcMemoJson(arcResText);
+        if (parsedArc.memo) {
+          cachedArcMemo = parsedArc.memo;
+          stateObj.last_arc_memo = cachedArcMemo;
         }
+        diagnosticNotes.push(parsedArc.note);
         stateObj.last_arc_checkpoint_chapter = Math.max(0, numInt - 1);
         await fs.writeFile(
           this.abs(PLANNING_STATE_REL),
@@ -1041,7 +1135,6 @@ export class ServerPipelineManager {
       let cardSelfReviewed = false;
       let cardRevised = false;
       let snapshotPath: string | undefined;
-      const diagnosticNotes: string[] = [];
 
       if (config.mode === 'full' || config.mode === 'card-only' || !cardMarkdown.trim()) {
         if (config.backupBeforeOverwrite) {
@@ -1147,9 +1240,18 @@ export class ServerPipelineManager {
       });
 
       if (config.mode === 'card-only') {
+        const cardPassed = cardCheckRc === 0 || cardCheckRc === undefined;
         this.updateChapterRecord(num, {
-          status: cardCheckRc === 0 || cardCheckRc === undefined ? 'done' : 'failed',
-          stage: '章节卡已生成并通过四道校验与自省',
+          status: cardPassed ? 'done' : 'failed',
+          stage: cardPassed
+            ? `章节卡已生成并通过卡检${
+                cardSelfReviewed
+                  ? cardRevised
+                    ? '、卡面自省与修订复检'
+                    : '与卡面自省'
+                  : '（未启用卡面自省）'
+              }`
+            : `章节卡已生成，卡检未过 (rc=${cardCheckRc})，待人工复核`,
           finishedAt: new Date().toISOString(),
         });
         continue;

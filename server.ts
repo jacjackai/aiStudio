@@ -17,13 +17,34 @@ import {
   stripAsciiWs,
 } from './src/lib/studioRules.ts';
 import { ServerPipelineManager } from './src/lib/serverPipelineRunner.ts';
+import { isValidApiKeyEnvVar } from './src/lib/pipelineLogic.ts';
 
 const execFileAsync = promisify(execFile);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = __dirname;
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
+const ENV_FILE_PATH = path.join(REPO_ROOT, '.env');
+
+// 把密钥写入本机 .env（保留其他行）；只落本地，不回传、不入库。
+async function upsertEnvSecret(name: string, value: string): Promise<void> {
+  let content = '';
+  try {
+    content = await fs.readFile(ENV_FILE_PATH, 'utf-8');
+  } catch {
+    content = '';
+  }
+  const line = `${name}=${value}`;
+  const pattern = new RegExp(`^\\s*${name}\\s*=.*$`, 'm');
+  if (pattern.test(content)) {
+    content = content.replace(pattern, () => line);
+  } else {
+    if (content && !content.endsWith('\n')) content += '\n';
+    content += `${line}\n`;
+  }
+  await fs.writeFile(ENV_FILE_PATH, content, { encoding: 'utf-8', mode: 0o600 });
+}
 const PROJECT_REL = 'projects/001_空心纪元';
 const CONFIG_REL = `${PROJECT_REL}/ledger/pipeline_config.json`;
 const CARDS_REL = `${PROJECT_REL}/outline/章节卡`;
@@ -483,6 +504,30 @@ async function startServer() {
     }
   });
 
+  app.post('/api/studio/secrets', async (req, res) => {
+    try {
+      const { name, value } = (req.body ?? {}) as {
+        name?: unknown;
+        value?: unknown;
+      };
+      if (!isValidApiKeyEnvVar(name)) {
+        res.status(400).json({ ok: false, error: '不允许的密钥变量名' });
+        return;
+      }
+      const trimmed = typeof value === 'string' ? value.trim() : '';
+      if (!trimmed || /[\r\n]/.test(trimmed)) {
+        res.status(400).json({ ok: false, error: '密钥值不能为空或包含换行' });
+        return;
+      }
+      await upsertEnvSecret(name, trimmed);
+      process.env[name] = trimmed;
+      res.json({ ok: true, envStatuses: pipelineManager.getEnvStatuses() });
+    } catch (error) {
+      console.error('Failed to save API key:', error);
+      res.status(500).json({ ok: false, error: '保存密钥失败' });
+    }
+  });
+
   app.put('/api/studio/pipeline/config', async (req, res) => {
     try {
       const saved = await pipelineManager.saveConfig(req.body ?? {});
@@ -525,7 +570,13 @@ async function startServer() {
 
   app.post('/api/studio/pipeline/test-connection', async (req, res) => {
     try {
-      const result = await pipelineManager.testConnection(req.body);
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const typedApiKey =
+        typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
+      const result = await pipelineManager.testConnection(
+        body,
+        typedApiKey ? { apiKey: typedApiKey } : undefined,
+      );
       res.json(result);
     } catch (error) {
       const { formatLlmErrorMessage } = await import('./src/lib/pipelineLogic.ts');
@@ -533,6 +584,40 @@ async function startServer() {
         ok: false,
         error: formatLlmErrorMessage(error),
       });
+    }
+  });
+
+  app.post('/api/studio/providers/models', async (req, res) => {
+    try {
+      const { api, baseURL, apiKeyEnv, apiKey } = (req.body ?? {}) as {
+        api?: unknown;
+        baseURL?: unknown;
+        apiKeyEnv?: unknown;
+        apiKey?: unknown;
+      };
+      const providers = ['gemini', 'openai-compatible', 'anthropic'];
+      if (typeof api !== 'string' || !providers.includes(api)) {
+        res.status(400).json({ ok: false, error: '不支持的接口协议' });
+        return;
+      }
+      if (typeof baseURL !== 'string' || !baseURL.trim()) {
+        res.status(400).json({ ok: false, error: '请先填写接口地址' });
+        return;
+      }
+      if (!isValidApiKeyEnvVar(apiKeyEnv)) {
+        res.status(400).json({ ok: false, error: '不允许的密钥变量名' });
+        return;
+      }
+      const models = await pipelineManager.listProviderModels({
+        provider: api as 'gemini' | 'openai-compatible' | 'anthropic',
+        baseUrl: baseURL,
+        apiKeyEnvVar: apiKeyEnv,
+        apiKeyOverride: typeof apiKey === 'string' ? apiKey : '',
+      });
+      res.json({ ok: true, models });
+    } catch (error) {
+      const { formatLlmErrorMessage } = await import('./src/lib/pipelineLogic.ts');
+      res.status(400).json({ ok: false, error: formatLlmErrorMessage(error) });
     }
   });
 

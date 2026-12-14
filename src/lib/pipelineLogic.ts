@@ -3,6 +3,8 @@ import type {
   ArcCheckpointPolicy,
   LlmModelConfig,
   LlmModelProfile,
+  LlmProviderConfig,
+  LlmProviderModel,
   LlmProviderType,
   ObjectLedgerItem,
   PipelineMode,
@@ -20,6 +22,12 @@ export interface LlmPreset {
   apiKeyEnvVar: AllowedApiKeyEnvVar;
   note: string;
 }
+
+export const API_KEY_ENV_VAR_PATTERN =
+  /^[A-Z][A-Z0-9_]*_API_KEY(?:_[0-9]+)?$/;
+
+export const isValidApiKeyEnvVar = (name: unknown): name is string =>
+  typeof name === 'string' && API_KEY_ENV_VAR_PATTERN.test(name);
 
 export const ALLOWED_API_KEY_ENV_VARS: AllowedApiKeyEnvVar[] = [
   'GEMINI_API_KEY',
@@ -174,6 +182,7 @@ export const DEFAULT_RUNNER_CONFIG: PipelineRunnerConfig = {
   activeProfileId: DEFAULT_LLM_PROFILE.id,
   plannerProfileId: '',
   llmProfiles: [{ ...DEFAULT_LLM_PROFILE }],
+  providers: buildDefaultProviders(),
   llm: { ...DEFAULT_LLM_CONFIG },
 };
 
@@ -199,6 +208,177 @@ const VALID_PROVIDERS: LlmProviderType[] = [
   'openai-compatible',
   'anthropic',
 ];
+
+function presetDisplayName(presetId: string): string {
+  const preset = LLM_PRESETS.find((p) => p.id === presetId);
+  return preset
+    ? preset.label.replace(/（.*?）|\(.*?\)/g, '').trim()
+    : '自定义供应商';
+}
+
+export function providerIdFromProfile(profile: LlmModelProfile): string {
+  if (profile.presetId && profile.presetId !== 'custom') {
+    return profile.presetId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) || 'provider';
+  }
+  return `${profile.provider}-${Math.abs(
+    profile.baseUrl.split('').reduce((acc, ch) => acc * 31 + ch.charCodeAt(0), 7),
+  ) % 100000}`.slice(0, 48);
+}
+
+// 内置供应商块：沿用现有预设，一组供应商 = 协议 + 密钥变量 + Base URL + 模型清单。
+export function buildDefaultProviders(): Record<string, LlmProviderConfig> {
+  const out: Record<string, LlmProviderConfig> = {};
+  for (const preset of LLM_PRESETS) {
+    if (!preset.modelId) continue;
+    const existing = out[preset.id];
+    if (existing) {
+      if (!existing.models.some((m) => m.id === preset.modelId)) {
+        existing.models.push({ id: preset.modelId });
+      }
+      continue;
+    }
+    out[preset.id] = {
+      api: preset.provider,
+      apiKeyEnv: preset.apiKeyEnvVar,
+      baseURL: preset.baseUrl,
+      displayName: presetDisplayName(preset.id),
+      models: [{ id: preset.modelId }],
+    };
+  }
+  return out;
+}
+
+export function normalizeProviders(
+  raw: unknown,
+  profiles: LlmModelProfile[] = [],
+): Record<string, LlmProviderConfig> {
+  const out: Record<string, LlmProviderConfig> = {};
+
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    for (const [rawId, value] of Object.entries(raw as Record<string, unknown>)) {
+      if (!value || typeof value !== 'object') continue;
+      const v = value as Record<string, unknown>;
+      const id = rawId.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+      if (!id || out[id]) continue;
+      const api = VALID_PROVIDERS.includes(v.api as LlmProviderType)
+        ? (v.api as LlmProviderType)
+        : 'openai-compatible';
+      const apiKeyEnv = isValidApiKeyEnvVar(v.apiKeyEnv)
+        ? v.apiKeyEnv
+        : 'CUSTOM_LLM_API_KEY';
+      const baseURL =
+        typeof v.baseURL === 'string' ? v.baseURL.trim().slice(0, 300) : '';
+      const displayName =
+        typeof v.displayName === 'string' && v.displayName.trim()
+          ? v.displayName.trim().slice(0, 60)
+          : id;
+      const models: LlmProviderModel[] = [];
+      if (Array.isArray(v.models)) {
+        for (const item of v.models.slice(0, 30)) {
+          if (!item || typeof item !== 'object') continue;
+          const m = item as Record<string, unknown>;
+          const mid = typeof m.id === 'string' ? m.id.trim().slice(0, 120) : '';
+          if (!mid || models.some((x) => x.id === mid)) continue;
+          const entry: LlmProviderModel = { id: mid };
+          if (typeof m.name === 'string' && m.name.trim()) {
+            entry.name = m.name.trim().slice(0, 120);
+          }
+          const ctx = Number(m.contextWindow);
+          if (Number.isFinite(ctx) && ctx > 0) entry.contextWindow = Math.floor(ctx);
+          const maxTok = Number(m.maxTokens);
+          if (Number.isFinite(maxTok) && maxTok >= 1024) {
+            entry.maxTokens = Math.floor(maxTok);
+          }
+          models.push(entry);
+        }
+      }
+      if (models.length === 0) continue;
+      out[id] = { api, apiKeyEnv, baseURL, displayName, models };
+    }
+  }
+
+  // 旧配置只有写手档案：按档案反推供应商块，保证升级不丢模型。
+  if (Object.keys(out).length === 0) {
+    for (const profile of profiles) {
+      let id = providerIdFromProfile(profile);
+      let seq = 1;
+      while (out[id]) {
+        seq += 1;
+        id = `${providerIdFromProfile(profile)}-${seq}`.slice(0, 48);
+      }
+      out[id] = {
+        api: profile.provider,
+        apiKeyEnv: profile.apiKeyEnvVar,
+        baseURL: profile.baseUrl,
+        displayName:
+          profile.presetId && profile.presetId !== 'custom'
+            ? presetDisplayName(profile.presetId)
+            : profile.name,
+        models: [
+          {
+            id: profile.modelId,
+            name: profile.modelId,
+            maxTokens: profile.maxTokens,
+          },
+        ],
+      };
+    }
+  }
+
+  // 清掉没有任何写手档案引用的残留供应商块（旧版本试添加或已删除的供应商）。
+  if (profiles.length > 0 && Object.keys(out).length > 0) {
+    const used = new Set(profiles.map((profile) => providerIdFromProfile(profile)));
+    const pruned: Record<string, LlmProviderConfig> = {};
+    for (const [id, provider] of Object.entries(out)) {
+      if (used.has(id)) pruned[id] = provider;
+    }
+    if (Object.keys(pruned).length > 0) {
+      return pruned;
+    }
+  }
+
+  return out;
+}
+
+export function createProfilesFromProvider(
+  providerId: string,
+  provider: LlmProviderConfig,
+  existingProfiles: LlmModelProfile[],
+): LlmModelProfile[] {
+  const usedIds = new Set(existingProfiles.map((p) => p.id));
+  const created: LlmModelProfile[] = [];
+  for (const model of provider.models) {
+    const baseId = `${providerId}-${model.id}`
+      .replace(/[^a-zA-Z0-9_-]/g, '-')
+      .slice(0, 48);
+    let id = baseId;
+    let seq = 1;
+    while (usedIds.has(id)) {
+      seq += 1;
+      id = `${baseId}-${seq}`.slice(0, 48);
+    }
+    usedIds.add(id);
+    const maxTokens =
+      model.maxTokens && model.maxTokens >= 1024
+        ? Math.min(model.maxTokens, 32768)
+        : 8192;
+    const llm: LlmModelConfig = {
+      provider: provider.api,
+      presetId: providerId,
+      modelId: model.id,
+      baseUrl: provider.baseURL,
+      apiKeyEnvVar: provider.apiKeyEnv,
+      temperature: 0.7,
+      maxTokens,
+    };
+    created.push({
+      ...llm,
+      id,
+      name: `${provider.displayName} · ${model.name || model.id}`,
+    });
+  }
+  return created;
+}
 
 const IPV4_LITERAL_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 
@@ -300,10 +480,8 @@ export function normalizeLlmConfig(
     ? validatedUrl.normalized
     : baseUrlCandidate.slice(0, 300);
 
-  const apiKeyEnvVar = ALLOWED_API_KEY_ENV_VARS.includes(
-    r.apiKeyEnvVar as AllowedApiKeyEnvVar,
-  )
-    ? (r.apiKeyEnvVar as AllowedApiKeyEnvVar)
+  const apiKeyEnvVar = isValidApiKeyEnvVar(r.apiKeyEnvVar)
+    ? r.apiKeyEnvVar
     : presetMatch?.apiKeyEnvVar ?? DEFAULT_LLM_CONFIG.apiKeyEnvVar;
 
   const parsedTemp = Number(r.temperature);
@@ -515,6 +693,10 @@ export function normalizeRunnerConfig(
     : '';
 
   const llm = stripProfileMeta(activeProfile);
+  const providers = normalizeProviders(
+    (r as { providers?: unknown }).providers,
+    llmProfiles,
+  );
 
   return {
     startChapter,
@@ -542,6 +724,7 @@ export function normalizeRunnerConfig(
     activeProfileId,
     plannerProfileId,
     llmProfiles,
+    providers,
     llm,
   };
 }
@@ -597,6 +780,58 @@ export function parseRethinkJson(rawText: string): RethinkResult {
     summary: cleaned.slice(0, 180) || '写后四问完成，未解析出需修清单。',
     issues: [],
     plan: '',
+  };
+}
+
+export interface ArcMemoParseResult {
+  memo: string;
+  note: string;
+}
+
+// 幕间五问巡检 memo 解析：只记录格式偏差（轻闸），不因 memo 质量拦截流程。
+export function parseArcMemoJson(rawText: string): ArcMemoParseResult {
+  const cleaned = rawText.trim();
+  const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenceMatch ? fenceMatch[1].trim() : cleaned;
+  const braceStart = candidate.indexOf('{');
+  const braceEnd = candidate.lastIndexOf('}');
+
+  let memo = '';
+  if (braceStart !== -1 && braceEnd > braceStart) {
+    try {
+      const parsed = JSON.parse(candidate.slice(braceStart, braceEnd + 1)) as {
+        memo?: unknown;
+      };
+      if (typeof parsed.memo === 'string' && parsed.memo.trim()) {
+        memo = parsed.memo.trim();
+      }
+    } catch {
+      // fall through to raw slice
+    }
+  }
+
+  const fallback = !memo;
+  if (fallback) {
+    memo = cleaned.slice(0, 260);
+  }
+
+  const items = memo
+    .split(/[；;]/)
+    .map((s) => s.replace(/^[①②③④⑤]\s*/, '').trim())
+    .filter(Boolean);
+  const overlong = items.filter((s) => [...s].length > 45).length;
+  const notes: string[] = [];
+  if (fallback) notes.push('JSON 解析失败，memo 取自模型原文前 260 字');
+  if (items.length >= 1 && (items.length < 2 || items.length > 4)) {
+    notes.push(`拆出 ${items.length} 条（目标 2–4 条）`);
+  }
+  if (overlong > 0) notes.push(`${overlong} 条超 45 字`);
+
+  return {
+    memo,
+    note: notes.length > 0
+      ? `幕间巡检备忘待复核：${notes.join('；')}`
+      : '幕间巡检备忘：格式合格',
   };
 }
 
@@ -761,7 +996,7 @@ export function formatLlmErrorMessage(err: unknown): string {
     const envVar = msg.startsWith('MISSING_API_KEY:')
       ? msg.slice('MISSING_API_KEY:'.length).trim() || 'GEMINI_API_KEY'
       : 'GEMINI_API_KEY';
-    return `环境尚未注入 ${envVar}，请在 AI Studio 右上角「Settings > Secrets」添加该环境变量后重试。`;
+    return `环境尚未注入 ${envVar}：请在「供应商配置」的「密钥」里填入密钥，然后点「保存供应商」写入本机 .env，再重试。`;
   }
   if (msg.startsWith('INVALID_BASE_URL:')) {
     return msg.slice('INVALID_BASE_URL:'.length).trim();
@@ -774,7 +1009,7 @@ export function formatLlmErrorMessage(err: unknown): string {
     msg.includes('401') ||
     msg.includes('403')
   ) {
-    return '当前接口密钥无效或权限不足，请检查「Settings > Secrets」中对应的密钥配置。';
+    return '接口密钥无效或权限不足，请检查「供应商配置」里的密钥，保存后重试。';
   }
   if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429')) {
     return '模型接口请求达到配额上限 (429)，请稍后重试或切换其他模型/密钥。';
@@ -856,7 +1091,7 @@ export function buildCardGenerationPrompt(params: {
 4. 必须依次包含四个二级标题，且不得缺失或重名：
    - \`## 梗概\`：严格控制在 **160—240 字**（不含空白），叙述骨头事件与生活现场感，不写死台词。
    - \`## 出场\`：每行以 \`- 人物名——身份与本章状态\` 列出；**必须明确标注唯一 POV 主视角（例如「孙可可——主角视角，…」），其余人物一律只写可观察动作与台词，严禁写进非 POV 角色的内心活动**；可选人物范围：${params.allCharacterNames.join('、')}（若有必须不出场的关键角色，单独一行写 \`- 角色名不出场\`）。
-   - \`## 红线（≤4 行）\`：第 1 行先留 \`1. 全书常驻：${params.forbidNames.join('、')}\`（稍后脚本自动校验，派发给写手前会自动剥离），第 2–4 行**只写本章专属硬红线**（如防泄底、防抢跑下章事件、伤势/载具底线；单章单一 POV 等全书通用规则无需占此处名额）。
+   - \`## 红线（≤4 行）\`：第 1 行**原样保留占位符** \`1. 全书常驻：〈废名旧名清单〉\`（检查脚本会按配置自动填入废名防线；严禁自行把它替换成具体名字，否则卡检必失败），第 2–4 行**只写本章专属硬红线**（如防泄底、防抢跑下章事件、伤势/载具底线；单章单一 POV 等全书通用规则无需占此处名额）。
    - \`## 执行边界与创作自由\`：包含「必须满足 / 只规定结果 / 背景参考」三类边界声明，以及 \`**世界观锚点**\`、\`**资料指针**\`（\`人物档案集=\`、\`写破/不写破=\`、\`世界观读单=\`、\`勿引旧版=\`）。
 5. 除红线第 1 行外，**绝对不能**出现废名（${params.forbidNames.join('、')}）或占位符 \`〈\` \`〉\`。
 6. 凡涉及「当前活跃关键物件」的取用、转移或损毁，必须在卡面给出清晰的前置承接与可观察动作结果，不能留到后章凭空出现。
@@ -932,6 +1167,7 @@ ${params.plan ? `\n修订方案：${params.plan}` : ''}
 ## 格式底线（不可破坏）
 - 保留首行 \`# 第${params.chapterNum}章　标题\` 与第二行完整 \`<!-- planning-dependencies: ... -->\` 注释块。
 - 保留四个二级标题（\`## 梗概\` 160–240 字、\`## 出场\`、\`## 红线（≤4 行）\`、\`## 执行边界与创作自由\`）。
+- 红线段第 1 行「全书常驻：…」整行按原文保留，不要改写它，也不要把它替换成具体名字。
 - 除红线第 1 行外不得出现废名（${params.forbidNames.join('、')}）或占位符 \`〈\` \`〉\`。
 
 ## 原章节卡

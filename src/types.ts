@@ -157,14 +157,8 @@ export type PipelineThinkingLevel = 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH';
 export type ArcCheckpointPolicy = 'auto-calibrate' | 'pause' | 'ignore';
 export type TargetWordRange = '2400-3600' | '2800-3800' | '3500-4800';
 export type LlmProviderType = 'gemini' | 'openai-compatible' | 'anthropic';
-export type AllowedApiKeyEnvVar =
-  | 'GEMINI_API_KEY'
-  | 'OPENAI_API_KEY'
-  | 'DEEPSEEK_API_KEY'
-  | 'ANTHROPIC_API_KEY'
-  | 'OPENROUTER_API_KEY'
-  | 'BIGMODEL_API_KEY'
-  | 'CUSTOM_LLM_API_KEY';
+// 密钥变量名不再限定固定几个：同一家供应商可以有多个账号，各自用独立变量。
+export type AllowedApiKeyEnvVar = string;
 
 export interface LlmModelConfig {
   provider: LlmProviderType;
@@ -180,6 +174,23 @@ export interface LlmModelProfile extends LlmModelConfig {
   id: string;
   name: string;
   roleNote?: string;
+}
+
+export interface LlmProviderModel {
+  id: string;
+  name?: string;
+  contextWindow?: number;
+  maxTokens?: number;
+}
+
+// 供应商成块配置（对齐 DSH providers 结构）：一个供应商 = 协议 + 密钥变量 + Base URL + 模型清单
+// 密钥本身只存服务端环境变量/.env，配置里只写变量名。
+export interface LlmProviderConfig {
+  api: LlmProviderType;
+  apiKeyEnv: AllowedApiKeyEnvVar;
+  baseURL: string;
+  displayName: string;
+  models: LlmProviderModel[];
 }
 
 export interface ObjectLedgerItem {
@@ -207,6 +218,7 @@ export interface PipelineRunnerConfig {
   activeProfileId: string;
   plannerProfileId?: string;
   llmProfiles: LlmModelProfile[];
+  providers: Record<string, LlmProviderConfig>;
   llm: LlmModelConfig;
 }
 

@@ -414,6 +414,11 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
                   </option>
                 ))}
               </select>
+              {activeWriter.id === activePlanner.id && activeWriter.modelId ? (
+                <p className="mt-1 text-xs text-amber-600">
+                  未单独指定规划模型，出卡与写正文同用 {activeWriter.modelId}。若写手为轻量模型，建议单独指定更强的出卡规划模型。
+                </p>
+              ) : null}
             </div>
 
             <div>
