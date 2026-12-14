@@ -33,6 +33,28 @@
       "maxTokens": 8192,
       "id": "bigmodel-glm-5-3-flash",
       "name": "bigmodel · glm-5.3-flash"
+    },
+    {
+      "provider": "openai-compatible",
+      "presetId": "bigmodel",
+      "modelId": "glm-4.7",
+      "baseUrl": "https://open.bigmodel.cn/api/coding/paas/v4",
+      "apiKeyEnvVar": "BIGMODEL_API_KEY",
+      "temperature": 0.7,
+      "maxTokens": 8192,
+      "id": "bigmodel-glm-4-7",
+      "name": "bigmodel · glm-4.7"
+    },
+    {
+      "provider": "openai-compatible",
+      "presetId": "bigmodel",
+      "modelId": "glm-5.1",
+      "baseUrl": "https://open.bigmodel.cn/api/coding/paas/v4",
+      "apiKeyEnvVar": "BIGMODEL_API_KEY",
+      "temperature": 0.7,
+      "maxTokens": 8192,
+      "id": "bigmodel-glm-5-1",
+      "name": "bigmodel · glm-5.1"
     }
   ],
   "providers": {
@@ -47,6 +69,12 @@
         },
         {
           "id": "glm-5.3-flash"
+        },
+        {
+          "id": "glm-4.7"
+        },
+        {
+          "id": "glm-5.1"
         }
       ]
     }
