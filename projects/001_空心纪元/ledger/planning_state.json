@@ -96,6 +96,13 @@
       "status": "accepted_fact",
       "claim": "众人从西排污暗口退回红砖院货栈，宋也已熔断市政铜插头射频线圈保住八十四人存储卡。众人抢出半拍喘息喝面汤裹腹，何欢无麻药替孙可可缝合左前臂撕裂伤并挂好罗医生抗休克盐水。巷外合围逼近之际，梅姨冷峻命令阿蔓带着小李、两退烧娃娃及院内老弱先走东侧暗渠撤往废墟，自己守在预热的重卡旁把硬壳微缩地图笔记、两箱柴油与重卡钥匙拍上木桌留给四人赴镜湖城；渡鸦小黑磕落脚环半截金属管撞窗北飞，前院铁门同时被破门重锤砸响，梅姨单手握住总闸铁刀催发车。",
       "source_ref": "outline/章节卡/第11章.md"
+    },
+    {
+      "fact_id": "F012",
+      "claim_type": "event",
+      "status": "accepted_fact",
+      "claim": "魏铭率治安兵与两头失控机械犬破开红砖院前门，宋也驾驶改装重卡撞垮后墙冲进背巷；扑上尾挡板的机械犬锁定何欢时光学眼乱闪卡顿半拍，被陈好静与孙可可趁隙踹落车尾。梅姨将地下蓄电库铁门锁死并放油合闸，电池堆连锁爆燃掀翻青砖墙将追兵、机械犬与魏铭隔死镇内，梅姨生死未卜。重卡强行撞碎停电卡死的白水镇北闸栏杆冲出雪线荒原，车头右前角凹陷、散热水箱撕裂慢渗防冻液，何欢左手被碎玻璃划伤，罗医生在震荡中气息微弱垂危。",
+      "source_ref": "outline/章节卡/第12章.md"
     }
   ],
   "artifacts": [
@@ -351,6 +358,31 @@
         "end_state": true,
         "reviewed_by": "novel-chapter-planner",
         "source_ref": "outline/第一卷规划.md 拍 11"
+      }
+    },
+    {
+      "artifact_id": "chapter-card-12",
+      "chapter": "12",
+      "plan_version": 2,
+      "status": "active",
+      "dependencies_complete": true,
+      "fact_dependencies": [
+        {
+          "fact_id": "F010",
+          "relation": "requires"
+        },
+        {
+          "fact_id": "F011",
+          "relation": "requires"
+        }
+      ],
+      "dependency_audit": {
+        "start_state": true,
+        "core_events": true,
+        "redlines": true,
+        "end_state": true,
+        "reviewed_by": "novel-chapter-planner",
+        "source_ref": "outline/第一卷规划.md 拍 12"
       }
     }
   ],

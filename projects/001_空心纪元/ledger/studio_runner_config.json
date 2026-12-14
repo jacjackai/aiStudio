@@ -2,16 +2,43 @@
   "startChapter": 12,
   "endChapter": 15,
   "mode": "full",
+  "workMode": "collaborative",
   "thinkingLevel": "HIGH",
   "arcCheckpointPolicy": "auto-calibrate",
   "enableCardSelfReview": true,
   "enableRethinkRevise": true,
+  "enableStandaloneReaderReview": true,
   "autoRetryOnVerifyFail": true,
   "backupBeforeOverwrite": true,
   "targetWordRange": "2800-3800",
-  "activeProfileId": "default-writer",
+  "activeProfileId": "bigmodel-glm-5-4",
   "plannerProfileId": "",
+  "stageModels": {},
   "llmProfiles": [
+    {
+      "provider": "openai-compatible",
+      "presetId": "bigmodel-coding",
+      "modelId": "glm-5.4",
+      "baseUrl": "https://open.bigmodel.cn/api/coding/paas/v4",
+      "apiKeyEnvVar": "BIGMODEL_API_KEY",
+      "temperature": 0.7,
+      "maxTokens": 8192,
+      "id": "bigmodel-glm-5-4",
+      "name": "智谱 Coding · glm-5.4",
+      "roleNote": "默认主力写手（高阶文风与对话）"
+    },
+    {
+      "provider": "openai-compatible",
+      "presetId": "bigmodel-coding",
+      "modelId": "glm-5.3-flash",
+      "baseUrl": "https://open.bigmodel.cn/api/coding/paas/v4",
+      "apiKeyEnvVar": "BIGMODEL_API_KEY",
+      "temperature": 0.6,
+      "maxTokens": 8192,
+      "id": "bigmodel-glm-5-3-flash",
+      "name": "智谱 Coding · glm-5.3-flash",
+      "roleNote": "轻量快速席位（摘要与台账沉淀）"
+    },
     {
       "provider": "openai-compatible",
       "presetId": "bigmodel-coding",
@@ -20,14 +47,53 @@
       "apiKeyEnvVar": "BIGMODEL_API_KEY",
       "temperature": 0.7,
       "maxTokens": 8192,
-      "id": "default-writer",
-      "name": "智谱 BigModel · glm-4.7"
+      "id": "bigmodel-glm-4-7",
+      "name": "智谱 Coding · glm-4.7",
+      "roleNote": "稳健备选写手 / 审校对照"
+    },
+    {
+      "provider": "openai-compatible",
+      "presetId": "bigmodel-coding",
+      "modelId": "glm-5.1",
+      "baseUrl": "https://open.bigmodel.cn/api/coding/paas/v4",
+      "apiKeyEnvVar": "BIGMODEL_API_KEY",
+      "temperature": 0.7,
+      "maxTokens": 8192,
+      "id": "bigmodel-glm-5-1",
+      "name": "智谱 Coding · glm-5.1",
+      "roleNote": "备选规划与自省席位"
     }
   ],
+  "providers": {
+    "bigmodel-coding": {
+      "api": "openai-compatible",
+      "apiKeyEnv": "BIGMODEL_API_KEY",
+      "baseURL": "https://open.bigmodel.cn/api/coding/paas/v4",
+      "displayName": "智谱 BigModel",
+      "models": [
+        {
+          "id": "glm-5.4",
+          "maxTokens": 8192
+        },
+        {
+          "id": "glm-5.3-flash",
+          "maxTokens": 8192
+        },
+        {
+          "id": "glm-4.7",
+          "maxTokens": 8192
+        },
+        {
+          "id": "glm-5.1",
+          "maxTokens": 8192
+        }
+      ]
+    }
+  },
   "llm": {
     "provider": "openai-compatible",
     "presetId": "bigmodel-coding",
-    "modelId": "glm-4.7",
+    "modelId": "glm-5.4",
     "baseUrl": "https://open.bigmodel.cn/api/coding/paas/v4",
     "apiKeyEnvVar": "BIGMODEL_API_KEY",
     "temperature": 0.7,

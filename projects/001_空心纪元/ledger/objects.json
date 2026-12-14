@@ -13,31 +13,31 @@
     "id": "O02",
     "name": "硬壳笔记本",
     "aliases": ["硬壳笔记", "微缩地图笔记", "微缩拓印地图"],
-    "location": "孙可可右掌心（重卡旁交托）",
+    "location": "孙可可工装内兜",
     "holder": "孙可可",
     "condition": "完好（夹层含防水油纸地图与 N-73 纸条）",
-    "since_chapter": 11,
-    "since_line": 97
+    "since_chapter": 12,
+    "since_line": 20
   },
   {
     "id": "O03",
     "name": "半截金属管",
     "aliases": ["金属管", "旧金属管", "金属小管"],
-    "location": "孙可可右掌心（随硬壳笔记一起）",
+    "location": "孙可可工装内兜（随硬壳笔记一起）",
     "holder": "孙可可",
     "condition": "从小黑脚环脱扣、边缘磨亮、内部空",
-    "since_chapter": 11,
-    "since_line": 137
+    "since_chapter": 12,
+    "since_line": 20
   },
   {
     "id": "O04",
     "name": "改装重卡",
     "aliases": ["重卡", "军用老式重卡", "柴油重卡"],
-    "location": "红砖院货栈后门",
+    "location": "白水镇外北向雪线荒原土路",
     "holder": "宋也（驾驶位）",
-    "condition": "预热就绪、载两箱黑柴油及备用电瓶",
-    "since_chapter": 11,
-    "since_line": 85
+    "condition": "右前角凹陷、散热水箱格栅撕裂慢渗防冻液，前挡风玻璃右下角碎裂",
+    "since_chapter": 12,
+    "since_line": 86
   },
   {
     "id": "O05",
@@ -73,11 +73,11 @@
     "id": "O08",
     "name": "重油库大铁钥匙",
     "aliases": ["重油库钥匙", "铁钥匙"],
-    "location": "梅姨帆布背心扣环",
+    "location": "红砖院地下蓄电库火海塌方处",
     "holder": "梅姨",
-    "condition": "留守红砖院未交出",
-    "since_chapter": 11,
-    "since_line": 99
+    "condition": "随梅姨留守红砖院地下蓄电库火海塌方，生死未卜",
+    "since_chapter": 12,
+    "since_line": 48
   },
   {
     "id": "O09",

@@ -13,11 +13,12 @@ import type {
   PipelineMode,
   PipelineRunState,
   PipelineRunnerConfig,
+  PipelineWorkMode,
 } from '../types';
 import {
   ALLOWED_API_KEY_ENV_VARS,
   DEFAULT_RUNNER_CONFIG,
-  resolveProfileById,
+  resolveStageProfile,
 } from '../lib/pipelineLogic';
 
 interface PipelineRunnerPanelProps {
@@ -88,20 +89,32 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
     return m;
   }, [envStatuses]);
 
-  const activeWriter = useMemo(
-    () => resolveProfileById(config, config.activeProfileId),
+  const arcLlm = useMemo(
+    () => resolveStageProfile(config, 'arc'),
     [config],
   );
-  const activePlanner = useMemo(
-    () =>
-      config.plannerProfileId
-        ? resolveProfileById(config, config.plannerProfileId)
-        : activeWriter,
-    [config, activeWriter],
+  const cardLlm = useMemo(
+    () => resolveStageProfile(config, 'card'),
+    [config],
+  );
+  const draftLlm = useMemo(
+    () => resolveStageProfile(config, 'draft'),
+    [config],
+  );
+  const reviewLedgerLlm = useMemo(
+    () => resolveStageProfile(config, 'reviewLedger'),
+    [config],
   );
 
-  const writerEnvReady = envReadyMap.get(activeWriter.apiKeyEnvVar) ?? false;
-  const plannerEnvReady = envReadyMap.get(activePlanner.apiKeyEnvVar) ?? false;
+  const missingStageEnv = useMemo(() => {
+    for (const prof of [arcLlm, cardLlm, draftLlm, reviewLedgerLlm]) {
+      if (!(envReadyMap.get(prof.apiKeyEnvVar) ?? false)) {
+        return prof.apiKeyEnvVar;
+      }
+    }
+    return null;
+  }, [arcLlm, cardLlm, draftLlm, reviewLedgerLlm, envReadyMap]);
+  const allStagesReady = missingStageEnv === null;
 
   const loadConfigAndStatus = useCallback(async () => {
     setLoading(true);
@@ -192,7 +205,7 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
       const res = await fetch('/api/studio/pipeline/test-connection', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ profileId: activeWriter.id }),
+        body: JSON.stringify({ profileId: draftLlm.id }),
       });
       const data = (await res.json()) as {
         ok?: boolean;
@@ -206,7 +219,7 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
       }
       setNotice({
         kind: 'ok',
-        text: `写手「${activeWriter.name}」连通性正常（${data.latencyMs}ms · 返回「${data.replyPreview}」）。`,
+        text: `正文写手「${draftLlm.name}」连通性正常（${data.latencyMs}ms · 返回「${data.replyPreview}」）。`,
       });
     } catch (err) {
       setNotice({
@@ -222,6 +235,7 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
     setBusyAction('start');
     setNotice(null);
     try {
+      const cardExplicitId = config.stageModels?.card ?? config.plannerProfileId ?? '';
       const res = await fetch('/api/studio/pipeline/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -229,8 +243,10 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
           startChapter: config.startChapter,
           endChapter: config.endChapter,
           mode: config.mode,
+          workMode: config.workMode,
           activeProfileId: config.activeProfileId,
-          plannerProfileId: config.plannerProfileId ?? '',
+          plannerProfileId: cardExplicitId,
+          stageModels: config.stageModels,
         }),
       });
       const data = (await res.json()) as {
@@ -244,7 +260,7 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
       }
       setNotice({
         kind: 'ok',
-        text: `已指派「${activeWriter.name}」启动第 ${String(config.startChapter).padStart(2, '0')}–${String(config.endChapter).padStart(2, '0')} 章单章隔离连写。`,
+        text: `已按「${config.workMode === 'standalone' ? '独立模式' : '协同模式'}」指派「${draftLlm.name}」启动第 ${String(config.startChapter).padStart(2, '0')}–${String(config.endChapter).padStart(2, '0')} 章单章隔离连写。`,
       });
     } catch (err) {
       setNotice({
@@ -279,16 +295,20 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
             <span>批量自动连写</span>
             <span aria-hidden="true">·</span>
-            <span className="font-medium text-slate-700">
-              当前写手：{activeWriter.name}
+            <span className="font-medium text-[#1E40AF]">
+              {config.workMode === 'standalone' ? '独立模式（全自主四阶段）' : '协同模式'}
             </span>
             <span aria-hidden="true">·</span>
-            <span className={writerEnvReady ? 'text-emerald-700' : 'text-amber-700'}>
-              {writerEnvReady ? '密钥已就绪' : `待配置 ${activeWriter.apiKeyEnvVar}`}
+            <span className="font-medium text-slate-700">
+              正文写手：{draftLlm.name}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className={allStagesReady ? 'text-emerald-700' : 'text-amber-700'}>
+              {allStagesReady ? '密钥已就绪' : `待配置 ${missingStageEnv}`}
             </span>
           </div>
           <h2 className="mt-1 text-base font-semibold text-slate-900">
-            指派写手模型并启动单章隔离连写
+            指派四阶段模型与工作模式并启动单章隔离连写
           </h2>
         </div>
         <div className="flex flex-wrap items-center gap-3 self-start sm:self-auto">
@@ -297,7 +317,7 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
             onClick={onOpenSettings}
             className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap text-xs font-medium text-[#1E40AF] hover:underline"
           >
-            <span>去系统配置管理模型</span>
+            <span>去系统配置调整四阶段</span>
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
           <button
@@ -310,18 +330,18 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
         </div>
       </div>
 
-      {(!writerEnvReady || !plannerEnvReady) && (
+      {!allStagesReady && (
         <div
           role="status"
           className="mt-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-5 text-amber-900"
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
           <span>
-            当前指派的模型尚未检测到服务端环境变量{' '}
+            当前阶段分工所需的服务端环境变量{' '}
             <code className="rounded bg-amber-100/80 px-1 py-0.5 font-mono text-[11px]">
-              {!writerEnvReady ? activeWriter.apiKeyEnvVar : activePlanner.apiKeyEnvVar}
-            </code>
-            。请在右上角「Settings &gt; Secrets」补充，或切换其他已就绪的写手模型。
+              {missingStageEnv}
+            </code>{' '}
+            尚未注入。请在右上角「Settings &gt; Secrets」补充，或去系统配置调整对应阶段模型。
           </span>
         </div>
       )}
@@ -348,26 +368,92 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
         <div className="mt-5 h-32 animate-pulse rounded-lg bg-slate-50" />
       ) : (
         <div className="mt-5 space-y-5">
+          <div className="flex flex-col justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 sm:flex-row sm:items-center">
+            <div className="text-xs leading-5 text-slate-600">
+              <span className="font-medium text-slate-900">运行模式：</span>
+              {config.workMode === 'standalone'
+                ? '独立模式（四阶段全自主：自动幕间校准 · 独立读者三问盲审）'
+                : '协同模式（外围 AI/人工分担统筹巡检与终审，模型聚焦单章产出）'}
+            </div>
+            <div
+              role="radiogroup"
+              aria-label="运行模式切换"
+              className="inline-flex shrink-0 rounded-lg border border-slate-200 bg-white p-0.5 text-xs"
+            >
+              {(
+                [
+                  { id: 'collaborative', label: '协同模式' },
+                  { id: 'standalone', label: '独立模式' },
+                ] as Array<{ id: PipelineWorkMode; label: string }>
+              ).map((item) => {
+                const active = config.workMode === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    disabled={isRunning || busyAction === 'switch'}
+                    onClick={() => {
+                      if (active) return;
+                      const nextPolicy =
+                        item.id === 'standalone' && config.arcCheckpointPolicy === 'pause'
+                          ? 'auto-calibrate'
+                          : config.arcCheckpointPolicy;
+                      setConfig((prev) => ({
+                        ...prev,
+                        workMode: item.id,
+                        arcCheckpointPolicy: nextPolicy,
+                      }));
+                      void persistSelectionPatch(
+                        { workMode: item.id, arcCheckpointPolicy: nextPolicy },
+                        `已切换为「${item.label}」。`,
+                      );
+                    }}
+                    className={`cursor-pointer whitespace-nowrap rounded-md px-3 py-1 font-medium transition-colors disabled:opacity-50 ${
+                      active
+                        ? 'bg-[#1E40AF] text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
             <div className="lg:col-span-2">
               <label
                 htmlFor="studio-writer-select"
                 className="block text-xs font-medium text-slate-700"
               >
-                选择写手模型（正文执笔与微调）
+                正文写手模型（阶段三执笔与微调）
               </label>
               <select
                 id="studio-writer-select"
                 disabled={isRunning || busyAction === 'switch'}
-                value={config.activeProfileId}
+                value={draftLlm.id}
                 onChange={(e) => {
                   const nextId = e.target.value;
                   const picked = config.llmProfiles.find((p) => p.id === nextId);
-                  setConfig((prev) => ({ ...prev, activeProfileId: nextId }));
+                  setConfig((prev) => {
+                    const nextStages = { ...(prev.stageModels ?? {}) };
+                    delete nextStages.draft;
+                    return {
+                      ...prev,
+                      activeProfileId: nextId,
+                      stageModels: nextStages,
+                    };
+                  });
                   if (picked) {
                     void persistSelectionPatch(
-                      { activeProfileId: nextId },
-                      `已切换写手模型为「${picked.name}」。`,
+                      {
+                        activeProfileId: nextId,
+                        stageModels: { ...config.stageModels, draft: '' },
+                      },
+                      `已切换默认及正文写手为「${picked.name}」。`,
                     );
                   }
                 }}
@@ -394,20 +480,35 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
                 htmlFor="studio-planner-select"
                 className="block text-xs font-medium text-slate-700"
               >
-                出卡规划模型
+                出卡规划模型（阶段二）
               </label>
               <select
                 id="studio-planner-select"
                 disabled={isRunning || busyAction === 'switch'}
-                value={config.plannerProfileId ?? ''}
+                value={config.stageModels?.card ?? config.plannerProfileId ?? ''}
                 onChange={(e) => {
                   const nextId = e.target.value;
-                  setConfig((prev) => ({ ...prev, plannerProfileId: nextId }));
-                  void persistSelectionPatch({ plannerProfileId: nextId });
+                  setConfig((prev) => {
+                    const nextStages = { ...(prev.stageModels ?? {}) };
+                    if (nextId) {
+                      nextStages.card = nextId;
+                    } else {
+                      delete nextStages.card;
+                    }
+                    return {
+                      ...prev,
+                      plannerProfileId: nextId,
+                      stageModels: nextStages,
+                    };
+                  });
+                  void persistSelectionPatch({
+                    plannerProfileId: nextId,
+                    stageModels: { ...config.stageModels, card: nextId },
+                  });
                 }}
                 className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#1E40AF] focus:outline-none disabled:bg-slate-50"
               >
-                <option value="">同写手模型</option>
+                <option value="">跟随默认主模型</option>
                 {config.llmProfiles.map((profile) => (
                   <option key={profile.id} value={profile.id}>
                     {profile.name}
@@ -496,11 +597,24 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
-            <div className="text-xs text-slate-500">
-              当前质检策略：字数 {config.targetWordRange} ·{' '}
-              {config.enableCardSelfReview ? '卡面自省开启' : '跳过卡面自省'} ·{' '}
-              {config.enableRethinkRevise ? '写后微调开启' : '跳过写后微调'}
-              {activeWriter.roleNote ? ` · ${activeWriter.roleNote}` : ''}
+            <div className="space-y-1 text-xs text-slate-500">
+              <div className="font-mono text-[11px] text-slate-600">
+                四阶段分工：统筹 {arcLlm.modelId}
+                {!config.stageModels?.arc ? '(跟主)' : ''} · 出卡 {cardLlm.modelId}
+                {!(config.stageModels?.card || config.plannerProfileId) ? '(跟主)' : ''} · 正文{' '}
+                {draftLlm.modelId}
+                {!config.stageModels?.draft ? '(跟主)' : ''} · 审校台账 {reviewLedgerLlm.modelId}
+                {!config.stageModels?.reviewLedger ? '(跟主)' : ''}
+              </div>
+              <div>
+                当前质检策略：字数 {config.targetWordRange} ·{' '}
+                {config.enableCardSelfReview ? '卡面自省开启' : '跳过卡面自省'} ·{' '}
+                {config.enableRethinkRevise ? '写后微调开启' : '跳过写后微调'}
+                {config.workMode === 'standalone' && config.enableStandaloneReaderReview
+                  ? ' · 独立读者盲审开启'
+                  : ''}
+                {draftLlm.roleNote ? ` · ${draftLlm.roleNote}` : ''}
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">

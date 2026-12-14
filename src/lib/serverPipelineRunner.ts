@@ -27,16 +27,21 @@ import {
   buildDraftWritePrompt,
   buildFactSummaryPrompt,
   buildObjectLedgerUpdatePrompt,
+  buildStandaloneReaderReviewPrompt,
   DEFAULT_RUNNER_CONFIG,
   formatLlmErrorMessage,
   formatObjectLedgerForPrompt,
+  isValidApiKeyEnvVar,
   LLM_PRESETS,
   normalizeLlmConfig,
   normalizeObjectLedger,
   normalizeRunnerConfig,
+  parseArcMemoJson,
   parseObjectLedgerUpdatesJson,
+  parseReaderReviewSummary,
   parseRethinkJson,
   resolveProfileById,
+  resolveStageProfile,
   validateLlmBaseUrl,
 } from './pipelineLogic.ts';
 import {
@@ -162,7 +167,11 @@ export class ServerPipelineManager {
   }
 
   public getEnvStatuses(): EnvVarKeyStatus[] {
-    return ALLOWED_API_KEY_ENV_VARS.map((name) => ({
+    const names = [...ALLOWED_API_KEY_ENV_VARS];
+    const extras = Object.keys(process.env)
+      .filter((k) => isValidApiKeyEnvVar(k) && !names.includes(k) && Boolean(process.env[k]?.trim()))
+      .sort();
+    return [...names, ...extras].map((name) => ({
       name,
       configured: Boolean(process.env[name]?.trim()),
     }));
@@ -173,7 +182,7 @@ export class ServerPipelineManager {
   }
 
   public isProviderConfigured(llm: LlmModelConfig): boolean {
-    if (!ALLOWED_API_KEY_ENV_VARS.includes(llm.apiKeyEnvVar)) {
+    if (!isValidApiKeyEnvVar(llm.apiKeyEnvVar)) {
       return false;
     }
     return Boolean(process.env[llm.apiKeyEnvVar]?.trim());
@@ -197,8 +206,8 @@ export class ServerPipelineManager {
     return structuredClone(this.runState);
   }
 
-  private getApiKeyForConfig(llm: LlmModelConfig): string {
-    if (!ALLOWED_API_KEY_ENV_VARS.includes(llm.apiKeyEnvVar)) {
+  private getApiKeyForConfig(llm: Pick<LlmModelConfig, 'apiKeyEnvVar'>): string {
+    if (!isValidApiKeyEnvVar(llm.apiKeyEnvVar)) {
       throw new Error(`MISSING_API_KEY:CUSTOM_LLM_API_KEY`);
     }
     const apiKey = process.env[llm.apiKeyEnvVar]?.trim();
@@ -435,6 +444,72 @@ export class ServerPipelineManager {
     };
   }
 
+  public async listProviderModels(params: {
+    provider: LlmProviderType;
+    baseUrl: string;
+    apiKeyEnvVar: LlmModelConfig['apiKeyEnvVar'];
+  }): Promise<string[]> {
+    const apiKey = this.getApiKeyForConfig({ apiKeyEnvVar: params.apiKeyEnvVar });
+    const base =
+      params.provider === 'gemini'
+        ? 'https://generativelanguage.googleapis.com'
+        : await assertPublicHttpsEndpoint(params.baseUrl, params.provider);
+
+    let url = '';
+    const headers: Record<string, string> = {};
+    if (params.provider === 'gemini') {
+      url = `${base.replace(/\/+$/, '')}/v1beta/models?key=${encodeURIComponent(apiKey)}`;
+      await assertPublicHttpsEndpoint('https://generativelanguage.googleapis.com', 'gemini');
+    } else if (params.provider === 'anthropic') {
+      const clean = base.replace(/\/+$/, '');
+      url = /\/models$/.test(clean) ? clean : `${clean}/models`;
+      headers['x-api-key'] = apiKey;
+      headers['anthropic-version'] = '2023-06-01';
+    } else {
+      const clean = base.replace(/\/+$/, '');
+      url = /\/models$/.test(clean) ? clean : `${clean}/models`;
+      headers.Authorization = `Bearer ${apiKey}`;
+    }
+
+    const res = await fetch(url, {
+      headers,
+      redirect: 'error',
+      signal: AbortSignal.timeout(25_000),
+    });
+    if (!res.ok) {
+      const detail = (await res.text().catch(() => '')).slice(0, 200);
+      throw new Error(
+        `获取模型清单失败（HTTP ${res.status}）${detail ? `：${detail}` : ''}`,
+      );
+    }
+
+    const raw = (await res.json().catch(() => null)) as
+      | { models?: unknown; data?: unknown }
+      | null;
+    const ids: string[] = [];
+    const pushId = (value: unknown) => {
+      if (typeof value !== 'string') return;
+      const id = value.replace(/^models\//, '').trim();
+      if (!id || /embedding|aqa/i.test(id) || ids.includes(id)) return;
+      ids.push(id);
+    };
+    if (Array.isArray(raw?.models)) {
+      for (const item of raw.models) {
+        const entry = item as Record<string, unknown>;
+        pushId(entry.id ?? entry.name);
+      }
+    } else if (Array.isArray(raw?.data)) {
+      for (const item of raw.data) {
+        const entry = item as Record<string, unknown>;
+        pushId(entry.id ?? entry.name);
+      }
+    }
+    if (ids.length === 0) {
+      throw new Error('接口未返回任何可用模型 ID');
+    }
+    return ids.slice(0, 200);
+  }
+
   private abs(rel: string): string {
     return path.join(this.repoRoot, rel);
   }
@@ -490,6 +565,17 @@ export class ServerPipelineManager {
   public async saveConfig(raw: Partial<PipelineRunnerConfig>): Promise<PipelineRunnerConfig> {
     const current = await this.loadConfig();
     const hasProfilesOverride = Array.isArray(raw.llmProfiles) && raw.llmProfiles.length > 0;
+    const stageModels =
+      hasProfilesOverride && raw.stageModels !== undefined
+        ? { ...(raw.stageModels ?? {}) }
+        : {
+            ...current.stageModels,
+            ...(raw.stageModels ?? {}),
+          };
+    if (raw.plannerProfileId !== undefined && raw.stageModels?.card === undefined) {
+      stageModels.card = raw.plannerProfileId;
+    }
+
     const rawInput: Partial<PipelineRunnerConfig> = {
       ...current,
       ...raw,
@@ -497,6 +583,7 @@ export class ServerPipelineManager {
       activeProfileId: raw.activeProfileId ?? current.activeProfileId,
       plannerProfileId:
         raw.plannerProfileId !== undefined ? raw.plannerProfileId : current.plannerProfileId,
+      stageModels,
     };
     if (raw.llm && !hasProfilesOverride && !raw.activeProfileId) {
       rawInput.llmProfiles = current.llmProfiles.map((p) =>
@@ -510,7 +597,7 @@ export class ServerPipelineManager {
         throw new Error('请为每个模型写手档案填写名称。');
       }
       if (!profile.modelId.trim()) {
-        throw new Error(`模型「${profile.name}」未填写模型 ID（如 glm-4.7 / deepseek-chat / gpt-4o）。`);
+        throw new Error(`模型「${profile.name}」未填写模型 ID（如 glm-5.4 / deepseek-chat / gpt-4o）。`);
       }
       if (profile.provider !== 'gemini') {
         const urlCheck = validateLlmBaseUrl(profile.baseUrl, profile.provider);
@@ -557,26 +644,23 @@ export class ServerPipelineManager {
       ? await this.saveConfig(overrideConfig)
       : await this.loadConfig();
 
-    const writerLlm = resolveProfileById(config, config.activeProfileId);
-    const plannerLlm = config.plannerProfileId
-      ? resolveProfileById(config, config.plannerProfileId)
-      : writerLlm;
-
-    if (!this.isProviderConfigured(writerLlm)) {
-      throw new Error(
-        formatLlmErrorMessage(new Error(`MISSING_API_KEY:${writerLlm.apiKeyEnvVar}`)),
-      );
-    }
-    if (!this.isProviderConfigured(plannerLlm)) {
-      throw new Error(
-        formatLlmErrorMessage(new Error(`MISSING_API_KEY:${plannerLlm.apiKeyEnvVar}`)),
-      );
-    }
-    if (writerLlm.provider !== 'gemini') {
-      await assertPublicHttpsEndpoint(writerLlm.baseUrl, writerLlm.provider);
-    }
-    if (plannerLlm.provider !== 'gemini' && plannerLlm.baseUrl !== writerLlm.baseUrl) {
-      await assertPublicHttpsEndpoint(plannerLlm.baseUrl, plannerLlm.provider);
+    const stageProfiles = [
+      resolveStageProfile(config, 'arc'),
+      resolveStageProfile(config, 'card'),
+      resolveStageProfile(config, 'draft'),
+      resolveStageProfile(config, 'reviewLedger'),
+    ];
+    const checkedUrls = new Set<string>();
+    for (const prof of stageProfiles) {
+      if (!this.isProviderConfigured(prof)) {
+        throw new Error(
+          formatLlmErrorMessage(new Error(`MISSING_API_KEY:${prof.apiKeyEnvVar}`)),
+        );
+      }
+      if (prof.provider !== 'gemini' && !checkedUrls.has(prof.baseUrl)) {
+        await assertPublicHttpsEndpoint(prof.baseUrl, prof.provider);
+        checkedUrls.add(prof.baseUrl);
+      }
     }
 
     const chapterNums = buildChapterRange(config.startChapter, config.endChapter);
@@ -788,13 +872,15 @@ export class ServerPipelineManager {
 
   private async runDraftDiagnostics(params: {
     draftRel: string;
+    prevDraftRel?: string;
     presentNames: string[];
     povName: string;
     allCharacterNames: string[];
     hasObjects: boolean;
   }): Promise<string[]> {
     const notes: string[] = [];
-    const { draftRel, presentNames, povName, allCharacterNames, hasObjects } = params;
+    const { draftRel, prevDraftRel, presentNames, povName, allCharacterNames, hasObjects } =
+      params;
 
     const namesArg = (
       presentNames.length > 0 ? presentNames : allCharacterNames.slice(0, 5)
@@ -880,6 +966,54 @@ export class ServerPipelineManager {
       }
     }
 
+    if (prevDraftRel) {
+      const seamRes = await this.runPython([
+        'system/review/check_chapter_seam.py',
+        prevDraftRel,
+        draftRel,
+        '--roster',
+        allCharacterNames.join(','),
+        '--json',
+      ]);
+      try {
+        const parsed = JSON.parse(seamRes.output) as {
+          replay?: {
+            shared_gram_count?: number;
+            head_coverage?: number;
+            candidate?: boolean;
+            examples?: string[];
+          };
+          offstage?: Array<{ name?: string }>;
+          time_anchors?: { prev_tail?: string[]; current_head?: string[] };
+        };
+        const parts: string[] = [];
+        const r = parsed.replay;
+        if (r && typeof r.shared_gram_count === 'number') {
+          parts.push(
+            r.candidate
+              ? `重演候选：共享${r.shared_gram_count}个4字串（覆盖${((r.head_coverage ?? 0) * 100).toFixed(1)}%${r.examples?.length ? `，如${r.examples.slice(0, 4).join('、')}` : ''}，人工判收）`
+              : `重演候选：共享${r.shared_gram_count}个4字串（低于阈值）`,
+          );
+        }
+        if (parsed.offstage && parsed.offstage.length > 0) {
+          parts.push(
+            `画外人物候选：${parsed.offstage.map((h) => h.name ?? '?').join('、')}（上章结尾清点未出现，人工判收）`,
+          );
+        }
+        const anchors = parsed.time_anchors;
+        if (anchors) {
+          parts.push(
+            `时间锚：上章[${(anchors.prev_tail ?? []).join('/') || '—'}]本章[${(anchors.current_head ?? []).join('/') || '—'}]`,
+          );
+        }
+        if (parts.length > 0) {
+          notes.push(`章间接缝：${parts.join('｜')}`);
+        }
+      } catch {
+        notes.push(`章间接缝：已复核 (rc=${seamRes.exitCode})`);
+      }
+    }
+
     return notes;
   }
 
@@ -906,10 +1040,10 @@ export class ServerPipelineManager {
   }
 
   private async executeBatch(config: PipelineRunnerConfig): Promise<void> {
-    const llm = resolveProfileById(config, config.activeProfileId);
-    const plannerLlm = config.plannerProfileId
-      ? resolveProfileById(config, config.plannerProfileId)
-      : llm;
+    const arcLlm = resolveStageProfile(config, 'arc');
+    const cardLlm = resolveStageProfile(config, 'card');
+    const draftLlm = resolveStageProfile(config, 'draft');
+    const reviewLedgerLlm = resolveStageProfile(config, 'reviewLedger');
     const cfgRaw = await this.readOptional(CONFIG_REL);
     const pipelineCfg = cfgRaw ? (JSON.parse(cfgRaw) as Record<string, unknown>) : {};
     const forbidNames = String(pipelineCfg.forbid_names ?? '')
@@ -946,9 +1080,15 @@ export class ServerPipelineManager {
       const stateObj = (stateRaw ? JSON.parse(stateRaw) : {}) as {
         last_arc_checkpoint_chapter?: number;
         arc_checkpoint_interval?: number;
+        last_arc_memo?: string;
         facts?: Array<{ fact_id: string; claim: string; source_ref?: string; status?: string }>;
         artifacts?: Array<Record<string, unknown>>;
       };
+      if (!cachedArcMemo && typeof stateObj.last_arc_memo === 'string' && stateObj.last_arc_memo.trim()) {
+        cachedArcMemo = stateObj.last_arc_memo.trim();
+      }
+      const diagnosticNotes: string[] = [];
+
       const emRaw = await this.readOptional(EMERGENCE_REL);
       const emEntries = emRaw
         ? ((JSON.parse(emRaw) as { entries?: Array<Record<string, unknown>> }).entries ?? [])
@@ -965,8 +1105,12 @@ export class ServerPipelineManager {
       });
 
       let calibratedThisChapter = false;
-      if (cpCheck.due && config.arcCheckpointPolicy !== 'ignore') {
-        if (config.arcCheckpointPolicy === 'pause') {
+      const effectiveArcPolicy =
+        config.workMode === 'standalone' && config.arcCheckpointPolicy === 'pause'
+          ? 'auto-calibrate'
+          : config.arcCheckpointPolicy;
+      if (cpCheck.due && effectiveArcPolicy !== 'ignore') {
+        if (effectiveArcPolicy === 'pause') {
           this.updateChapterRecord(num, {
             status: 'paused',
             stage: '到达幕间巡检节点，等待确认',
@@ -977,8 +1121,8 @@ export class ServerPipelineManager {
           return;
         }
 
-        // auto-calibrate
-        this.runState.currentStage = `第 ${num} 章前自动执行幕间五问巡检`;
+        // Stage 1: Arc checkpoint calibration (arcLlm)
+        this.runState.currentStage = `第 ${num} 章前自动执行幕间五问巡检（${arcLlm.modelId}）`;
         this.updateChapterRecord(num, { stage: '自动跑幕间五问巡检' });
         const planText = await this.readOptional(PLAN_REL);
         const recentFacts = (stateObj.facts ?? [])
@@ -992,15 +1136,13 @@ export class ServerPipelineManager {
           volumePlanText: planText.slice(0, 4500),
           lastCheckpointChapter: cpCheck.lastCheckpointChapter,
         });
-        const arcResText = await this.callModel(plannerLlm, arcPrompt, config.thinkingLevel, true);
-        try {
-          const parsedArc = JSON.parse(arcResText) as { memo?: string };
-          if (parsedArc.memo) {
-            cachedArcMemo = parsedArc.memo;
-          }
-        } catch {
-          cachedArcMemo = arcResText.slice(0, 260);
+        const arcResText = await this.callModel(arcLlm, arcPrompt, config.thinkingLevel, true);
+        const parsedArc = parseArcMemoJson(arcResText);
+        if (parsedArc.memo) {
+          cachedArcMemo = parsedArc.memo;
+          stateObj.last_arc_memo = cachedArcMemo;
         }
+        diagnosticNotes.push(parsedArc.note);
         stateObj.last_arc_checkpoint_chapter = Math.max(0, numInt - 1);
         await fs.writeFile(
           this.abs(PLANNING_STATE_REL),
@@ -1011,7 +1153,8 @@ export class ServerPipelineManager {
       }
 
       const prevNumStr = String(Math.max(1, numInt - 1)).padStart(2, '0');
-      const prevDraft = numInt > 1 ? await this.readOptional(`${DRAFTS_REL}/第${prevNumStr}章.md`) : '';
+      const prevDraftRel = numInt > 1 ? `${DRAFTS_REL}/第${prevNumStr}章.md` : undefined;
+      const prevDraft = prevDraftRel ? await this.readOptional(prevDraftRel) : '';
       const worldText = await this.readOptional(WORLD_REL);
       const worldAnchorSnippet = worldText.slice(0, 2600);
       const planText = await this.readOptional(PLAN_REL);
@@ -1035,19 +1178,18 @@ export class ServerPipelineManager {
       const kwRel = `${KEYWORDS_REL}/第${num}章.txt`;
       const draftRel = `${DRAFTS_REL}/第${num}章.md`;
 
-      // Stage 1: Card + 4 Deterministic Checks + 卡面自省五问
+      // Stage 2: Card + 4 Deterministic Checks + 卡面自省五问 (cardLlm)
       let cardMarkdown = await this.readOptional(cardRel);
       let cardCheckRc: number | undefined;
       let cardSelfReviewed = false;
       let cardRevised = false;
       let snapshotPath: string | undefined;
-      const diagnosticNotes: string[] = [];
 
       if (config.mode === 'full' || config.mode === 'card-only' || !cardMarkdown.trim()) {
         if (config.backupBeforeOverwrite) {
-          snapshotPath = (await this.backupExistingFile(cardRel, plannerLlm.modelId)) ?? snapshotPath;
+          snapshotPath = (await this.backupExistingFile(cardRel, cardLlm.modelId)) ?? snapshotPath;
         }
-        this.runState.currentStage = `第 ${num} 章：生成章节卡`;
+        this.runState.currentStage = `第 ${num} 章：生成章节卡（${cardLlm.modelId}）`;
         this.updateChapterRecord(num, { stage: '生成章节卡' });
         const recentFacts = (stateObj.facts ?? []).filter(
           (f) => f.status === 'accepted_fact' || f.status === 'accepted_interpretation',
@@ -1066,7 +1208,7 @@ export class ServerPipelineManager {
           priorFactIds,
           activeObjectsSummary,
         });
-        cardMarkdown = await this.callModel(plannerLlm, cardPrompt, config.thinkingLevel);
+        cardMarkdown = await this.callModel(cardLlm, cardPrompt, config.thinkingLevel);
         await fs.mkdir(path.dirname(this.abs(cardRel)), { recursive: true });
         await fs.writeFile(this.abs(cardRel), `${cardMarkdown.trim()}\n`, 'utf-8');
 
@@ -1084,10 +1226,10 @@ export class ServerPipelineManager {
         diagnosticNotes.push(firstCheck.summaryNote);
 
         if (config.enableCardSelfReview) {
-          this.runState.currentStage = `第 ${num} 章：卡面自省五问`;
+          this.runState.currentStage = `第 ${num} 章：卡面自省五问（${cardLlm.modelId}）`;
           this.updateChapterRecord(num, { stage: '卡面自省五问' });
           const selfRevRaw = await this.callModel(
-            plannerLlm,
+            cardLlm,
             buildCardSelfReviewPrompt({
               chapterNum: num,
               cardMarkdown,
@@ -1106,7 +1248,7 @@ export class ServerPipelineManager {
             this.runState.currentStage = `第 ${num} 章：按自省修补章节卡`;
             this.updateChapterRecord(num, { stage: '修补章节卡并复检' });
             cardMarkdown = await this.callModel(
-              plannerLlm,
+              cardLlm,
               buildCardRevisePrompt({
                 chapterNum: num,
                 cardMarkdown,
@@ -1129,7 +1271,10 @@ export class ServerPipelineManager {
             cardMarkdown = secondCheck.cardMarkdown;
             cardCheckRc = secondCheck.rc;
             cardRevised = true;
-            diagnosticNotes[0] = secondCheck.summaryNote;
+            const checkIdx = diagnosticNotes.findIndex((d) => d.startsWith('四道卡检：'));
+            if (checkIdx !== -1) {
+              diagnosticNotes[checkIdx] = secondCheck.summaryNote;
+            }
           }
         }
       }
@@ -1147,19 +1292,28 @@ export class ServerPipelineManager {
       });
 
       if (config.mode === 'card-only') {
+        const cardPassed = cardCheckRc === 0 || cardCheckRc === undefined;
         this.updateChapterRecord(num, {
-          status: cardCheckRc === 0 || cardCheckRc === undefined ? 'done' : 'failed',
-          stage: '章节卡已生成并通过四道校验与自省',
+          status: cardPassed ? 'done' : 'failed',
+          stage: cardPassed
+            ? `章节卡已生成并通过卡检${
+                cardSelfReviewed
+                  ? cardRevised
+                    ? '、卡面自省与修订复检'
+                    : '与卡面自省'
+                  : '（未启用卡面自省）'
+              }`
+            : `章节卡已生成，卡检未过 (rc=${cardCheckRc})，待人工复核`,
           finishedAt: new Date().toISOString(),
         });
         continue;
       }
 
-      // Stage 2: Write draft with isolated single-chapter context
+      // Stage 3: Write draft + Rethink + Revise + Hard Verify (draftLlm)
       if (config.backupBeforeOverwrite) {
-        snapshotPath = (await this.backupExistingFile(draftRel, llm.modelId)) ?? snapshotPath;
+        snapshotPath = (await this.backupExistingFile(draftRel, draftLlm.modelId)) ?? snapshotPath;
       }
-      this.runState.currentStage = `第 ${num} 章：独立热写正文`;
+      this.runState.currentStage = `第 ${num} 章：独立热写正文（${draftLlm.modelId}）`;
       this.updateChapterRecord(num, { stage: '独立热写正文', snapshotPath });
 
       const presentNames = extractPresentCharacters(cardMarkdown, allCharacterNames);
@@ -1189,27 +1343,27 @@ export class ServerPipelineManager {
         activeObjectsSummary,
       });
 
-      let draftText = await this.callModel(llm, writePrompt, config.thinkingLevel);
+      let draftText = await this.callModel(draftLlm, writePrompt, config.thinkingLevel);
       await fs.mkdir(path.dirname(this.abs(draftRel)), { recursive: true });
       await fs.writeFile(this.abs(draftRel), `${draftText.trim()}\n`, 'utf-8');
 
       // Pre-rethink locator signals (定位非判官，直接喂给反省四问作线索)
       const preDiagnostics = await this.runDraftDiagnostics({
         draftRel,
+        prevDraftRel,
         presentNames,
         povName,
         allCharacterNames,
         hasObjects: activeObjects.length > 0,
       });
 
-      // Stage 3: Rethink & Revise
       let rethinkNote = '';
       let revised = false;
       if (config.enableRethinkRevise) {
-        this.runState.currentStage = `第 ${num} 章：写后反省四问与POV核对`;
+        this.runState.currentStage = `第 ${num} 章：写后反省四问与POV核对（${draftLlm.modelId}）`;
         this.updateChapterRecord(num, { stage: '写后反省四问与POV核对' });
         const rethinkRaw = await this.callModel(
-          llm,
+          draftLlm,
           buildDraftRethinkPrompt({
             chapterNum: num,
             draftText,
@@ -1227,7 +1381,7 @@ export class ServerPipelineManager {
           this.runState.currentStage = `第 ${num} 章：按反省定点微调`;
           this.updateChapterRecord(num, { stage: '按反省定点微调' });
           draftText = await this.callModel(
-            llm,
+            draftLlm,
             buildDraftRevisePrompt({
               chapterNum: num,
               draftText,
@@ -1244,7 +1398,7 @@ export class ServerPipelineManager {
         }
       }
 
-      // Stage 4: Hard Verify + Optional Auto-Retry + Full 3-Locator Suite
+      // Hard Verify + Optional Auto-Retry + Full 4-Locator Suite
       this.runState.currentStage = `第 ${num} 章：运行全套正文机检`;
       this.updateChapterRecord(num, { stage: '运行全套正文机检' });
       const verifyArgs = [
@@ -1264,7 +1418,7 @@ export class ServerPipelineManager {
         this.runState.currentStage = `第 ${num} 章：机检未过，自动定点返修`;
         this.updateChapterRecord(num, { stage: '机检未过自动返修' });
         draftText = await this.callModel(
-          llm,
+          draftLlm,
           buildDraftRevisePrompt({
             chapterNum: num,
             draftText,
@@ -1285,6 +1439,7 @@ export class ServerPipelineManager {
       const finalDiagnostics = revised
         ? await this.runDraftDiagnostics({
             draftRel,
+            prevDraftRel,
             presentNames,
             povName,
             allCharacterNames,
@@ -1293,11 +1448,31 @@ export class ServerPipelineManager {
         : preDiagnostics;
       const mergedDiagnostics = [...diagnosticNotes, ...finalDiagnostics];
 
-      // Stage 5: Update planning_state.json + objects.json + STATUS.md
-      this.runState.currentStage = `第 ${num} 章：沉淀事实与物件台账`;
+      // Stage 4: Reader Blind Review (in standalone mode) + Facts & Object Ledger (reviewLedgerLlm)
+      if (config.workMode === 'standalone' && config.enableStandaloneReaderReview) {
+        this.runState.currentStage = `第 ${num} 章：独立读者三问盲审（${reviewLedgerLlm.modelId}）`;
+        this.updateChapterRecord(num, { stage: '独立读者三问盲审' });
+        try {
+          const reviewRaw = await this.callModel(
+            reviewLedgerLlm,
+            buildStandaloneReaderReviewPrompt({
+              chapterNum: num,
+              draftText,
+              cardMarkdown,
+            }),
+            config.thinkingLevel,
+            true,
+          );
+          mergedDiagnostics.push(parseReaderReviewSummary(reviewRaw));
+        } catch {
+          mergedDiagnostics.push('独立读者盲审：调用异常已跳过（不阻断落盘）');
+        }
+      }
+
+      this.runState.currentStage = `第 ${num} 章：沉淀事实与物件台账（${reviewLedgerLlm.modelId}）`;
       this.updateChapterRecord(num, { stage: '沉淀事实与物件台账' });
       const factSummary = await this.callModel(
-        llm,
+        reviewLedgerLlm,
         buildFactSummaryPrompt({ chapterNum: num, draftText }),
         'LOW',
       );
@@ -1323,7 +1498,7 @@ export class ServerPipelineManager {
       // Update objects.json
       try {
         const objRawText = await this.callModel(
-          llm,
+          reviewLedgerLlm,
           buildObjectLedgerUpdatePrompt({
             chapterNum: num,
             currentObjectsSummary: activeObjectsSummary,

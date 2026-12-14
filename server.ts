@@ -17,13 +17,39 @@ import {
   stripAsciiWs,
 } from './src/lib/studioRules.ts';
 import { ServerPipelineManager } from './src/lib/serverPipelineRunner.ts';
+import { isValidApiKeyEnvVar } from './src/lib/pipelineLogic.ts';
 
 const execFileAsync = promisify(execFile);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = __dirname;
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
+const ENV_FILE_PATH = path.join(REPO_ROOT, '.env');
+
+// 启动时只读恢复本机 .env 中的 *_API_KEY 变量；已有环境/Secrets 优先，绝不回显或写回。
+async function loadEnvSecrets(): Promise<void> {
+  let content = '';
+  try {
+    content = await fs.readFile(ENV_FILE_PATH, 'utf-8');
+  } catch {
+    return;
+  }
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq <= 0) continue;
+    const name = line.slice(0, eq).trim();
+    if (!isValidApiKeyEnvVar(name) || process.env[name]) continue;
+    const value = line
+      .slice(eq + 1)
+      .trim()
+      .replace(/^["']|["']$/g, '');
+    if (!value || /[\r\n]/.test(value)) continue;
+    process.env[name] = value;
+  }
+}
 const PROJECT_REL = 'projects/001_空心纪元';
 const CONFIG_REL = `${PROJECT_REL}/ledger/pipeline_config.json`;
 const CARDS_REL = `${PROJECT_REL}/outline/章节卡`;
@@ -131,6 +157,7 @@ async function listDirSafe(relDir: string): Promise<string[]> {
 }
 
 async function startServer() {
+  await loadEnvSecrets();
   const app = express();
   app.use(express.json());
   const pipelineManager = new ServerPipelineManager(REPO_ROOT);
@@ -532,6 +559,44 @@ async function startServer() {
       res.status(400).json({
         ok: false,
         error: formatLlmErrorMessage(error),
+      });
+    }
+  });
+
+  app.post('/api/studio/providers/models', async (req, res) => {
+    try {
+      const { formatLlmErrorMessage } = await import('./src/lib/pipelineLogic.ts');
+      const { provider, baseUrl, apiKeyEnvVar } = (req.body ?? {}) as {
+        provider?: unknown;
+        baseUrl?: unknown;
+        apiKeyEnvVar?: unknown;
+      };
+      const validProviders = ['gemini', 'openai-compatible', 'anthropic'] as const;
+      if (
+        typeof provider !== 'string' ||
+        !validProviders.includes(provider as (typeof validProviders)[number])
+      ) {
+        res.status(400).json({ ok: false, error: '不支持的模型调用协议' });
+        return;
+      }
+      if (!isValidApiKeyEnvVar(apiKeyEnvVar)) {
+        res.status(400).json({ ok: false, error: '不允许的密钥环境变量名称' });
+        return;
+      }
+      try {
+        const models = await pipelineManager.listProviderModels({
+          provider: provider as 'gemini' | 'openai-compatible' | 'anthropic',
+          baseUrl: typeof baseUrl === 'string' ? baseUrl : '',
+          apiKeyEnvVar,
+        });
+        res.json({ ok: true, models });
+      } catch (innerErr) {
+        res.status(400).json({ ok: false, error: formatLlmErrorMessage(innerErr) });
+      }
+    } catch (error) {
+      res.status(500).json({
+        ok: false,
+        error: error instanceof Error ? error.message : '获取模型列表失败',
       });
     }
   });

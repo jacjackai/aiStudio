@@ -3,11 +3,16 @@ import type {
   ArcCheckpointPolicy,
   LlmModelConfig,
   LlmModelProfile,
+  LlmProviderConfig,
+  LlmProviderModel,
   LlmProviderType,
   ObjectLedgerItem,
   PipelineMode,
   PipelineRunnerConfig,
+  PipelineStageKey,
   PipelineThinkingLevel,
+  PipelineWorkMode,
+  StageModelAssignments,
   TargetWordRange,
 } from '../types';
 
@@ -20,6 +25,11 @@ export interface LlmPreset {
   apiKeyEnvVar: AllowedApiKeyEnvVar;
   note: string;
 }
+
+export const API_KEY_ENV_VAR_PATTERN = /^[A-Z][A-Z0-9_]*_API_KEY(?:_[0-9]+)?$/;
+
+export const isValidApiKeyEnvVar = (name: unknown): name is string =>
+  typeof name === 'string' && API_KEY_ENV_VAR_PATTERN.test(name);
 
 export const ALLOWED_API_KEY_ENV_VARS: AllowedApiKeyEnvVar[] = [
   'GEMINI_API_KEY',
@@ -164,20 +174,24 @@ export const DEFAULT_RUNNER_CONFIG: PipelineRunnerConfig = {
   startChapter: 12,
   endChapter: 15,
   mode: 'full',
+  workMode: 'collaborative',
   thinkingLevel: 'HIGH',
   arcCheckpointPolicy: 'auto-calibrate',
   enableCardSelfReview: true,
   enableRethinkRevise: true,
+  enableStandaloneReaderReview: true,
   autoRetryOnVerifyFail: true,
   backupBeforeOverwrite: true,
   targetWordRange: '2800-3800',
   activeProfileId: DEFAULT_LLM_PROFILE.id,
   plannerProfileId: '',
+  stageModels: {},
   llmProfiles: [{ ...DEFAULT_LLM_PROFILE }],
   llm: { ...DEFAULT_LLM_CONFIG },
 };
 
 const VALID_MODES: PipelineMode[] = ['full', 'card-only', 'draft-only'];
+const VALID_WORK_MODES: PipelineWorkMode[] = ['collaborative', 'standalone'];
 const VALID_THINKING: PipelineThinkingLevel[] = [
   'LOW',
   'MEDIUM',
@@ -300,10 +314,8 @@ export function normalizeLlmConfig(
     ? validatedUrl.normalized
     : baseUrlCandidate.slice(0, 300);
 
-  const apiKeyEnvVar = ALLOWED_API_KEY_ENV_VARS.includes(
-    r.apiKeyEnvVar as AllowedApiKeyEnvVar,
-  )
-    ? (r.apiKeyEnvVar as AllowedApiKeyEnvVar)
+  const apiKeyEnvVar = isValidApiKeyEnvVar(r.apiKeyEnvVar)
+    ? r.apiKeyEnvVar
     : presetMatch?.apiKeyEnvVar ?? DEFAULT_LLM_CONFIG.apiKeyEnvVar;
 
   const parsedTemp = Number(r.temperature);
@@ -429,6 +441,72 @@ export function resolveProfileById(
   };
 }
 
+export function resolveStageProfile(
+  config: Pick<
+    PipelineRunnerConfig,
+    'llmProfiles' | 'activeProfileId' | 'plannerProfileId' | 'stageModels' | 'llm'
+  >,
+  stage: PipelineStageKey,
+): LlmModelProfile {
+  const profiles = config.llmProfiles ?? [];
+  if (profiles.length <= 1) {
+    return resolveProfileById(config, config.activeProfileId);
+  }
+  const sm = config.stageModels ?? {};
+  let candidateId = '';
+  switch (stage) {
+    case 'arc':
+      candidateId = sm.arc || sm.card || config.plannerProfileId || '';
+      break;
+    case 'card':
+      candidateId = sm.card || config.plannerProfileId || '';
+      break;
+    case 'draft':
+      candidateId = sm.draft || '';
+      break;
+    case 'reviewLedger':
+      candidateId = sm.reviewLedger || '';
+      break;
+  }
+  return resolveProfileById(config, candidateId || config.activeProfileId);
+}
+
+export function buildProvidersFromProfiles(
+  profiles: LlmModelProfile[],
+): Record<string, LlmProviderConfig> {
+  const out: Record<string, LlmProviderConfig> = {};
+  for (const profile of profiles) {
+    const key =
+      profile.presetId && profile.presetId !== 'custom'
+        ? profile.presetId
+        : `${profile.provider}-${profile.apiKeyEnvVar.toLowerCase()}`;
+    const preset = LLM_PRESETS.find((p) => p.id === profile.presetId);
+    const displayName =
+      preset && preset.id !== 'custom'
+        ? preset.label.replace(/（.*?）|\(.*?\)/g, '').trim()
+        : profile.name;
+    const modelEntry: LlmProviderModel = {
+      id: profile.modelId,
+      maxTokens: profile.maxTokens,
+    };
+    const existing = out[key];
+    if (existing) {
+      if (!existing.models.some((m) => m.id === profile.modelId)) {
+        existing.models.push(modelEntry);
+      }
+    } else {
+      out[key] = {
+        api: profile.provider,
+        apiKeyEnv: profile.apiKeyEnvVar,
+        baseURL: profile.baseUrl,
+        displayName,
+        models: [modelEntry],
+      };
+    }
+  }
+  return out;
+}
+
 export function normalizeRunnerConfig(
   raw: Partial<PipelineRunnerConfig> | Record<string, unknown> | null | undefined,
   fallbackNextChapter = 12,
@@ -457,6 +535,10 @@ export function normalizeRunnerConfig(
   const mode = VALID_MODES.includes(r.mode as PipelineMode)
     ? (r.mode as PipelineMode)
     : DEFAULT_RUNNER_CONFIG.mode;
+
+  const workMode = VALID_WORK_MODES.includes(r.workMode as PipelineWorkMode)
+    ? (r.workMode as PipelineWorkMode)
+    : DEFAULT_RUNNER_CONFIG.workMode;
 
   const thinkingLevel = VALID_THINKING.includes(
     r.thinkingLevel as PipelineThinkingLevel,
@@ -508,18 +590,36 @@ export function normalizeRunnerConfig(
     llmProfiles.find((p) => p.id === rawActiveId) ?? llmProfiles[0];
   const activeProfileId = activeProfile.id;
 
-  const rawPlannerId =
-    typeof r.plannerProfileId === 'string' ? r.plannerProfileId.trim() : '';
-  const plannerProfileId = llmProfiles.some((p) => p.id === rawPlannerId)
-    ? rawPlannerId
-    : '';
+  const validIdSet = new Set(llmProfiles.map((p) => p.id));
+  const pickStageId = (val: unknown): string => {
+    const id = typeof val === 'string' ? val.trim() : '';
+    return id && validIdSet.has(id) ? id : '';
+  };
 
+  const rawPlannerId = pickStageId(r.plannerProfileId);
+  const rawStageModels =
+    r.stageModels && typeof r.stageModels === 'object'
+      ? (r.stageModels as Record<string, unknown>)
+      : {};
+
+  const stageModels: StageModelAssignments = {};
+  const arcId = pickStageId(rawStageModels.arc);
+  const cardId = pickStageId(rawStageModels.card) || rawPlannerId;
+  const draftId = pickStageId(rawStageModels.draft);
+  const reviewLedgerId = pickStageId(rawStageModels.reviewLedger);
+  if (arcId) stageModels.arc = arcId;
+  if (cardId) stageModels.card = cardId;
+  if (draftId) stageModels.draft = draftId;
+  if (reviewLedgerId) stageModels.reviewLedger = reviewLedgerId;
+
+  const plannerProfileId = cardId || '';
   const llm = stripProfileMeta(activeProfile);
 
   return {
     startChapter,
     endChapter,
     mode,
+    workMode,
     thinkingLevel,
     arcCheckpointPolicy,
     enableCardSelfReview:
@@ -530,6 +630,10 @@ export function normalizeRunnerConfig(
       typeof r.enableRethinkRevise === 'boolean'
         ? r.enableRethinkRevise
         : DEFAULT_RUNNER_CONFIG.enableRethinkRevise,
+    enableStandaloneReaderReview:
+      typeof r.enableStandaloneReaderReview === 'boolean'
+        ? r.enableStandaloneReaderReview
+        : DEFAULT_RUNNER_CONFIG.enableStandaloneReaderReview,
     autoRetryOnVerifyFail:
       typeof r.autoRetryOnVerifyFail === 'boolean'
         ? r.autoRetryOnVerifyFail
@@ -541,7 +645,9 @@ export function normalizeRunnerConfig(
     targetWordRange,
     activeProfileId,
     plannerProfileId,
+    stageModels,
     llmProfiles,
+    providers: buildProvidersFromProfiles(llmProfiles),
     llm,
   };
 }
@@ -597,6 +703,58 @@ export function parseRethinkJson(rawText: string): RethinkResult {
     summary: cleaned.slice(0, 180) || '写后四问完成，未解析出需修清单。',
     issues: [],
     plan: '',
+  };
+}
+
+export interface ArcMemoParseResult {
+  memo: string;
+  note: string;
+}
+
+export function parseArcMemoJson(rawText: string): ArcMemoParseResult {
+  const cleaned = rawText.trim();
+  const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenceMatch ? fenceMatch[1].trim() : cleaned;
+  const braceStart = candidate.indexOf('{');
+  const braceEnd = candidate.lastIndexOf('}');
+
+  let memo = '';
+  if (braceStart !== -1 && braceEnd > braceStart) {
+    try {
+      const parsed = JSON.parse(candidate.slice(braceStart, braceEnd + 1)) as {
+        memo?: unknown;
+      };
+      if (typeof parsed.memo === 'string' && parsed.memo.trim()) {
+        memo = parsed.memo.trim();
+      }
+    } catch {
+      // fallback to raw slice
+    }
+  }
+
+  const fallback = !memo;
+  if (fallback) {
+    memo = cleaned.slice(0, 260);
+  }
+
+  const items = memo
+    .split(/[；;]/)
+    .map((s) => s.replace(/^[①②③④⑤]\s*/, '').trim())
+    .filter(Boolean);
+  const overlong = items.filter((s) => [...s].length > 45).length;
+  const notes: string[] = [];
+  if (fallback) notes.push('JSON 解析失败，memo 取自模型原文前 260 字');
+  if (items.length >= 1 && (items.length < 2 || items.length > 4)) {
+    notes.push(`拆出 ${items.length} 条（目标 2–4 条）`);
+  }
+  if (overlong > 0) notes.push(`${overlong} 条超 45 字`);
+
+  return {
+    memo,
+    note:
+      notes.length > 0
+        ? `幕间巡检备忘待复核：${notes.join('；')}`
+        : '幕间巡检备忘：格式合格',
   };
 }
 
@@ -856,7 +1014,7 @@ export function buildCardGenerationPrompt(params: {
 4. 必须依次包含四个二级标题，且不得缺失或重名：
    - \`## 梗概\`：严格控制在 **160—240 字**（不含空白），叙述骨头事件与生活现场感，不写死台词。
    - \`## 出场\`：每行以 \`- 人物名——身份与本章状态\` 列出；**必须明确标注唯一 POV 主视角（例如「孙可可——主角视角，…」），其余人物一律只写可观察动作与台词，严禁写进非 POV 角色的内心活动**；可选人物范围：${params.allCharacterNames.join('、')}（若有必须不出场的关键角色，单独一行写 \`- 角色名不出场\`）。
-   - \`## 红线（≤4 行）\`：第 1 行先留 \`1. 全书常驻：${params.forbidNames.join('、')}\`（稍后脚本自动校验，派发给写手前会自动剥离），第 2–4 行**只写本章专属硬红线**（如防泄底、防抢跑下章事件、伤势/载具底线；单章单一 POV 等全书通用规则无需占此处名额）。
+   - \`## 红线（≤4 行）\`：第 1 行**原样保留占位符** \`1. 全书常驻：〈废名旧名清单〉\`（检查脚本会按配置自动填入废名防线；严禁自行把它替换成具体名字，否则卡检必失败），第 2–4 行**只写本章专属硬红线**（如防泄底、防抢跑下章事件、伤势/载具底线；单章单一 POV 等全书通用规则无需占此处名额）。
    - \`## 执行边界与创作自由\`：包含「必须满足 / 只规定结果 / 背景参考」三类边界声明，以及 \`**世界观锚点**\`、\`**资料指针**\`（\`人物档案集=\`、\`写破/不写破=\`、\`世界观读单=\`、\`勿引旧版=\`）。
 5. 除红线第 1 行外，**绝对不能**出现废名（${params.forbidNames.join('、')}）或占位符 \`〈\` \`〉\`。
 6. 凡涉及「当前活跃关键物件」的取用、转移或损毁，必须在卡面给出清晰的前置承接与可观察动作结果，不能留到后章凭空出现。
@@ -932,6 +1090,7 @@ ${params.plan ? `\n修订方案：${params.plan}` : ''}
 ## 格式底线（不可破坏）
 - 保留首行 \`# 第${params.chapterNum}章　标题\` 与第二行完整 \`<!-- planning-dependencies: ... -->\` 注释块。
 - 保留四个二级标题（\`## 梗概\` 160–240 字、\`## 出场\`、\`## 红线（≤4 行）\`、\`## 执行边界与创作自由\`）。
+- 红线段第 1 行「全书常驻：…」整行按原文保留，不要改写它，也不要把它替换成具体名字。
 - 除红线第 1 行外不得出现废名（${params.forbidNames.join('、')}）或占位符 \`〈\` \`〉\`。
 
 ## 原章节卡
@@ -1137,3 +1296,355 @@ ${params.draftText}
   ]
 }`;
 }
+
+export function buildStandaloneReaderReviewPrompt(params: {
+  chapterNum: string;
+  draftText: string;
+  cardMarkdown: string;
+}): string {
+  return `你现在以独立普通读者的视角（不改稿，只做读感盲审），审读《空心纪元》第 ${params.chapterNum} 章正文，回答「读者三问」：
+1. **顺不顺（阻力与节奏）**：这章推进有没有靠巧合白送过关？节奏有没有卡顿或注水？
+2. **人活不活（声线与 POV）**：主要人物说话像不像各自本人？是否出现越过主视角写旁人心理的问题？
+3. **勾不勾人（章末变化与记忆点）**：这一章打完后，局势发生了什么不可逆变化？最让人记住的一幕是什么？
+
+## 本章章节卡参考
+${params.cardMarkdown}
+
+## 第 ${params.chapterNum} 章正文
+${params.draftText}
+
+请严格只返回 JSON：
+{
+  "verdict": "PASS或WARN",
+  "summary": "60字以内的独立读者盲审总评（含最大记忆点或需人工留意之处）"
+}`;
+}
+
+export function parseReaderReviewSummary(rawText: string): string {
+  const cleaned = rawText.trim();
+  const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenceMatch ? fenceMatch[1].trim() : cleaned;
+  const braceStart = candidate.indexOf('{');
+  const braceEnd = candidate.lastIndexOf('}');
+  if (braceStart !== -1 && braceEnd > braceStart) {
+    try {
+      const parsed = JSON.parse(candidate.slice(braceStart, braceEnd + 1)) as {
+        verdict?: unknown;
+        summary?: unknown;
+      };
+      const verdict =
+        String(parsed.verdict ?? 'PASS').toUpperCase() === 'WARN' ? '待复核' : 'PASS';
+      const summary = String(parsed.summary ?? '').trim();
+      if (summary) return `独立读者盲审（${verdict}）：${summary}`;
+    } catch {
+      // fall through
+    }
+  }
+  return `独立读者盲审：${cleaned.slice(0, 140) || '已完成'}`;
+}
+
+export type PipelineStepActor = 'code' | 'check' | 'stage-model';
+
+export interface PipelineStepDescriptor {
+  no: number;
+  stage: PipelineStageKey;
+  title: string;
+  detail: string;
+  actor: PipelineStepActor;
+  actorLabel: string;
+  condition?: string;
+}
+
+export const PIPELINE_STAGE_STEPS: PipelineStepDescriptor[] = [
+  // 阶段一：卷级统筹与幕间校准（0–6）
+  {
+    no: 0,
+    stage: 'arc',
+    title: '批次初始化',
+    detail: '解析四阶段模型配置、正文禁词与人物姓名清单',
+    actor: 'code',
+    actorLabel: '代码',
+  },
+  {
+    no: 1,
+    stage: 'arc',
+    title: '取消检查',
+    detail: '收到取消请求则终止后续章节推进',
+    actor: 'code',
+    actorLabel: '代码',
+  },
+  {
+    no: 2,
+    stage: 'arc',
+    title: '读取规划状态与涌现记录',
+    detail: '读取已确认事实并统计未处理涌现数量',
+    actor: 'code',
+    actorLabel: '代码',
+  },
+  {
+    no: 3,
+    stage: 'arc',
+    title: '计算幕间巡检是否到期',
+    detail: '间隔到期或存在未处理涌现即触发校准节点',
+    actor: 'code',
+    actorLabel: '代码',
+  },
+  {
+    no: 4,
+    stage: 'arc',
+    title: '幕间策略分流',
+    detail: '按协同/独立模式分流：暂停等待、跳过校准或自动校准',
+    actor: 'code',
+    actorLabel: '代码',
+    condition: '受「幕间闸门」与工作模式控制',
+  },
+  {
+    no: 5,
+    stage: 'arc',
+    title: '幕间五问校准',
+    detail: '结合近期事实与全卷规划生成跨章纠偏备忘 memo',
+    actor: 'stage-model',
+    actorLabel: '阶段一模型',
+    condition: '到达巡检节点时调用',
+  },
+  {
+    no: 6,
+    stage: 'arc',
+    title: '保存巡检基线',
+    detail: '更新 last_arc_checkpoint_chapter 与校准备忘',
+    actor: 'code',
+    actorLabel: '代码',
+  },
+
+  // 阶段二：章节规划与卡面审修（7–21）
+  {
+    no: 7,
+    stage: 'card',
+    title: '读取上一章正文',
+    detail: '取上一章正文末尾 1400 字作接缝语境',
+    actor: 'code',
+    actorLabel: '代码',
+  },
+  {
+    no: 8,
+    stage: 'card',
+    title: '读取世界观摘录',
+    detail: '取世界观设定前 2600 字物质底盘锚点',
+    actor: 'code',
+    actorLabel: '代码',
+  },
+  {
+    no: 9,
+    stage: 'card',
+    title: '第一卷规划定位当前拍与下一拍',
+    detail: '读取第一卷规划并解析承重拍点提示',
+    actor: 'code',
+    actorLabel: '代码',
+  },
+  {
+    no: 10,
+    stage: 'card',
+    title: '读取并格式化物件账',
+    detail: '读取 objects.json 生成当前活跃物件摘要',
+    actor: 'code',
+    actorLabel: '代码',
+  },
+  {
+    no: 11,
+    stage: 'card',
+    title: '判断是否生成章节卡',
+    detail: 'full / card-only 模式，或章节卡为空时触发出卡',
+    actor: 'code',
+    actorLabel: '代码',
+  },
+  {
+    no: 12,
+    stage: 'card',
+    title: '条件备份已有章节卡',
+    detail: '开启覆盖前备份时先写入 .history 快照',
+    actor: 'code',
+    actorLabel: '代码',
+    condition: '受「覆盖前保留快照」控制',
+  },
+  {
+    no: 13,
+    stage: 'card',
+    title: '提取已接受事实并构建提示词',
+    detail: '提取 priorFactIds 等依赖事实并组装出卡提示词',
+    actor: 'code',
+    actorLabel: '代码',
+  },
+  {
+    no: 14,
+    stage: 'card',
+    title: '生成章节卡',
+    detail: '按提示词生成标准四节结构与红线占位符章节卡',
+    actor: 'stage-model',
+    actorLabel: '阶段二模型',
+  },
+  {
+    no: 15,
+    stage: 'card',
+    title: '写入章节卡文件',
+    detail: '把生成结果写回 outline/章节卡/第NN章.md',
+    actor: 'code',
+    actorLabel: '代码',
+  },
+  {
+    no: 16,
+    stage: 'card',
+    title: '第一轮四道卡检套件',
+    detail: '结构、规划依赖、废名常量同步与 artifact 登记；失败记入诊断不阻断',
+    actor: 'check',
+    actorLabel: '代码机检',
+  },
+  {
+    no: 17,
+    stage: 'card',
+    title: '卡面自省六项',
+    detail: '自省五问 + 单章单 POV 核查，返回修订意见',
+    actor: 'stage-model',
+    actorLabel: '阶段二模型',
+    condition: '受「启用卡面自省」控制',
+  },
+  {
+    no: 18,
+    stage: 'card',
+    title: '按自省结果修订章节卡',
+    detail: 'needsRevise 时修补卡面并强制保留废名红线行',
+    actor: 'stage-model',
+    actorLabel: '阶段二模型',
+    condition: '受「启用卡面自省」控制',
+  },
+  {
+    no: 19,
+    stage: 'card',
+    title: '第二轮四道卡检套件',
+    detail: '修订写回后重跑四道卡检；失败记入诊断不阻断',
+    actor: 'check',
+    actorLabel: '代码机检',
+  },
+  {
+    no: 20,
+    stage: 'card',
+    title: '提取标题并更新章节记录',
+    detail: '从卡面提取标题并更新本批执行状态',
+    actor: 'code',
+    actorLabel: '代码',
+  },
+  {
+    no: 21,
+    stage: 'card',
+    title: 'card-only 结束判定',
+    detail: '仅批量出卡模式到此结束本章，不进入正文阶段',
+    actor: 'code',
+    actorLabel: '代码',
+    condition: '仅 card-only 模式触发',
+  },
+
+  // 阶段三：正文热写与微调返修（22–29）
+  {
+    no: 22,
+    stage: 'draft',
+    title: '条件备份已有正文',
+    detail: '开启覆盖前备份时保存旧正文到 .history 快照',
+    actor: 'code',
+    actorLabel: '代码',
+    condition: '受「覆盖前保留快照」控制',
+  },
+  {
+    no: 23,
+    stage: 'draft',
+    title: '装载在场人卡与缺席关键词',
+    detail: '提取出场角色档案、单 POV 与不出场回避词单',
+    actor: 'code',
+    actorLabel: '代码',
+  },
+  {
+    no: 24,
+    stage: 'draft',
+    title: '独立热写正文',
+    detail: '组装全量语境并一次性生成单章正文初稿',
+    actor: 'stage-model',
+    actorLabel: '阶段三模型',
+  },
+  {
+    no: 25,
+    stage: 'draft',
+    title: '写入正文并跑写前定位线索',
+    detail: '生成字数、跨章接缝、对话形态、POV 序与物件线索',
+    actor: 'check',
+    actorLabel: '代码机检',
+  },
+  {
+    no: 26,
+    stage: 'draft',
+    title: '写后反省四问与 POV 核对',
+    detail: '结合定位线索审查阻力、声线差异、节奏与单 POV 边界',
+    actor: 'stage-model',
+    actorLabel: '阶段三模型',
+    condition: '受「写后反省四问」控制',
+  },
+  {
+    no: 27,
+    stage: 'draft',
+    title: '按反省定点微调',
+    detail: 'needsRevise 时局部外科微调并写回正文（严禁整章重写）',
+    actor: 'stage-model',
+    actorLabel: '阶段三模型',
+    condition: '受「写后反省四问」控制',
+  },
+  {
+    no: 28,
+    stage: 'draft',
+    title: '全套正文硬闸门机检',
+    detail: '调用 verify_chapter.py 校验去空白字数、废名与回避词',
+    actor: 'check',
+    actorLabel: '代码机检',
+  },
+  {
+    no: 29,
+    stage: 'draft',
+    title: '机检未过自动返修与终检定位',
+    detail: '未过硬闸门时带报错自动返修一次并刷新终检定位报告',
+    actor: 'stage-model',
+    actorLabel: '阶段三模型',
+    condition: '受「机检未过自动返修」控制',
+  },
+
+  // 阶段四：读审与台账沉淀（30–33）
+  {
+    no: 30,
+    stage: 'reviewLedger',
+    title: '独立读者三问盲审',
+    detail: '脱离作者视角审查顺滑度、人物活人感与章末钩子',
+    actor: 'stage-model',
+    actorLabel: '阶段四模型',
+    condition: '仅「独立模式」且开启盲审时执行',
+  },
+  {
+    no: 31,
+    stage: 'reviewLedger',
+    title: '沉淀章末事实与规划状态',
+    detail: '提炼 Fxxx 事件摘要写入 planning_state.json 与 artifacts',
+    actor: 'stage-model',
+    actorLabel: '阶段四模型',
+  },
+  {
+    no: 32,
+    stage: 'reviewLedger',
+    title: '更新物件流转台账',
+    detail: '抽取位置/持有者/损耗变更更新 ledger/objects.json',
+    actor: 'stage-model',
+    actorLabel: '阶段四模型',
+  },
+  {
+    no: 33,
+    stage: 'reviewLedger',
+    title: '同步项目状态文档',
+    detail: '更新 STATUS.md 当前章进度并标记本章完成',
+    actor: 'code',
+    actorLabel: '代码',
+  },
+];
+

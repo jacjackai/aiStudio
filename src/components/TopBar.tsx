@@ -77,7 +77,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
       <nav
         aria-label="移动端主导航"
-        className="flex items-center justify-between gap-2 overflow-x-auto border-t border-slate-100 px-4 py-1.5 md:hidden"
+        className="flex items-center justify-between gap-1 overflow-x-auto border-t border-slate-100 px-3 py-1.5 md:hidden"
       >
         {NAV_ITEMS.map((item) => {
           const isActive = activeTab === item.key;
@@ -87,7 +87,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               type="button"
               onClick={() => onSelectTab(item.key)}
               aria-current={isActive ? 'page' : undefined}
-              className={`shrink-0 cursor-pointer whitespace-nowrap border-b-2 px-1 py-1 text-xs font-medium transition-colors duration-150 ${
+              className={`shrink-0 cursor-pointer whitespace-nowrap border-b-2 px-1 py-1 text-[11px] font-medium transition-colors duration-150 ${
                 isActive
                   ? 'border-[#1E40AF] text-[#1E40AF]'
                   : 'border-transparent text-slate-600 hover:text-slate-900'

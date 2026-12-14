@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   applyObjectLedgerUpdates,
   buildCardGenerationPrompt,
+  buildCardRevisePrompt,
   buildCardSelfReviewPrompt,
   buildChapterRange,
   buildDraftRethinkPrompt,
@@ -12,11 +13,15 @@ import {
   DEFAULT_RUNNER_CONFIG,
   formatLlmErrorMessage,
   formatObjectLedgerForPrompt,
+  isValidApiKeyEnvVar,
   normalizeObjectLedger,
   normalizeRunnerConfig,
+  parseArcMemoJson,
   parseObjectLedgerUpdatesJson,
+  parseReaderReviewSummary,
   parseRethinkJson,
   resolveProfileById,
+  resolveStageProfile,
   stripGlobalRedlinesForWriter,
   validateLlmBaseUrl,
 } from './pipelineLogic';
@@ -119,16 +124,38 @@ test('multi-profile config supports creating multiple models and switching activ
   });
 
   const cfg = normalizeRunnerConfig({
+    workMode: 'standalone',
+    enableStandaloneReaderReview: true,
     llmProfiles: [first, second, third],
-    activeProfileId: second.id,
-    plannerProfileId: third.id,
+    activeProfileId: first.id,
+    stageModels: {
+      arc: third.id,
+      card: second.id,
+      draft: first.id,
+      reviewLedger: third.id,
+    },
   });
   assert.equal(cfg.llmProfiles.length, 3);
-  assert.equal(cfg.activeProfileId, second.id);
-  assert.equal(cfg.plannerProfileId, third.id);
-  assert.equal(cfg.llm.modelId, 'deepseek-reasoner');
-  assert.equal(resolveProfileById(cfg, cfg.activeProfileId).name, 'DeepSeek 逻辑写手');
-  assert.equal(resolveProfileById(cfg, cfg.plannerProfileId).presetId, 'gemini');
+  assert.equal(cfg.workMode, 'standalone');
+  assert.equal(cfg.activeProfileId, first.id);
+  assert.equal(cfg.plannerProfileId, second.id);
+  assert.equal(cfg.llm.modelId, 'glm-4.7');
+  assert.equal(resolveProfileById(cfg, cfg.activeProfileId).name, '智谱主写手');
+  assert.equal(resolveStageProfile(cfg, 'arc').presetId, 'gemini');
+  assert.equal(resolveStageProfile(cfg, 'card').name, 'DeepSeek 逻辑写手');
+  assert.equal(resolveStageProfile(cfg, 'draft').name, '智谱主写手');
+  assert.equal(resolveStageProfile(cfg, 'reviewLedger').presetId, 'gemini');
+
+  const singleModelCfg = normalizeRunnerConfig({
+    llmProfiles: [first],
+    activeProfileId: first.id,
+    stageModels: { arc: 'nonexistent', card: 'nonexistent' },
+  });
+  assert.equal(singleModelCfg.workMode, 'collaborative');
+  assert.equal(resolveStageProfile(singleModelCfg, 'arc').id, first.id);
+  assert.equal(resolveStageProfile(singleModelCfg, 'card').id, first.id);
+  assert.equal(resolveStageProfile(singleModelCfg, 'draft').id, first.id);
+  assert.equal(resolveStageProfile(singleModelCfg, 'reviewLedger').id, first.id);
 });
 
 test('validateLlmBaseUrl allows public HTTPS hosts and blocks SSRF targets', () => {
@@ -257,6 +284,15 @@ test('upgraded card, self-review, draft, and rethink prompts enforce single-POV,
   });
   assert.match(cardPrompt, /\[O03\] 半截金属管/);
   assert.match(cardPrompt, /严禁写进非 POV 角色的内心活动/);
+  assert.match(cardPrompt, /1\. 全书常驻：〈废名旧名清单〉/);
+  assert.match(cardPrompt, /严禁自行把它替换成具体名字/);
+  const redlineSection = cardPrompt.slice(cardPrompt.indexOf('## 红线'));
+  assert.ok(!redlineSection.includes('1. 全书常驻：伊莲'));
+
+  const reviewSummary = parseReaderReviewSummary(
+    '{"verdict":"PASS","summary":"压迫感逐段加码，梅姨交钥匙一幕立住了。"}',
+  );
+  assert.match(reviewSummary, /独立读者盲审（PASS）：压迫感逐段加码/);
 
   const selfReviewPrompt = buildCardSelfReviewPrompt({
     chapterNum: '12',
@@ -267,6 +303,15 @@ test('upgraded card, self-review, draft, and rethink prompts enforce single-POV,
   });
   assert.match(selfReviewPrompt, /卡面自省五问/);
   assert.match(selfReviewPrompt, /单章单 POV/);
+
+  const cardRevisePrompt = buildCardRevisePrompt({
+    chapterNum: '12',
+    cardMarkdown: '# 第12章　大门关死',
+    issues: ['缺少前置条件'],
+    plan: '补写点火源头',
+    forbidNames: ['伊莲'],
+  });
+  assert.match(cardRevisePrompt, /红线段第 1 行「全书常驻：…」整行按原文保留/);
 
   const draftPrompt = buildDraftWritePrompt({
     chapterNum: '12',
@@ -330,3 +375,53 @@ test('formatLlmErrorMessage explains missing env var, bad URL, and auth/quota er
     /密钥无效/,
   );
 });
+
+test('parseArcMemoJson validates memo shape and records deviations without blocking', () => {
+  const good = parseArcMemoJson(
+    '{"memo":"①节奏该换挡了；②破局别再用插屏读数；③罗医生伤势要持续折旧","highlights":["a"]}',
+  );
+  assert.equal(good.memo, '①节奏该换挡了；②破局别再用插屏读数；③罗医生伤势要持续折旧');
+  assert.match(good.note, /格式合格/);
+
+  const fenced = parseArcMemoJson('```json\n{"memo":"①一条就够；②两条凑数"}\n```');
+  assert.equal(fenced.memo, '①一条就够；②两条凑数');
+  assert.match(fenced.note, /格式合格/);
+
+  const badJson = parseArcMemoJson('这不是 JSON，只是模型随手写的备忘，被截取前 260 字当作 memo 使用。');
+  assert.match(badJson.memo, /^这不是 JSON/);
+  assert.match(badJson.note, /JSON 解析失败/);
+
+  const offShape = parseArcMemoJson(
+    `{"memo":"①这一条正常；②${'这一条故意写得非常长'.repeat(6)}"}`,
+  );
+  assert.match(offShape.note, /超 45 字/);
+  assert.doesNotMatch(offShape.note, /拆出/);
+});
+
+test('isValidApiKeyEnvVar accepts multi-account Secrets names and rejects unsafe keys', () => {
+  assert.equal(isValidApiKeyEnvVar('BIGMODEL_API_KEY'), true);
+  assert.equal(isValidApiKeyEnvVar('BIGMODEL_API_KEY_2'), true);
+  assert.equal(isValidApiKeyEnvVar('OPENAI_ALT_API_KEY'), true);
+  assert.equal(isValidApiKeyEnvVar('PATH'), false);
+  assert.equal(isValidApiKeyEnvVar('bigmodel_api_key'), false);
+  assert.equal(isValidApiKeyEnvVar('BIGMODEL_API_KEY=bad'), false);
+});
+
+test('PIPELINE_STAGE_STEPS covers all 4 macro stages with contiguous 0..33 step indices', async () => {
+  const { PIPELINE_STAGE_STEPS } = await import('./pipelineLogic');
+  assert.equal(PIPELINE_STAGE_STEPS.length, 34);
+  PIPELINE_STAGE_STEPS.forEach((step, idx) => {
+    assert.equal(step.no, idx);
+    assert.ok(step.title.trim().length > 0);
+    assert.ok(step.detail.trim().length > 0);
+  });
+  const counts = new Map<string, number>();
+  for (const step of PIPELINE_STAGE_STEPS) {
+    counts.set(step.stage, (counts.get(step.stage) ?? 0) + 1);
+  }
+  assert.equal(counts.get('arc'), 7);
+  assert.equal(counts.get('card'), 15);
+  assert.equal(counts.get('draft'), 8);
+  assert.equal(counts.get('reviewLedger'), 4);
+});
+
