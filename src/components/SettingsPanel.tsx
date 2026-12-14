@@ -416,65 +416,68 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     }
   };
 
-  const renderProfileParams = (profileId: string) => {
+  const renderTemperature = (profileId: string) => {
     const profile = config.llmProfiles.find((item) => item.id === profileId);
     if (!profile) {
       return <span className="text-[11px] text-slate-400">—</span>;
     }
     return (
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="flex items-center gap-1 text-[11px] text-slate-600">
-          温度
-          <input
-            type="number"
-            step="0.1"
-            min={0}
-            max={1.5}
-            disabled={isPipelineRunning}
-            value={profile.temperature}
-            onChange={(e) => {
-              const num = Number(e.target.value);
-              setConfig((prev) => ({
-                ...prev,
-                llmProfiles: prev.llmProfiles.map((p) =>
-                  p.id === profile.id
-                    ? {
-                        ...p,
-                        temperature: Number.isFinite(num)
-                          ? Math.max(0, Math.min(1.5, num))
-                          : 0.7,
-                      }
-                    : p,
-                ),
-              }));
-            }}
-            className="w-16 rounded border border-slate-200 px-1.5 py-1 font-mono tabular-nums text-slate-900"
-          />
-        </label>
-        <label className="flex items-center gap-1 text-[11px] text-slate-600">
-          上限
-          <select
-            disabled={isPipelineRunning}
-            value={profile.maxTokens}
-            onChange={(e) =>
-              setConfig((prev) => ({
-                ...prev,
-                llmProfiles: prev.llmProfiles.map((p) =>
-                  p.id === profile.id
-                    ? { ...p, maxTokens: Number(e.target.value) || 8192 }
-                    : p,
-                ),
-              }))
-            }
-            className="rounded border border-slate-200 bg-white px-1.5 py-1 font-mono tabular-nums text-slate-900"
-          >
-            <option value={4096}>4096</option>
-            <option value={8192}>8192</option>
-            <option value={16384}>16384</option>
-            <option value={24576}>24576</option>
-          </select>
-        </label>
-      </div>
+      <input
+        aria-label="温度"
+        type="number"
+        step="0.1"
+        min={0}
+        max={1.5}
+        disabled={isPipelineRunning}
+        value={profile.temperature}
+        onChange={(e) => {
+          const num = Number(e.target.value);
+          setConfig((prev) => ({
+            ...prev,
+            llmProfiles: prev.llmProfiles.map((p) =>
+              p.id === profile.id
+                ? {
+                    ...p,
+                    temperature: Number.isFinite(num)
+                      ? Math.max(0, Math.min(1.5, num))
+                      : 0.7,
+                  }
+                : p,
+            ),
+          }));
+        }}
+        className="w-16 rounded border border-slate-200 px-1.5 py-1 font-mono tabular-nums text-slate-900"
+      />
+    );
+  };
+
+  const renderMaxTokens = (profileId: string) => {
+    const profile = config.llmProfiles.find((item) => item.id === profileId);
+    if (!profile) {
+      return <span className="text-[11px] text-slate-400">—</span>;
+    }
+    return (
+      <select
+        aria-label="输出上限"
+        disabled={isPipelineRunning}
+        value={profile.maxTokens}
+        onChange={(e) =>
+          setConfig((prev) => ({
+            ...prev,
+            llmProfiles: prev.llmProfiles.map((p) =>
+              p.id === profile.id
+                ? { ...p, maxTokens: Number(e.target.value) || 8192 }
+                : p,
+            ),
+          }))
+        }
+        className="rounded border border-slate-200 bg-white px-1.5 py-1 font-mono tabular-nums text-slate-900"
+      >
+        <option value={4096}>4096</option>
+        <option value={8192}>8192</option>
+        <option value={16384}>16384</option>
+        <option value={24576}>24576</option>
+      </select>
     );
   };
 
@@ -1196,13 +1199,16 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           </p>
 
           <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[46rem] border-collapse text-left text-xs">
+            <table className="w-full min-w-[64rem] border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                   <th className="w-28 py-2 pr-3 font-medium">阶段</th>
                   <th className="py-2 pr-3 font-medium">具体工作</th>
-                  <th className="w-52 py-2 pr-3 font-medium">承担模型</th>
-                  <th className="py-2 font-medium">模型参数</th>
+                  <th className="w-48 py-2 pr-3 font-medium">承担模型</th>
+                  <th className="w-20 py-2 pr-3 font-medium">温度</th>
+                  <th className="w-20 py-2 pr-3 font-medium">输出上限</th>
+                  <th className="w-36 py-2 pr-3 font-medium">推理深度</th>
+                  <th className="py-2 font-medium">其他参数</th>
                 </tr>
               </thead>
               <tbody className="align-top">
@@ -1245,32 +1251,34 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                       ))}
                     </select>
                   </td>
-                  <td className="py-3">
-                    {renderProfileParams(config.plannerProfileId || config.activeProfileId)}
-                    <label
-                      htmlFor="settings-thinking"
-                      className="mt-2 flex items-center gap-1.5 text-[11px] text-slate-600"
+                  <td className="py-3 pr-3">
+                    {renderTemperature(config.plannerProfileId || config.activeProfileId)}
+                  </td>
+                  <td className="py-3 pr-3">
+                    {renderMaxTokens(config.plannerProfileId || config.activeProfileId)}
+                  </td>
+                  <td className="py-3 pr-3">
+                    <select
+                      id="settings-thinking"
+                      aria-label="推理深度"
+                      disabled={isPipelineRunning}
+                      value={config.thinkingLevel}
+                      onChange={(e) =>
+                        setConfig((prev) => ({
+                          ...prev,
+                          thinkingLevel: e.target.value as PipelineThinkingLevel,
+                        }))
+                      }
+                      className="w-full rounded border border-slate-200 bg-white px-1.5 py-1 text-[11px] text-slate-900"
                     >
-                      推理深度
-                      <select
-                        id="settings-thinking"
-                        disabled={isPipelineRunning}
-                        value={config.thinkingLevel}
-                        onChange={(e) =>
-                          setConfig((prev) => ({
-                            ...prev,
-                            thinkingLevel: e.target.value as PipelineThinkingLevel,
-                          }))
-                        }
-                        className="rounded border border-slate-200 bg-white px-1.5 py-1 text-[11px] text-slate-900"
-                      >
-                        <option value="LOW">快速草拟（LOW）</option>
-                        <option value="MEDIUM">均衡推进（MEDIUM）</option>
-                        <option value="HIGH">标准深思（HIGH）</option>
-                        <option value="XHIGH">高难章节精磨（XHIGH）</option>
-                      </select>
-                    </label>
-                    <label className="mt-2 flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-700">
+                      <option value="LOW">快速草拟（LOW）</option>
+                      <option value="MEDIUM">均衡推进（MEDIUM）</option>
+                      <option value="HIGH">标准深思（HIGH）</option>
+                      <option value="XHIGH">高难章节精磨（XHIGH）</option>
+                    </select>
+                  </td>
+                  <td className="py-3">
+                    <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-700">
                       <input
                         type="checkbox"
                         disabled={isPipelineRunning}
@@ -1288,12 +1296,12 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   </td>
                 </tr>
 
-                {[
+                {([
                   { no: 0, title: '批次初始化', detail: '解析模型、运行配置与人物姓名清单', actor: '代码', param: '—' },
                   { no: 1, title: '取消检查', detail: '收到取消请求则终止后续章节', actor: '代码', param: '—' },
                   { no: 2, title: '读取规划状态与涌现记录', detail: '统计未处理涌现数量', actor: '代码', param: '—' },
                   { no: 3, title: '计算幕间巡检是否到期', detail: '间隔到期或有未处理涌现即到期', actor: '代码', param: '—' },
-                  { no: 4, title: '幕间策略分流', detail: 'pause 暂停 / ignore 跳过校准 / auto-calibrate 自动校准', actor: '代码', param: '幕间闸门见下方「全章校验」行' },
+                  { no: 4, title: '幕间策略分流', detail: 'pause 暂停 / ignore 跳过校准 / auto-calibrate 自动校准', actor: '代码', param: '—', other: '幕间闸门见下方「全章校验」行' },
                   { no: 5, title: '幕间五问校准', detail: '生成校准备忘 memo', actor: '规划模型 plannerLlm', param: '见上方指派行（温度、上限、推理深度）' },
                   { no: 6, title: '保存巡检基线', detail: '记录本次巡检章节号', actor: '代码', param: '—' },
                   { no: 7, title: '读取上一章正文', detail: '取上一章正文末尾 1400 字', actor: '代码', param: '—' },
@@ -1301,7 +1309,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   { no: 9, title: '第一卷规划定位当前拍与下一拍', detail: '读取第一卷规划并定位拍点', actor: '代码', param: '—' },
                   { no: 10, title: '读取并格式化物件账', detail: '生成活跃物件摘要', actor: '代码', param: '—' },
                   { no: 11, title: '判断是否生成章节卡', detail: 'full / card-only 模式，或卡为空时生成', actor: '代码', param: '—' },
-                  { no: 12, title: '条件备份已有章节卡', detail: '开启覆盖前备份时先备份', actor: '代码', param: '覆盖前快照开关见下方「全章校验」行' },
+                  { no: 12, title: '条件备份已有章节卡', detail: '开启覆盖前备份时先备份', actor: '代码', param: '—', other: '覆盖前快照开关见下方「全章校验」行' },
                   { no: 13, title: '提取已接受事实并构建提示词', detail: '提取 priorFactIds 等并组装出卡提示词', actor: '代码', param: '—' },
                   { no: 14, title: '生成章节卡', detail: 'plannerLlm 按提示词生成卡面', actor: '规划模型 plannerLlm', param: '见上方指派行（温度、上限、推理深度）' },
                   { no: 15, title: '写入章节卡文件', detail: '把生成结果写回章节卡', actor: '代码', param: '—' },
@@ -1311,7 +1319,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   { no: 19, title: '第二轮机检套件', detail: '修订后重跑机检；失败不阻断', actor: '代码机检', param: '—' },
                   { no: 20, title: '提取标题并更新章节记录', detail: '从卡面提取标题并更新记录', actor: '代码', param: '—' },
                   { no: 21, title: 'card-only 结束判定', detail: 'card-only 模式到此结束本章', actor: '代码', param: '—' },
-                ].map((step) => (
+                ] as Array<{ no: number; title: string; detail: string; actor: string; param: string; other?: string }>).map((step) => (
                   <tr key={step.no} className="border-b border-slate-100">
                     <td className="py-2.5 pr-3 leading-5 text-slate-600">
                       <span className="font-mono tabular-nums text-slate-400">{step.no}.</span>{' '}
@@ -1327,8 +1335,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                         step.actor
                       )}
                     </td>
-                    <td className="py-2.5 text-[11px] leading-4 text-slate-500">
+                    <td className="py-2.5 pr-3 text-[11px] leading-4 text-slate-500" colSpan={3}>
                       {step.param}
+                    </td>
+                    <td className="py-2.5 text-[11px] leading-4 text-slate-500">
+                      {step.other ?? '—'}
                     </td>
                   </tr>
                 ))}
@@ -1358,8 +1369,16 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                       ))}
                     </select>
                   </td>
+                  <td className="py-3 pr-3">
+                    {renderTemperature(config.activeProfileId)}
+                  </td>
+                  <td className="py-3 pr-3">
+                    {renderMaxTokens(config.activeProfileId)}
+                  </td>
+                  <td className="py-3 pr-3 text-[11px] leading-4 text-slate-500">
+                    同上方推理深度（全局生效）
+                  </td>
                   <td className="py-3">
-                    {renderProfileParams(config.activeProfileId)}
                     <label className="mt-2 flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-700">
                       <input
                         type="checkbox"
@@ -1386,6 +1405,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   <td className="py-3 pr-3 text-[11px] text-slate-500">
                     同写手模型（跟随上方「正文写作」）
                   </td>
+                  <td className="py-3 pr-3 text-[11px] text-slate-400">—</td>
+                  <td className="py-3 pr-3 text-[11px] text-slate-400">—</td>
+                  <td className="py-3 pr-3 text-[11px] text-slate-400">—</td>
                   <td className="py-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <label
