@@ -22,3 +22,6 @@ __pycache__/
 
 # 状态快照写入器的跨进程锁文件（运行态，不进版本库）
 **/outline/.state-snapshot.json.lock
+
+# 依赖安装目录：运行态，永不入库（锁版本靠 package-lock.json）
+node_modules/
