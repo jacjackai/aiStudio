@@ -404,6 +404,7 @@ export class ServerPipelineManager {
 
   public async testConnection(
     overrideConfig?: Partial<PipelineRunnerConfig> & { profileId?: string },
+    secret?: { apiKey?: string },
   ): Promise<{
     ok: true;
     modelLabel: string;
@@ -425,7 +426,8 @@ export class ServerPipelineManager {
     if (llm.provider !== 'gemini') {
       await assertPublicHttpsEndpoint(llm.baseUrl, llm.provider);
     }
-    const apiKey = this.getApiKeyForConfig(llm);
+    const typedKey = secret?.apiKey?.trim() ?? '';
+    const apiKey = typedKey || this.getApiKeyForConfig(llm);
     const started = Date.now();
     const reply =
       llm.provider === 'gemini'

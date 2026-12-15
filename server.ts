@@ -18,6 +18,7 @@ import {
 } from './src/lib/studioRules.ts';
 import { ServerPipelineManager } from './src/lib/serverPipelineRunner.ts';
 import { isValidApiKeyEnvVar } from './src/lib/pipelineLogic.ts';
+import type { PipelineRunnerConfig } from './src/types.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -49,6 +50,25 @@ async function loadEnvSecrets(): Promise<void> {
     if (!value || /[\r\n]/.test(value)) continue;
     process.env[name] = value;
   }
+}
+
+// 把密钥写入本机 .env（保留其他行）；只落本地，不回显、不回传、不入库。
+async function upsertEnvSecret(name: string, value: string): Promise<void> {
+  let content = '';
+  try {
+    content = await fs.readFile(ENV_FILE_PATH, 'utf-8');
+  } catch {
+    content = '';
+  }
+  const line = `${name}=${value}`;
+  const pattern = new RegExp(`^\\s*${name}\\s*=.*$`, 'm');
+  if (pattern.test(content)) {
+    content = content.replace(pattern, () => line);
+  } else {
+    if (content && !content.endsWith('\n')) content += '\n';
+    content += `${line}\n`;
+  }
+  await fs.writeFile(ENV_FILE_PATH, content, { encoding: 'utf-8', mode: 0o600 });
 }
 const PROJECT_REL = 'projects/001_空心纪元';
 const CONFIG_REL = `${PROJECT_REL}/ledger/pipeline_config.json`;
@@ -552,10 +572,27 @@ async function startServer() {
 
   app.post('/api/studio/pipeline/test-connection', async (req, res) => {
     try {
-      const result = await pipelineManager.testConnection(req.body);
+      // 请求体里的 apiKey（面板密钥框直填值）优先于环境变量密钥，未填时回退 env。
+      const body = (req.body ?? {}) as Partial<PipelineRunnerConfig> & {
+        profileId?: string;
+        apiKey?: unknown;
+      };
+      const typedKey =
+        typeof body.apiKey === 'string' && body.apiKey.trim()
+          ? body.apiKey.trim()
+          : undefined;
+      const result = await pipelineManager.testConnection(
+        body,
+        typedKey ? { apiKey: typedKey } : undefined,
+      );
       res.json(result);
     } catch (error) {
       const { formatLlmErrorMessage } = await import('./src/lib/pipelineLogic.ts');
+      // 服务端日志记原始错误（状态码+供应商返回文本），不落密钥。
+      console.error(
+        '[test-connection] raw error:',
+        error instanceof Error ? error.message : String(error ?? ''),
+      );
       res.status(400).json({
         ok: false,
         error: formatLlmErrorMessage(error),
@@ -598,6 +635,30 @@ async function startServer() {
         ok: false,
         error: error instanceof Error ? error.message : '获取模型列表失败',
       });
+    }
+  });
+
+  app.post('/api/studio/secrets', async (req, res) => {
+    try {
+      const { name, value } = (req.body ?? {}) as {
+        name?: unknown;
+        value?: unknown;
+      };
+      if (!isValidApiKeyEnvVar(name)) {
+        res.status(400).json({ ok: false, error: '不允许的密钥变量名' });
+        return;
+      }
+      const trimmed = typeof value === 'string' ? value.trim() : '';
+      if (!trimmed || /[\r\n]/.test(trimmed)) {
+        res.status(400).json({ ok: false, error: '密钥值不能为空或包含换行' });
+        return;
+      }
+      await upsertEnvSecret(name, trimmed);
+      process.env[name] = trimmed;
+      res.json({ ok: true, envStatuses: pipelineManager.getEnvStatuses() });
+    } catch (error) {
+      console.error('Failed to save API key:', error);
+      res.status(500).json({ ok: false, error: '保存密钥失败' });
     }
   });
 

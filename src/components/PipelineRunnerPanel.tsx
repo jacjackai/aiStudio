@@ -13,12 +13,12 @@ import type {
   PipelineMode,
   PipelineRunState,
   PipelineRunnerConfig,
-  PipelineWorkMode,
 } from '../types';
 import {
   ALLOWED_API_KEY_ENV_VARS,
   DEFAULT_RUNNER_CONFIG,
   resolveStageProfile,
+  legacyFieldsFromProfile,
 } from '../lib/pipelineLogic';
 
 interface PipelineRunnerPanelProps {
@@ -99,6 +99,13 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
   );
   const draftLlm = useMemo(
     () => resolveStageProfile(config, 'draft'),
+    [config],
+  );
+  const activeProfile = useMemo(
+    () =>
+      config.writingProfiles?.find(
+        (p) => p.id === config.activeWritingProfileId,
+      ),
     [config],
   );
   const reviewLedgerLlm = useMemo(
@@ -370,57 +377,39 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
         <div className="mt-5 space-y-5">
           <div className="flex flex-col justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 sm:flex-row sm:items-center">
             <div className="text-xs leading-5 text-slate-600">
-              <span className="font-medium text-slate-900">运行模式：</span>
-              {config.workMode === 'standalone'
-                ? '独立模式（四阶段全自主：自动幕间校准 · 独立读者三问盲审）'
-                : '协同模式（外围 AI/人工分担统筹巡检与终审，模型聚焦单章产出）'}
+              <span className="font-medium text-slate-900">写作方案：</span>
+              {activeProfile
+                ? `${activeProfile.name} · ${activeProfile.workMode === 'standalone' ? '独立模式（自动幕间校准 · 独立读者三问盲审）' : '协同模式'}`
+                : '默认方案'}
             </div>
-            <div
-              role="radiogroup"
-              aria-label="运行模式切换"
-              className="inline-flex shrink-0 rounded-lg border border-slate-200 bg-white p-0.5 text-xs"
-            >
-              {(
-                [
-                  { id: 'collaborative', label: '协同模式' },
-                  { id: 'standalone', label: '独立模式' },
-                ] as Array<{ id: PipelineWorkMode; label: string }>
-              ).map((item) => {
-                const active = config.workMode === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    disabled={isRunning || busyAction === 'switch'}
-                    onClick={() => {
-                      if (active) return;
-                      const nextPolicy =
-                        item.id === 'standalone' && config.arcCheckpointPolicy === 'pause'
-                          ? 'auto-calibrate'
-                          : config.arcCheckpointPolicy;
-                      setConfig((prev) => ({
-                        ...prev,
-                        workMode: item.id,
-                        arcCheckpointPolicy: nextPolicy,
-                      }));
-                      void persistSelectionPatch(
-                        { workMode: item.id, arcCheckpointPolicy: nextPolicy },
-                        `已切换为「${item.label}」。`,
-                      );
-                    }}
-                    className={`cursor-pointer whitespace-nowrap rounded-md px-3 py-1 font-medium transition-colors disabled:opacity-50 ${
-                      active
-                        ? 'bg-[#1E40AF] text-white'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
+            <select
+              id="studio-profile-select"
+              disabled={isRunning || busyAction === 'switch'}
+              value={config.activeWritingProfileId ?? ''}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                const nextProfile = config.writingProfiles?.find(
+                  (p) => p.id === nextId,
                 );
-              })}
-            </div>
+                const legacy = legacyFieldsFromProfile(nextProfile, config);
+                setConfig((prev) => ({
+                  ...prev,
+                  activeWritingProfileId: nextId,
+                  ...legacy,
+                }));
+                void persistSelectionPatch(
+                  { activeWritingProfileId: nextId, ...legacy },
+                  `已切换写作方案「${nextProfile?.name ?? nextId}」。`,
+                );
+              }}
+              className="w-full shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#1E40AF] focus:outline-none disabled:bg-slate-50 sm:w-72"
+            >
+              {(config.writingProfiles ?? []).map((profile) => (
+                <option key={profile.id} value={profile.id}>
+                  {profile.name}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
@@ -429,31 +418,20 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
                 htmlFor="studio-writer-select"
                 className="block text-xs font-medium text-slate-700"
               >
-                正文写手模型（阶段三执笔与微调）
+                默认主模型（阶段四岗位未指派时的跟主缺省）
               </label>
               <select
                 id="studio-writer-select"
                 disabled={isRunning || busyAction === 'switch'}
-                value={draftLlm.id}
+                value={config.activeProfileId}
                 onChange={(e) => {
                   const nextId = e.target.value;
                   const picked = config.llmProfiles.find((p) => p.id === nextId);
-                  setConfig((prev) => {
-                    const nextStages = { ...(prev.stageModels ?? {}) };
-                    delete nextStages.draft;
-                    return {
-                      ...prev,
-                      activeProfileId: nextId,
-                      stageModels: nextStages,
-                    };
-                  });
+                  setConfig((prev) => ({ ...prev, activeProfileId: nextId }));
                   if (picked) {
                     void persistSelectionPatch(
-                      {
-                        activeProfileId: nextId,
-                        stageModels: { ...config.stageModels, draft: '' },
-                      },
-                      `已切换默认及正文写手为「${picked.name}」。`,
+                      { activeProfileId: nextId },
+                      `已切换默认主模型为「${picked.name}」。`,
                     );
                   }
                 }}
@@ -475,47 +453,11 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
               </select>
             </div>
 
-            <div>
-              <label
-                htmlFor="studio-planner-select"
-                className="block text-xs font-medium text-slate-700"
-              >
-                出卡规划模型（阶段二）
-              </label>
-              <select
-                id="studio-planner-select"
-                disabled={isRunning || busyAction === 'switch'}
-                value={config.stageModels?.card ?? config.plannerProfileId ?? ''}
-                onChange={(e) => {
-                  const nextId = e.target.value;
-                  setConfig((prev) => {
-                    const nextStages = { ...(prev.stageModels ?? {}) };
-                    if (nextId) {
-                      nextStages.card = nextId;
-                    } else {
-                      delete nextStages.card;
-                    }
-                    return {
-                      ...prev,
-                      plannerProfileId: nextId,
-                      stageModels: nextStages,
-                    };
-                  });
-                  void persistSelectionPatch({
-                    plannerProfileId: nextId,
-                    stageModels: { ...config.stageModels, card: nextId },
-                  });
-                }}
-                className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#1E40AF] focus:outline-none disabled:bg-slate-50"
-              >
-                <option value="">跟随默认主模型</option>
-                {config.llmProfiles.map((profile) => (
-                  <option key={profile.id} value={profile.id}>
-                    {profile.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+            
+
+            
+
+            
 
             <div>
               <label

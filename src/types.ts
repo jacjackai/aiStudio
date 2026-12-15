@@ -199,6 +199,33 @@ export interface StageModelAssignments {
   reviewLedger?: string;
 }
 
+// 写作方案的步骤级指派：模型档案 + 手感参数。缺省字段 = 继承上一层级。
+export interface StepModelAssign {
+  profileId?: string;
+  temperature?: number;
+  maxTokens?: number;
+  thinking?: PipelineThinkingLevel;
+  // 该步骤是否执行（false = 整步跳过）
+  enabled?: boolean;
+}
+
+export interface WritingProfileQa {
+  targetWordRange: TargetWordRange;
+  // 幕间闸门的执行方式（auto-calibrate / pause）；跳过与否由校准步骤的 enabled 表达
+  arcCheckpointPolicy: ArcCheckpointPolicy;
+  backupBeforeOverwrite: boolean;
+}
+
+export interface WritingProfile {
+  id: string;
+  name: string;
+  workMode: PipelineWorkMode;
+  // 每个模型步骤的具体指派与参数——是什么就是什么，直接呈现，不做继承。
+  // 键 = 步骤目录 id；未出现的步骤按目录推荐值执行。
+  steps: Partial<Record<string, StepModelAssign>>;
+  qa: WritingProfileQa;
+}
+
 export interface ObjectLedgerItem {
   id: string;
   name: string;
@@ -226,6 +253,8 @@ export interface PipelineRunnerConfig {
   activeProfileId: string;
   plannerProfileId?: string;
   stageModels: StageModelAssignments;
+  writingProfiles: WritingProfile[];
+  activeWritingProfileId: string;
   llmProfiles: LlmModelProfile[];
   providers?: Record<string, LlmProviderConfig>;
   llm: LlmModelConfig;

@@ -253,9 +253,7 @@ export function App() {
           />
         )}
 
-        {activeTab === 'settings' && (
-          <SettingsPanel onOpenStudio={() => setActiveTab('studio')} />
-        )}
+        {activeTab === 'settings' && <SettingsPanel />}
       </main>
     </div>
   );

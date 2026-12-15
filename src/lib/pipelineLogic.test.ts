@@ -14,9 +14,13 @@ import {
   formatLlmErrorMessage,
   formatObjectLedgerForPrompt,
   isValidApiKeyEnvVar,
+  MODEL_STEP_CATALOG,
   normalizeObjectLedger,
   normalizeRunnerConfig,
   parseArcMemoJson,
+  resolveStepAssign,
+  resolveStepLlm,
+  withStageBulk,
   parseObjectLedgerUpdatesJson,
   parseReaderReviewSummary,
   parseRethinkJson,
@@ -24,6 +28,7 @@ import {
   resolveStageProfile,
   stripGlobalRedlinesForWriter,
   validateLlmBaseUrl,
+  type WritingProfile,
 } from './pipelineLogic';
 
 test('normalizeRunnerConfig sanitizes chapter ranges, clamps batch size, and normalizes llm config', () => {
@@ -425,3 +430,139 @@ test('PIPELINE_STAGE_STEPS covers all 4 macro stages with contiguous 0..33 step 
   assert.equal(counts.get('reviewLedger'), 4);
 });
 
+test('step catalog is complete and resolveStepAssign reads concrete per-step values', () => {
+  const ids = MODEL_STEP_CATALOG.map((s) => s.id);
+  assert.equal(new Set(ids).size, ids.length, '步骤 id 不得重复');
+  for (const step of MODEL_STEP_CATALOG) {
+    assert.ok(['arc', 'card', 'draft', 'reviewLedger'].includes(step.stage));
+    assert.ok(step.recommended.temperature >= 0 && step.recommended.temperature <= 1.5);
+    assert.ok(step.recommended.maxTokens >= 1024);
+  }
+
+  const profile: WritingProfile = {
+    id: 'p1',
+    name: '试水档',
+    workMode: 'standalone',
+    steps: {
+      'card-generate': { profileId: 'agnes-1', temperature: 0.7, maxTokens: 8192, thinking: 'MEDIUM' },
+      'review-blind': { profileId: 'judge-b', temperature: 0.2, maxTokens: 4096, thinking: 'LOW' },
+    },
+    qa: {
+      targetWordRange: '2800-3800',
+      backupBeforeOverwrite: true,
+      arcCheckpointPolicy: 'auto-calibrate',
+    },
+  };
+
+  const gen = resolveStepAssign(profile, 'card-generate')!;
+  assert.equal(gen.profileId, 'agnes-1');
+  assert.equal(gen.source, 'step');
+
+  // 未显式配置的步骤回退目录推荐值
+  const rethink = resolveStepAssign(profile, 'draft-rethink')!;
+  assert.equal(rethink.temperature, 0.3);
+  assert.equal(rethink.thinking, 'HIGH');
+  assert.equal(rethink.source, 'recommended');
+
+  assert.equal(resolveStepAssign(profile, 'nonexistent-step'), null);
+});
+
+test('withStageBulk applies a patch to all steps of one stage only', () => {
+  const base = normalizeRunnerConfig({
+    stageModels: { card: 'agnes-1', reviewLedger: 'judge-b' },
+    llmProfiles: [
+      { id: 'agnes-1', name: 'agnes flash', provider: 'openai-compatible', modelId: 'agnes-3.0-flash', baseUrl: 'https://apihub.agnes-ai.com/v1', apiKeyEnvVar: 'CUSTOM_LLM_API_KEY' },
+      { id: 'judge-b', name: 'judge', provider: 'openai-compatible', modelId: 'judge-model', baseUrl: 'https://example.com/v1', apiKeyEnvVar: 'CUSTOM_LLM_API_KEY' },
+    ],
+  });
+  const profile = base.writingProfiles[0];
+  const patched = withStageBulk(profile, 'card', { profileId: 'judge-b' });
+  assert.equal(patched['card-generate']?.profileId, 'judge-b');
+  assert.equal(patched['card-self-review']?.profileId, 'judge-b');
+  assert.equal(patched['card-revise']?.profileId, 'judge-b');
+  // 其他阶段不受影响
+  assert.equal(patched['review-blind']?.profileId, 'judge-b');
+  assert.equal(patched['draft-write']?.profileId, '');
+  // 批量只改指定字段，各步骤自己的温度保持原值
+  assert.equal(
+    patched['card-generate']?.temperature,
+    profile.steps?.['card-generate']?.temperature,
+  );
+});
+
+test('legacy config migrates into a concrete per-step profile', () => {
+  const legacy = normalizeRunnerConfig({
+    startChapter: 13,
+    endChapter: 14,
+    mode: 'full',
+    workMode: 'standalone',
+    enableCardSelfReview: false,
+    autoRetryOnVerifyFail: false,
+    stageModels: { card: 'agnes-1', reviewLedger: 'judge-b' },
+    llmProfiles: [
+      { id: 'agnes-1', name: 'agnes flash', provider: 'openai-compatible', modelId: 'agnes-3.0-flash', baseUrl: 'https://apihub.agnes-ai.com/v1', apiKeyEnvVar: 'CUSTOM_LLM_API_KEY' },
+      { id: 'judge-b', name: 'judge', provider: 'openai-compatible', modelId: 'judge-model', baseUrl: 'https://example.com/v1', apiKeyEnvVar: 'CUSTOM_LLM_API_KEY' },
+    ],
+  });
+  assert.equal(legacy.writingProfiles.length, 1);
+  assert.equal(legacy.writingProfiles[0].id, 'default-migrated');
+  assert.equal(legacy.writingProfiles[0].workMode, 'standalone');
+  const steps = legacy.writingProfiles[0].steps;
+  assert.equal(steps['card-generate']?.profileId, 'agnes-1');
+  assert.equal(steps['card-revise']?.profileId, 'agnes-1');
+  assert.equal(steps['review-blind']?.profileId, 'judge-b');
+  assert.equal(steps['fact-summary']?.profileId, 'judge-b');
+  // 跟主步骤：profileId 空 = 默认主模型，参数用目录推荐
+  assert.equal(steps['draft-write']?.profileId, '');
+  assert.equal(steps['draft-write']?.temperature, 0.8);
+  // 旧顶层开关迁移为步骤 enabled
+  assert.equal(steps['card-self-review']?.enabled, false);
+  assert.equal(steps['draft-verify-retry']?.enabled, false);
+  assert.equal(steps['draft-write']?.enabled, true);
+  assert.equal(legacy.activeWritingProfileId, 'default-migrated');
+
+  const blind = resolveStepLlm(legacy, 'review-blind')!;
+  assert.equal(blind.llm.id, 'judge-b');
+  assert.equal(blind.llm.temperature, 0.2);
+  const write = resolveStepLlm(legacy, 'draft-write')!;
+  assert.equal(write.llm.id, 'agnes-1');
+  assert.equal(write.llm.temperature, 0.8);
+});
+
+test('explicit profiles normalize with concrete steps, clamp params, and drop retired step ids', () => {
+  const withProfiles = normalizeRunnerConfig({
+    writingProfiles: [
+      {
+        id: 'quality',
+        name: '质量档',
+        workMode: 'collaborative',
+        steps: {
+          'draft-write': { temperature: 0.9 },
+          'removed-old-step': { temperature: 0.5 },
+          'card-generate': { temperature: 5, maxTokens: 99 },
+        },
+        qa: { targetWordRange: '3500-4800', cardSelfReview: false },
+      },
+      { id: 'quality', name: '重名方案' },
+    ],
+    activeWritingProfileId: 'quality',
+  });
+  assert.equal(withProfiles.writingProfiles.length, 2);
+  assert.equal(withProfiles.writingProfiles[0].id, 'quality');
+  assert.equal(withProfiles.writingProfiles[1].id, 'quality-2');
+  assert.equal(withProfiles.activeWritingProfileId, 'quality');
+
+  const steps = withProfiles.writingProfiles[0].steps;
+  assert.equal(steps['draft-write']?.temperature, 0.9);
+  // 目录外步骤 id 被丢弃
+  assert.equal(steps['removed-old-step'], undefined);
+  // 越界参数夹到界内
+  assert.equal(steps['card-generate']?.temperature, 1.5);
+  assert.equal(steps['card-generate']?.maxTokens, 1024);
+  // 其余步骤物化为推荐值
+  assert.equal(steps['review-blind']?.temperature, 0.2);
+  assert.equal(withProfiles.writingProfiles[0].qa.targetWordRange, '3500-4800');
+  // qa 里已不含步骤开关——开关在步骤 enabled 上
+  assert.equal('cardSelfReview' in withProfiles.writingProfiles[0].qa, false);
+  assert.equal(withProfiles.writingProfiles[0].steps['draft-write']?.temperature, 0.9);
+});

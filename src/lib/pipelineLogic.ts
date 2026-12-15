@@ -13,7 +13,10 @@ import type {
   PipelineThinkingLevel,
   PipelineWorkMode,
   StageModelAssignments,
+  StepModelAssign,
   TargetWordRange,
+  WritingProfile,
+  WritingProfileQa,
 } from '../types';
 
 export interface LlmPreset {
@@ -186,6 +189,8 @@ export const DEFAULT_RUNNER_CONFIG: PipelineRunnerConfig = {
   activeProfileId: DEFAULT_LLM_PROFILE.id,
   plannerProfileId: '',
   stageModels: {},
+  writingProfiles: [],
+  activeWritingProfileId: '',
   llmProfiles: [{ ...DEFAULT_LLM_PROFILE }],
   llm: { ...DEFAULT_LLM_CONFIG },
 };
@@ -381,6 +386,47 @@ export function normalizeLlmProfile(
   };
 }
 
+// 由供应商块批量生成写手档案（供应商是唯一配置源的配套纯函数）。
+export function createProfilesFromProvider(
+  providerId: string,
+  provider: LlmProviderConfig,
+  existingProfiles: LlmModelProfile[],
+): LlmModelProfile[] {
+  const usedIds = new Set(existingProfiles.map((p) => p.id));
+  const created: LlmModelProfile[] = [];
+  for (const model of provider.models) {
+    const baseId = `${providerId}-${model.id}`
+      .replace(/[^a-zA-Z0-9_-]/g, '-')
+      .slice(0, 48);
+    let id = baseId;
+    let seq = 1;
+    while (usedIds.has(id)) {
+      seq += 1;
+      id = `${baseId}-${seq}`.slice(0, 48);
+    }
+    usedIds.add(id);
+    const maxTokens =
+      model.maxTokens && model.maxTokens >= 1024
+        ? Math.min(model.maxTokens, 32768)
+        : 8192;
+    const llm: LlmModelConfig = {
+      provider: provider.api,
+      presetId: providerId,
+      modelId: model.id,
+      baseUrl: provider.baseURL,
+      apiKeyEnvVar: provider.apiKeyEnv,
+      temperature: 0.7,
+      maxTokens,
+    };
+    created.push({
+      ...llm,
+      id,
+      name: `${provider.displayName} · ${model.name || model.id}`,
+    });
+  }
+  return created;
+}
+
 export function createProfileFromPreset(
   presetId: string,
   existingProfiles: LlmModelProfile[],
@@ -507,6 +553,458 @@ export function buildProvidersFromProfiles(
   return out;
 }
 
+// 供应商条目归一化：保留调用方传入的块（displayName 可改）。
+// 没有传入时返回 undefined，由调用方回退到「从写手档案反推」。
+function normalizeProviderEntries(
+  raw: unknown,
+): Record<string, LlmProviderConfig> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, LlmProviderConfig> = {};
+  for (const [rawId, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!value || typeof value !== 'object') continue;
+    const v = value as Record<string, unknown>;
+    const id = String(rawId)
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 48);
+    if (!id) continue;
+    const api = VALID_PROVIDERS.includes(v.api as LlmProviderType)
+      ? (v.api as LlmProviderType)
+      : 'openai-compatible';
+    const apiKeyEnv = isValidApiKeyEnvVar(v.apiKeyEnv)
+      ? v.apiKeyEnv
+      : 'CUSTOM_LLM_API_KEY';
+    const baseURL = typeof v.baseURL === 'string' ? v.baseURL.trim().slice(0, 300) : '';
+    const displayName =
+      typeof v.displayName === 'string' && v.displayName.trim()
+        ? v.displayName.trim().slice(0, 60)
+        : id;
+    const models: LlmProviderModel[] = [];
+    if (Array.isArray(v.models)) {
+      for (const item of v.models.slice(0, 30)) {
+        if (!item || typeof item !== 'object') continue;
+        const mid =
+          typeof (item as Record<string, unknown>).id === 'string'
+            ? ((item as Record<string, unknown>).id as string).trim().slice(0, 120)
+            : '';
+        if (!mid || models.some((m) => m.id === mid)) continue;
+        models.push({ id: mid });
+      }
+    }
+    if (models.length === 0) continue;
+    out[id] = { api, apiKeyEnv, baseURL, displayName, models };
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+// ==================== 写作方案：步骤目录与解析 ====================
+// 方案 = 一次批量写作的完整阵容与策略。配置粒度是「模型可调用步骤」而非大阶段；
+// 解析链：步骤覆盖 → 大阶段默认 → 系统推荐值。代码步骤不进目录。
+
+export interface ModelStepDef {
+  id: string;
+  stage: PipelineStageKey; // 所属大阶段（也是继承父级）
+  title: string;
+  description: string;
+  recommended: {
+    temperature: number;
+    maxTokens: number;
+    thinking: PipelineThinkingLevel;
+  };
+}
+
+export const MODEL_STEP_CATALOG: ModelStepDef[] = [
+  {
+    id: 'arc-calibrate',
+    stage: 'arc',
+    title: '幕间五问校准',
+    description: '周期或涌现触发的宏观纠偏备忘',
+    recommended: { temperature: 0.6, maxTokens: 8192, thinking: 'MEDIUM' },
+  },
+  {
+    id: 'card-generate',
+    stage: 'card',
+    title: '生成章节卡',
+    description: '按拍点与前置事实产出章节卡',
+    recommended: { temperature: 0.7, maxTokens: 8192, thinking: 'MEDIUM' },
+  },
+  {
+    id: 'card-self-review',
+    stage: 'card',
+    title: '卡面自省六项',
+    description: '出卡后挑因果/物件/POV 洞（挑刺要冷静）',
+    recommended: { temperature: 0.3, maxTokens: 4096, thinking: 'HIGH' },
+  },
+  {
+    id: 'card-revise',
+    stage: 'card',
+    title: '卡面修订',
+    description: '按自省结论外科修卡',
+    recommended: { temperature: 0.6, maxTokens: 8192, thinking: 'MEDIUM' },
+  },
+  {
+    id: 'draft-write',
+    stage: 'draft',
+    title: '正文执笔',
+    description: '把章节卡写成完整正文',
+    recommended: { temperature: 0.8, maxTokens: 8192, thinking: 'HIGH' },
+  },
+  {
+    id: 'draft-rethink',
+    stage: 'draft',
+    title: '写后反省四问',
+    description: '挑阻力/重复/POV/口癖问题',
+    recommended: { temperature: 0.3, maxTokens: 4096, thinking: 'HIGH' },
+  },
+  {
+    id: 'draft-revise',
+    stage: 'draft',
+    title: '写后定点微调',
+    description: '按反省结论外科修文，禁整章重写',
+    recommended: { temperature: 0.6, maxTokens: 8192, thinking: 'MEDIUM' },
+  },
+  {
+    id: 'draft-verify-retry',
+    stage: 'draft',
+    title: '机检失败返修',
+    description: '带机检报错定点修字数/禁词硬指标',
+    recommended: { temperature: 0.4, maxTokens: 8192, thinking: 'MEDIUM' },
+  },
+  {
+    id: 'review-blind',
+    stage: 'reviewLedger',
+    title: '读者三问盲审',
+    description: '独立读者视角挑刺（判官≠写手才有效）',
+    recommended: { temperature: 0.2, maxTokens: 4096, thinking: 'LOW' },
+  },
+  {
+    id: 'fact-summary',
+    stage: 'reviewLedger',
+    title: '事实摘要',
+    description: '概括本章硬事件入 planning_state（要收敛）',
+    recommended: { temperature: 0.3, maxTokens: 4096, thinking: 'LOW' },
+  },
+  {
+    id: 'object-ledger',
+    stage: 'reviewLedger',
+    title: '物件账更新',
+    description: '抽取物件位置/持有/完好变化',
+    recommended: { temperature: 0.3, maxTokens: 4096, thinking: 'LOW' },
+  },
+];
+
+const MODEL_STEP_IDS = new Set(MODEL_STEP_CATALOG.map((s) => s.id));
+
+export function getModelStep(stepId: string): ModelStepDef | undefined {
+  return MODEL_STEP_CATALOG.find((s) => s.id === stepId);
+}
+
+export type { WritingProfile, WritingProfileQa, StepModelAssign } from '../types';
+
+export interface ResolvedStepAssign {
+  def: ModelStepDef;
+  profileId: string; // '' = 跟随默认主模型
+  temperature: number;
+  maxTokens: number;
+  thinking: PipelineThinkingLevel;
+  enabled: boolean;
+  source: 'step' | 'stage' | 'recommended';
+}
+
+// 解析链：步骤覆盖 → 大阶段默认 → 系统推荐。字段级合并（只覆盖真改过的字段）。
+export function resolveStepAssign(
+  profile: WritingProfile | undefined,
+  stepId: string,
+): ResolvedStepAssign | null {
+  const def = getModelStep(stepId);
+  if (!def) return null;
+  const base: StepModelAssign = profile?.steps?.[stepId] ?? {};
+  return {
+    def,
+    profileId: base.profileId ?? '',
+    temperature: base.temperature ?? def.recommended.temperature,
+    maxTokens: base.maxTokens ?? def.recommended.maxTokens,
+    thinking: base.thinking ?? def.recommended.thinking,
+    enabled: base.enabled ?? true,
+    source: profile?.steps?.[stepId] ? 'step' : 'recommended',
+  };
+}
+
+// 每个大阶段的主步骤（桥接旧 stageModels 单模型字段时用它的指派）。
+export const STAGE_PRIMARY_STEP: Record<PipelineStageKey, string> = {
+  arc: 'arc-calibrate',
+  card: 'card-generate',
+  draft: 'draft-write',
+  reviewLedger: 'review-blind',
+};
+
+// 大阶段批量套用：把 patch 应用到该阶段全部步骤（undefined 字段跳过），返回新 steps。
+export function withStageBulk(
+  profile: WritingProfile,
+  stage: PipelineStageKey,
+  patch: StepModelAssign,
+): WritingProfile['steps'] {
+  const steps = { ...(profile.steps ?? {}) };
+  for (const step of MODEL_STEP_CATALOG) {
+    if (step.stage !== stage) continue;
+    const cur = steps[step.id] ?? {};
+    const next: StepModelAssign = { ...cur };
+    if (patch.profileId !== undefined) next.profileId = patch.profileId;
+    if (patch.temperature !== undefined) next.temperature = patch.temperature;
+    if (patch.maxTokens !== undefined) next.maxTokens = patch.maxTokens;
+    if (patch.thinking !== undefined) next.thinking = patch.thinking;
+    steps[step.id] = next;
+  }
+  return steps;
+}
+
+// 步骤级最终模型：指派档案（空 = 跟主），该步骤的手感参数覆盖在档案值之上。
+// 步骤参数是唯一真源——模型档案库的温度/上限在这里被步骤值压掉。
+export function resolveStepLlm(
+  config: Pick<
+    PipelineRunnerConfig,
+    | 'llmProfiles'
+    | 'activeProfileId'
+    | 'llm'
+    | 'writingProfiles'
+    | 'activeWritingProfileId'
+  >,
+  stepId: string,
+): (ResolvedStepAssign & { llm: LlmModelProfile }) | null {
+  const assign = resolveStepAssign(
+    config.writingProfiles?.find((p) => p.id === config.activeWritingProfileId),
+    stepId,
+  );
+  if (!assign) return null;
+  const llm = resolveProfileById(config, assign.profileId || config.activeProfileId);
+  return {
+    ...assign,
+    llm: {
+      ...llm,
+      temperature: assign.temperature,
+      maxTokens: assign.maxTokens,
+    },
+  };
+}
+
+// 方案 → 旧顶层字段的桥接：让尚未改造的消费方（runner/执行台旧逻辑）
+// 在方案切换后立即按新方案执行。stepOverrides 不参与桥接（后端改造后直读方案）。
+export function legacyFieldsFromProfile(
+  profile: WritingProfile | undefined,
+  fallback: Pick<
+    PipelineRunnerConfig,
+    | 'workMode'
+    | 'targetWordRange'
+    | 'arcCheckpointPolicy'
+    | 'enableCardSelfReview'
+    | 'enableRethinkRevise'
+    | 'enableStandaloneReaderReview'
+    | 'autoRetryOnVerifyFail'
+    | 'backupBeforeOverwrite'
+  >,
+): Pick<
+  PipelineRunnerConfig,
+  | 'workMode'
+  | 'stageModels'
+  | 'plannerProfileId'
+  | 'targetWordRange'
+  | 'arcCheckpointPolicy'
+  | 'enableCardSelfReview'
+  | 'enableRethinkRevise'
+  | 'enableStandaloneReaderReview'
+  | 'autoRetryOnVerifyFail'
+  | 'backupBeforeOverwrite'
+> {
+  const st = profile?.steps ?? {};
+  const qa = profile?.qa;
+  const enabled = (stepId: string) => st[stepId]?.enabled !== false;
+  return {
+    workMode: profile?.workMode ?? fallback.workMode,
+    stageModels: {
+      arc: st[STAGE_PRIMARY_STEP.arc]?.profileId,
+      card: st[STAGE_PRIMARY_STEP.card]?.profileId,
+      draft: st[STAGE_PRIMARY_STEP.draft]?.profileId,
+      reviewLedger: st[STAGE_PRIMARY_STEP.reviewLedger]?.profileId,
+    },
+    plannerProfileId: st[STAGE_PRIMARY_STEP.card]?.profileId ?? '',
+    targetWordRange: qa?.targetWordRange ?? fallback.targetWordRange,
+    arcCheckpointPolicy: qa?.arcCheckpointPolicy ?? fallback.arcCheckpointPolicy,
+    enableCardSelfReview: enabled('card-self-review'),
+    enableRethinkRevise: enabled('draft-rethink'),
+    enableStandaloneReaderReview: enabled('review-blind'),
+    autoRetryOnVerifyFail: enabled('draft-verify-retry'),
+    backupBeforeOverwrite: qa?.backupBeforeOverwrite ?? fallback.backupBeforeOverwrite,
+  };
+}
+
+function normalizeStepAssign(raw: unknown): StepModelAssign | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  const out: StepModelAssign = {};
+  if (typeof r.profileId === 'string') {
+    out.profileId = r.profileId.trim().slice(0, 64); // 空串 = 跟随默认主模型，显式保留
+  }
+  const t = Number(r.temperature);
+  if (Number.isFinite(t)) {
+    out.temperature = Math.round(Math.min(1.5, Math.max(0, t)) * 100) / 100;
+  }
+  const m = Number(r.maxTokens);
+  if (Number.isFinite(m)) {
+    out.maxTokens = Math.floor(Math.min(32768, Math.max(1024, m)));
+  }
+  if (VALID_THINKING.includes(r.thinking as PipelineThinkingLevel)) {
+    out.thinking = r.thinking as PipelineThinkingLevel;
+  }
+  if (typeof r.enabled === 'boolean') {
+    out.enabled = r.enabled;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function normalizeWritingProfileQa(
+  raw: unknown,
+  fallback: WritingProfileQa,
+): WritingProfileQa {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const bool = (key: string, fb: boolean): boolean =>
+    typeof r[key] === 'boolean' ? (r[key] as boolean) : fb;
+  return {
+    targetWordRange: VALID_WORD_RANGES.includes(
+      r.targetWordRange as TargetWordRange,
+    )
+      ? (r.targetWordRange as TargetWordRange)
+      : fallback.targetWordRange,
+    arcCheckpointPolicy: VALID_POLICIES.includes(
+      r.arcCheckpointPolicy as ArcCheckpointPolicy,
+    )
+      ? (r.arcCheckpointPolicy as ArcCheckpointPolicy)
+      : fallback.arcCheckpointPolicy,
+    backupBeforeOverwrite: bool('backupBeforeOverwrite', fallback.backupBeforeOverwrite),
+  };
+}
+
+export function normalizeWritingProfile(
+  raw: unknown,
+  index: number,
+  usedIds: Set<string>,
+  fallbackQa: WritingProfileQa,
+  legacyFlags?: Record<string, boolean>,
+): WritingProfile {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const rawId = typeof r.id === 'string' ? r.id.trim().replace(/[^a-zA-Z0-9_-]/g, '') : '';
+  let id = rawId.slice(0, 48) || `profile-${index + 1}`;
+  while (usedIds.has(id)) {
+    id = `${id}-${usedIds.size + 1}`.slice(0, 48);
+  }
+  usedIds.add(id);
+  const name =
+    typeof r.name === 'string' && r.name.trim()
+      ? r.name.trim().slice(0, 60)
+      : `写作方案 ${index + 1}`;
+  const workMode: PipelineWorkMode = r.workMode === 'standalone' ? 'standalone' : 'collaborative';
+
+  const rawSteps = (r.steps && typeof r.steps === 'object'
+    ? r.steps
+    : {}) as Record<string, unknown>;
+
+  // 旧形态（stageDefaults/stepOverrides 继承式）一次性物化为具体值
+  const rawStages = (r.stageDefaults && typeof r.stageDefaults === 'object'
+    ? r.stageDefaults
+    : {}) as Record<string, unknown>;
+  const rawOverrides = (r.stepOverrides && typeof r.stepOverrides === 'object'
+    ? r.stepOverrides
+    : {}) as Record<string, unknown>;
+
+  const steps: WritingProfile['steps'] = {};
+  for (const step of MODEL_STEP_CATALOG) {
+    const own = normalizeStepAssign(rawSteps[step.id]);
+    if (own) {
+      steps[step.id] = { ...own, enabled: own.enabled ?? true };
+      continue;
+    }
+    const stageBase = normalizeStepAssign(rawStages[step.stage]);
+    const override = normalizeStepAssign(rawOverrides[step.id]);
+    // 物化路径直接构造（空 profileId = 跟随默认主模型，显式保留）
+    steps[step.id] = {
+      profileId: override?.profileId ?? stageBase?.profileId ?? '',
+      temperature: override?.temperature ?? stageBase?.temperature ?? step.recommended.temperature,
+      maxTokens: override?.maxTokens ?? stageBase?.maxTokens ?? step.recommended.maxTokens,
+      thinking: override?.thinking ?? stageBase?.thinking ?? step.recommended.thinking,
+      enabled: override?.enabled ?? true,
+    };
+  }
+
+  // 旧顶层开关显式迁移：四个可开关步骤的 enabled 以旗标为准
+  if (legacyFlags) {
+    for (const [stepId, flag] of Object.entries(legacyFlags)) {
+      const step = getModelStep(stepId);
+      if (!step) continue;
+      const cur = steps[stepId];
+      steps[stepId] = {
+        profileId: cur?.profileId ?? '',
+        temperature: cur?.temperature ?? step.recommended.temperature,
+        maxTokens: cur?.maxTokens ?? step.recommended.maxTokens,
+        thinking: cur?.thinking ?? step.recommended.thinking,
+        enabled: flag,
+      };
+    }
+  }
+
+  return {
+    id,
+    name,
+    workMode,
+    steps,
+    qa: normalizeWritingProfileQa(r.qa, fallbackQa),
+  };
+}
+
+// 旧配置（stageModels + plannerProfileId + 顶层质检开关）→ 初始方案，迁移零损失。
+export function synthesizeWritingProfileFromLegacy(
+  opts: {
+    workMode: PipelineWorkMode;
+    stageModels: StageModelAssignments;
+    activeProfileId: string;
+    qa: WritingProfileQa;
+  },
+): WritingProfile {
+  const steps: WritingProfile['steps'] = {};
+  for (const step of MODEL_STEP_CATALOG) {
+    const pid = opts.stageModels[step.stage];
+    steps[step.id] = {
+      profileId: pid ?? '',
+      temperature: step.recommended.temperature,
+      maxTokens: step.recommended.maxTokens,
+      thinking: step.recommended.thinking,
+    };
+  }
+  return {
+    id: 'default-migrated',
+    name: '默认方案（当前配置迁移）',
+    workMode: opts.workMode,
+    steps,
+    qa: opts.qa,
+  };
+}
+
+function normalizeWritingProfiles(
+  raw: unknown,
+  fallbackProfile: WritingProfile,
+  fallbackQa: WritingProfileQa,
+  legacyFlags?: Record<string, boolean>,
+): WritingProfile[] {
+  const usedIds = new Set<string>();
+  if (Array.isArray(raw) && raw.length > 0) {
+    const list = raw.slice(0, 20).map((item, idx) =>
+      normalizeWritingProfile(item, idx, usedIds, fallbackQa),
+    );
+    if (list.length > 0) return list;
+  }
+  return [
+    normalizeWritingProfile(fallbackProfile, 0, usedIds, fallbackQa, legacyFlags),
+  ];
+}
+
 export function normalizeRunnerConfig(
   raw: Partial<PipelineRunnerConfig> | Record<string, unknown> | null | undefined,
   fallbackNextChapter = 12,
@@ -615,6 +1113,45 @@ export function normalizeRunnerConfig(
   const plannerProfileId = cardId || '';
   const llm = stripProfileMeta(activeProfile);
 
+  const legacyQa: WritingProfileQa = {
+    targetWordRange,
+    backupBeforeOverwrite:
+      typeof r.backupBeforeOverwrite === 'boolean'
+        ? r.backupBeforeOverwrite
+        : DEFAULT_RUNNER_CONFIG.backupBeforeOverwrite,
+    arcCheckpointPolicy,
+  };
+  const rrec = r as Record<string, unknown>;
+  const flagOf = (key: string): boolean =>
+    typeof rrec[key] === 'boolean'
+      ? (rrec[key] as boolean)
+      : (DEFAULT_RUNNER_CONFIG[key as 'enableCardSelfReview'] as boolean);
+  const legacyFlags =
+    Array.isArray(r.writingProfiles) && r.writingProfiles.length > 0
+      ? undefined
+      : {
+          'card-self-review': flagOf('enableCardSelfReview'),
+          'draft-rethink': flagOf('enableRethinkRevise'),
+          'review-blind': flagOf('enableStandaloneReaderReview'),
+          'draft-verify-retry': flagOf('autoRetryOnVerifyFail'),
+        };
+  const writingProfiles = normalizeWritingProfiles(
+    r.writingProfiles,
+    synthesizeWritingProfileFromLegacy({
+      workMode,
+      stageModels,
+      activeProfileId,
+      qa: legacyQa,
+    }),
+    legacyQa,
+    legacyFlags,
+  );
+  const activeWritingProfileId = writingProfiles.some(
+    (p) => p.id === r.activeWritingProfileId,
+  )
+    ? (r.activeWritingProfileId as string)
+    : (writingProfiles[0]?.id ?? '');
+
   return {
     startChapter,
     endChapter,
@@ -638,16 +1175,17 @@ export function normalizeRunnerConfig(
       typeof r.autoRetryOnVerifyFail === 'boolean'
         ? r.autoRetryOnVerifyFail
         : DEFAULT_RUNNER_CONFIG.autoRetryOnVerifyFail,
-    backupBeforeOverwrite:
-      typeof r.backupBeforeOverwrite === 'boolean'
-        ? r.backupBeforeOverwrite
-        : DEFAULT_RUNNER_CONFIG.backupBeforeOverwrite,
+    backupBeforeOverwrite: legacyQa.backupBeforeOverwrite,
     targetWordRange,
     activeProfileId,
     plannerProfileId,
     stageModels,
+    writingProfiles,
+    activeWritingProfileId,
     llmProfiles,
-    providers: buildProvidersFromProfiles(llmProfiles),
+    providers:
+      normalizeProviderEntries(r.providers) ??
+      buildProvidersFromProfiles(llmProfiles),
     llm,
   };
 }
@@ -923,6 +1461,13 @@ export function formatLlmErrorMessage(err: unknown): string {
   }
   if (msg.startsWith('INVALID_BASE_URL:')) {
     return msg.slice('INVALID_BASE_URL:'.length).trim();
+  }
+  if (
+    msg.includes('insufficient_user_quota') ||
+    msg.includes('Insufficient user quota') ||
+    msg.includes('insufficient_quota')
+  ) {
+    return '接口账户额度不足（供应商返回余额为 0）：密钥本身有效，请到该供应商控制台充值或领取额度后重试。';
   }
   if (
     msg.includes('API_KEY_INVALID') ||
