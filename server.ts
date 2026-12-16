@@ -523,6 +523,7 @@ async function startServer() {
         modelLabel: pipelineManager.getModelLabel(config.llm),
         envStatuses: pipelineManager.getEnvStatuses(),
         runState: pipelineManager.getRunState(),
+        progress: await pipelineManager.getProgress(),
       });
     } catch (error) {
       console.error('Failed to load pipeline config:', error);

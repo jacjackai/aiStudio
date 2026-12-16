@@ -29,10 +29,12 @@ import {
   buildObjectLedgerUpdatePrompt,
   buildStandaloneReaderReviewPrompt,
   DEFAULT_RUNNER_CONFIG,
+  firstMissingChapter,
   formatLlmErrorMessage,
   formatObjectLedgerForPrompt,
   isValidApiKeyEnvVar,
   LLM_PRESETS,
+  MODEL_STEP_CATALOG,
   normalizeLlmConfig,
   normalizeObjectLedger,
   normalizeRunnerConfig,
@@ -41,7 +43,7 @@ import {
   parseReaderReviewSummary,
   parseRethinkJson,
   resolveProfileById,
-  resolveStageProfile,
+  resolveStepLlm,
   validateLlmBaseUrl,
 } from './pipelineLogic.ts';
 import {
@@ -204,6 +206,27 @@ export class ServerPipelineManager {
 
   public getRunState(): PipelineRunState {
     return structuredClone(this.runState);
+  }
+
+  // 项目进度：从第 1 章起数已有正文的章（正文在＝这一章写完了），第一个空缺章＝当前该写的章。
+  // 执行台用它把过时的起始章自动改到该写的那章，作者不用记「上次写到几」。
+  public async getProgress(): Promise<{
+    lastDoneChapter: number;
+    suggestedStartChapter: number;
+    doneChapters: number[];
+  }> {
+    const doneChapters: number[] = [];
+    for (let n = 1; n <= 99; n += 1) {
+      const rel = `${DRAFTS_REL}/第${String(n).padStart(2, '0')}章.md`;
+      const text = await this.readOptional(rel);
+      if (!text?.trim()) break;
+      doneChapters.push(n);
+    }
+    return {
+      lastDoneChapter: doneChapters.length,
+      suggestedStartChapter: firstMissingChapter(doneChapters),
+      doneChapters,
+    };
   }
 
   private getApiKeyForConfig(llm: Pick<LlmModelConfig, 'apiKeyEnvVar'>): string {
@@ -567,25 +590,12 @@ export class ServerPipelineManager {
   public async saveConfig(raw: Partial<PipelineRunnerConfig>): Promise<PipelineRunnerConfig> {
     const current = await this.loadConfig();
     const hasProfilesOverride = Array.isArray(raw.llmProfiles) && raw.llmProfiles.length > 0;
-    const stageModels =
-      hasProfilesOverride && raw.stageModels !== undefined
-        ? { ...(raw.stageModels ?? {}) }
-        : {
-            ...current.stageModels,
-            ...(raw.stageModels ?? {}),
-          };
-    if (raw.plannerProfileId !== undefined && raw.stageModels?.card === undefined) {
-      stageModels.card = raw.plannerProfileId;
-    }
 
     const rawInput: Partial<PipelineRunnerConfig> = {
       ...current,
       ...raw,
       llmProfiles: hasProfilesOverride ? raw.llmProfiles : current.llmProfiles,
       activeProfileId: raw.activeProfileId ?? current.activeProfileId,
-      plannerProfileId:
-        raw.plannerProfileId !== undefined ? raw.plannerProfileId : current.plannerProfileId,
-      stageModels,
     };
     if (raw.llm && !hasProfilesOverride && !raw.activeProfileId) {
       rawInput.llmProfiles = current.llmProfiles.map((p) =>
@@ -646,14 +656,14 @@ export class ServerPipelineManager {
       ? await this.saveConfig(overrideConfig)
       : await this.loadConfig();
 
-    const stageProfiles = [
-      resolveStageProfile(config, 'arc'),
-      resolveStageProfile(config, 'card'),
-      resolveStageProfile(config, 'draft'),
-      resolveStageProfile(config, 'reviewLedger'),
-    ];
+    // 启动前逐个模型步骤做密钥与端点预检（11 步各自可能用不同供应商）
     const checkedUrls = new Set<string>();
-    for (const prof of stageProfiles) {
+    for (const step of MODEL_STEP_CATALOG) {
+      // 盲审只在独立模式执行：协作模式下不要求它那家供应商的密钥
+      if (step.id === 'review-blind' && config.workMode !== 'standalone') continue;
+      const resolved = resolveStepLlm(config, step.id);
+      if (!resolved) throw new Error(`未知模型步骤：${step.id}`);
+      const prof = resolved.llm;
       if (!this.isProviderConfigured(prof)) {
         throw new Error(
           formatLlmErrorMessage(new Error(`MISSING_API_KEY:${prof.apiKeyEnvVar}`)),
@@ -663,6 +673,12 @@ export class ServerPipelineManager {
         await assertPublicHttpsEndpoint(prof.baseUrl, prof.provider);
         checkedUrls.add(prof.baseUrl);
       }
+    }
+
+    // 「重出卡章号」是一次性指令：预检通过、本批确定启动即消费，清掉存量——
+    // 免得返工重启或下一批静默重出，把人工修好的卡覆盖掉
+    if (config.recardChapter !== 0) {
+      await this.saveConfig({ recardChapter: 0 });
     }
 
     const chapterNums = buildChapterRange(config.startChapter, config.endChapter);
@@ -1042,10 +1058,24 @@ export class ServerPipelineManager {
   }
 
   private async executeBatch(config: PipelineRunnerConfig): Promise<void> {
-    const arcLlm = resolveStageProfile(config, 'arc');
-    const cardLlm = resolveStageProfile(config, 'card');
-    const draftLlm = resolveStageProfile(config, 'draft');
-    const reviewLedgerLlm = resolveStageProfile(config, 'reviewLedger');
+    // 逐步骤真源：每个模型步骤按写作方案里自己那行执行（模型/温度/上限/深度）
+    const stepCall = (stepId: string) => {
+      const resolved = resolveStepLlm(config, stepId);
+      if (!resolved) throw new Error(`未知模型步骤：${stepId}`);
+      return { llm: resolved.llm, thinking: resolved.thinking };
+    };
+    const arcCall = stepCall('arc-calibrate');
+    const cardGenCall = stepCall('card-generate');
+    const cardSelfCall = stepCall('card-self-review');
+    const cardFixCall = stepCall('card-revise');
+    const writeCall = stepCall('draft-write');
+    const rethinkCall = stepCall('draft-rethink');
+    const reviseCall = stepCall('draft-revise');
+    const retryCall = stepCall('draft-verify-retry');
+    const blindCall = stepCall('review-blind');
+    const factsCall = stepCall('fact-summary');
+    const objectsCall = stepCall('object-ledger');
+
     const cfgRaw = await this.readOptional(CONFIG_REL);
     const pipelineCfg = cfgRaw ? (JSON.parse(cfgRaw) as Record<string, unknown>) : {};
     const forbidNames = String(pipelineCfg.forbid_names ?? '')
@@ -1123,8 +1153,8 @@ export class ServerPipelineManager {
           return;
         }
 
-        // Stage 1: Arc checkpoint calibration (arcLlm)
-        this.runState.currentStage = `第 ${num} 章前自动执行幕间五问巡检（${arcLlm.modelId}）`;
+        // Stage 1: 幕间校准（arc-calibrate，按方案该步骤的模型/参数执行）
+        this.runState.currentStage = `第 ${num} 章前自动执行幕间五问巡检（${arcCall.llm.modelId}）`;
         this.updateChapterRecord(num, { stage: '自动跑幕间五问巡检' });
         const planText = await this.readOptional(PLAN_REL);
         const recentFacts = (stateObj.facts ?? [])
@@ -1138,7 +1168,7 @@ export class ServerPipelineManager {
           volumePlanText: planText.slice(0, 4500),
           lastCheckpointChapter: cpCheck.lastCheckpointChapter,
         });
-        const arcResText = await this.callModel(arcLlm, arcPrompt, config.thinkingLevel, true);
+        const arcResText = await this.callModel(arcCall.llm, arcPrompt, arcCall.thinking, true);
         const parsedArc = parseArcMemoJson(arcResText);
         if (parsedArc.memo) {
           cachedArcMemo = parsedArc.memo;
@@ -1157,8 +1187,7 @@ export class ServerPipelineManager {
       const prevNumStr = String(Math.max(1, numInt - 1)).padStart(2, '0');
       const prevDraftRel = numInt > 1 ? `${DRAFTS_REL}/第${prevNumStr}章.md` : undefined;
       const prevDraft = prevDraftRel ? await this.readOptional(prevDraftRel) : '';
-      const worldText = await this.readOptional(WORLD_REL);
-      const worldAnchorSnippet = worldText.slice(0, 2600);
+      const worldAnchorText = await this.readOptional(WORLD_REL);
       const planText = await this.readOptional(PLAN_REL);
       const beats = parseVolumeOneBeats(planText);
       const targetBeat = beats.find((b) => b.beat === numInt);
@@ -1180,37 +1209,71 @@ export class ServerPipelineManager {
       const kwRel = `${KEYWORDS_REL}/第${num}章.txt`;
       const draftRel = `${DRAFTS_REL}/第${num}章.md`;
 
-      // Stage 2: Card + 4 Deterministic Checks + 卡面自省五问 (cardLlm)
+      // Stage 2: 出卡 + 卡检 + 卡面自省（card-generate / card-self-review / card-revise 各按方案执行）
       let cardMarkdown = await this.readOptional(cardRel);
       let cardCheckRc: number | undefined;
       let cardSelfReviewed = false;
       let cardRevised = false;
       let snapshotPath: string | undefined;
 
-      if (config.mode === 'full' || config.mode === 'card-only' || !cardMarkdown.trim()) {
+      // 「重出卡章号」：按卡写正文模式下，指定章无视已有卡强制重出
+      const forceRecard = config.recardChapter === numInt;
+      if (config.mode === 'full' || config.mode === 'card-only' || !cardMarkdown.trim() || forceRecard) {
         if (config.backupBeforeOverwrite) {
-          snapshotPath = (await this.backupExistingFile(cardRel, cardLlm.modelId)) ?? snapshotPath;
+          snapshotPath = (await this.backupExistingFile(cardRel, cardGenCall.llm.modelId)) ?? snapshotPath;
         }
-        this.runState.currentStage = `第 ${num} 章：生成章节卡（${cardLlm.modelId}）`;
+        this.runState.currentStage = `第 ${num} 章：生成章节卡（${cardGenCall.llm.modelId}）`;
         this.updateChapterRecord(num, { stage: '生成章节卡' });
         const recentFacts = (stateObj.facts ?? []).filter(
           (f) => f.status === 'accepted_fact' || f.status === 'accepted_interpretation',
         );
         const prevFact = recentFacts[recentFacts.length - 1]?.claim ?? '承接上一章末尾状态';
         const priorFactIds = recentFacts.slice(-2).map((f) => f.fact_id);
+        // 出卡时卡还没生成：在场人物从上一章正文与本章拍点推（与写正文同款提取器），推不出则喂全量人物卡
+        const cardTimePresent = extractPresentCharacters(
+          `${prevDraft}\n${beatHint}`,
+          allCharacterNames,
+        );
+        const cardProfileBlocks = await Promise.all(
+          (cardTimePresent.length > 0 ? cardTimePresent : allCharacterNames).map(
+            async (name) => {
+              const p = await this.readOptional(`${CHARS_REL}/${name}.md`);
+              return p ? p.trim() : '';
+            },
+          ),
+        );
+        // 近几章脉络：读前 4 章已有卡的开头（标题＋场景发动机），让规划师看得见最近几步棋
+        const recentBriefs: string[] = [];
+        for (let back = Math.min(4, numInt - 1); back >= 1; back--) {
+          const n = numInt - back;
+          const brief = await this.readOptional(
+            `${CARDS_REL}/第${String(n).padStart(2, '0')}章.md`,
+          );
+          if (!brief?.trim()) continue;
+          const lines = brief.split(/\r?\n/);
+          const titleLine =
+            lines.find((l) => l.startsWith('# '))?.replace(/^#\s*/, '').trim() ??
+            `第${n}章`;
+          const engineRaw =
+            lines.find((l) => l.includes('场景发动机'))?.replace(/^>\s*/, '').trim() ?? '';
+          const engine = engineRaw.length > 80 ? `${engineRaw.slice(0, 80)}…` : engineRaw;
+          recentBriefs.push(`- ${titleLine}${engine ? `｜${engine}` : ''}`);
+        }
         const cardPrompt = buildCardGenerationPrompt({
           chapterNum: num,
           beatHint,
           prevFactSummary: prevFact,
           prevChapterEnding: prevDraft.slice(-1400) || '（无前章内容）',
-          worldAnchorSnippet,
+          worldAnchorSnippet: worldAnchorText,
           forbidNames,
           arcMemo: cachedArcMemo,
           allCharacterNames,
+          characterProfiles: cardProfileBlocks.filter(Boolean).join('\n\n'),
+          recentChapterBriefs: recentBriefs.join('\n'),
           priorFactIds,
           activeObjectsSummary,
         });
-        cardMarkdown = await this.callModel(cardLlm, cardPrompt, config.thinkingLevel);
+        cardMarkdown = await this.callModel(cardGenCall.llm, cardPrompt, cardGenCall.thinking);
         await fs.mkdir(path.dirname(this.abs(cardRel)), { recursive: true });
         await fs.writeFile(this.abs(cardRel), `${cardMarkdown.trim()}\n`, 'utf-8');
 
@@ -1227,58 +1290,99 @@ export class ServerPipelineManager {
         cardCheckRc = firstCheck.rc;
         diagnosticNotes.push(firstCheck.summaryNote);
 
-        if (config.enableCardSelfReview) {
-          this.runState.currentStage = `第 ${num} 章：卡面自省五问（${cardLlm.modelId}）`;
-          this.updateChapterRecord(num, { stage: '卡面自省五问' });
-          const selfRevRaw = await this.callModel(
-            cardLlm,
-            buildCardSelfReviewPrompt({
+        // 卡面自省六项（永远执行）
+        this.runState.currentStage = `第 ${num} 章：卡面自省五问（${cardSelfCall.llm.modelId}）`;
+        this.updateChapterRecord(num, { stage: '卡面自省五问' });
+        const selfRevRaw = await this.callModel(
+          cardSelfCall.llm,
+          buildCardSelfReviewPrompt({
+            chapterNum: num,
+            cardMarkdown,
+            prevChapterEnding: prevDraft.slice(-1400) || '（无前章内容）',
+            nextBeatHint,
+            activeObjectsSummary,
+          }),
+          cardSelfCall.thinking,
+          true,
+        );
+        const parsedCardRev = parseRethinkJson(selfRevRaw);
+        cardSelfReviewed = true;
+        diagnosticNotes.push(`卡面自省：${parsedCardRev.summary}`);
+
+        if (parsedCardRev.needsRevise) {
+          this.runState.currentStage = `第 ${num} 章：按自省修补章节卡`;
+          this.updateChapterRecord(num, { stage: '修补章节卡并复检' });
+          cardMarkdown = await this.callModel(
+            cardFixCall.llm,
+            buildCardRevisePrompt({
               chapterNum: num,
               cardMarkdown,
-              prevChapterEnding: prevDraft.slice(-1400) || '（无前章内容）',
-              nextBeatHint,
-              activeObjectsSummary,
-            }),
-            config.thinkingLevel,
-            true,
-          );
-          const parsedCardRev = parseRethinkJson(selfRevRaw);
-          cardSelfReviewed = true;
-          diagnosticNotes.push(`卡面自省：${parsedCardRev.summary}`);
-
-          if (parsedCardRev.needsRevise) {
-            this.runState.currentStage = `第 ${num} 章：按自省修补章节卡`;
-            this.updateChapterRecord(num, { stage: '修补章节卡并复检' });
-            cardMarkdown = await this.callModel(
-              cardLlm,
-              buildCardRevisePrompt({
-                chapterNum: num,
-                cardMarkdown,
-                issues: parsedCardRev.issues,
-                plan: parsedCardRev.plan,
-                forbidNames,
-              }),
-              config.thinkingLevel,
-            );
-            await fs.writeFile(this.abs(cardRel), `${cardMarkdown.trim()}\n`, 'utf-8');
-            const secondCheck = await this.runFourCardChecks({
-              cardRel,
-              kwRel,
-              num,
+              issues: parsedCardRev.issues,
+              plan: parsedCardRev.plan,
               forbidNames,
-              allCharacterNames,
-              stateObj,
-              numInt,
-            });
-            cardMarkdown = secondCheck.cardMarkdown;
-            cardCheckRc = secondCheck.rc;
-            cardRevised = true;
-            const checkIdx = diagnosticNotes.findIndex((d) => d.startsWith('四道卡检：'));
-            if (checkIdx !== -1) {
-              diagnosticNotes[checkIdx] = secondCheck.summaryNote;
-            }
+              prevChapterEnding: prevDraft.slice(-1400) || '（无前章内容）',
+              activeObjectsSummary,
+              nextBeatHint,
+            }),
+            cardFixCall.thinking,
+          );
+          await fs.writeFile(this.abs(cardRel), `${cardMarkdown.trim()}\n`, 'utf-8');
+          const secondCheck = await this.runFourCardChecks({
+            cardRel,
+            kwRel,
+            num,
+            forbidNames,
+            allCharacterNames,
+            stateObj,
+            numInt,
+          });
+          cardMarkdown = secondCheck.cardMarkdown;
+          cardCheckRc = secondCheck.rc;
+          cardRevised = true;
+          const checkIdx = diagnosticNotes.findIndex((d) => d.startsWith('四道卡检：'));
+          if (checkIdx !== -1) {
+            diagnosticNotes[checkIdx] = secondCheck.summaryNote;
           }
         }
+      } else if (config.mode === 'draft-only') {
+        // 用卡前先验卡：按卡写正文不重新出卡，但闸门照样要过——修正过的卡必须真过了卡检才拿去写
+        this.runState.currentStage = `第 ${num} 章：按卡写正文前复核卡检`;
+        this.updateChapterRecord(num, { stage: '复核已有章节卡' });
+        const preCheck = await this.runFourCardChecks({
+          cardRel,
+          kwRel,
+          num,
+          forbidNames,
+          allCharacterNames,
+          stateObj,
+          numInt,
+        });
+        cardMarkdown = preCheck.cardMarkdown;
+        cardCheckRc = preCheck.rc;
+        diagnosticNotes.push(preCheck.summaryNote);
+      }
+
+      // 卡面闸门：卡检未过＝把问题拦住，不带着坏卡写正文（新出的卡与已有的卡一视同仁）
+      if (cardCheckRc !== undefined && cardCheckRc !== 0 && config.mode !== 'card-only') {
+        const checkNote =
+          diagnosticNotes.find((d) => d.startsWith('四道卡检：'))?.replace('四道卡检：', '') ?? '';
+        const rework = config.mode === 'draft-only'
+          ? '请先修正卡面，再点启动＝重新验卡后继续写；或切到「全闭环」让模型重新出卡返工。'
+          : '复核修正卡面后：执行模式切到「按卡写正文」再点启动＝重新验卡通过后继续写；保持全闭环重新启动＝让模型重新出卡返工。';
+        this.runState.currentStage = `第 ${num} 章：卡检未过，已暂停待复核`;
+        this.updateChapterRecord(num, {
+          status: 'paused',
+          stage: `卡检未过 (rc=${cardCheckRc})，已暂停待复核`,
+          cardCheckRc,
+          cardSelfReviewed,
+          cardRevised,
+          diagnosticNotes: [...diagnosticNotes],
+          finishedAt: new Date().toISOString(),
+        });
+        this.runState.status = 'paused';
+        this.runState.pauseReason = `第 ${num} 章卡检未过（${checkNote}），已拦下不写正文。${rework}`;
+        this.runState.finishedAt = new Date().toISOString();
+        return;
       }
 
       const titleMatch = cardMarkdown.match(/^#\s+(.+)$/m);
@@ -1311,11 +1415,11 @@ export class ServerPipelineManager {
         continue;
       }
 
-      // Stage 3: Write draft + Rethink + Revise + Hard Verify (draftLlm)
+      // Stage 3: 正文执笔 + 反省 + 微调 + 硬机检（draft-write / draft-rethink / draft-revise / draft-verify-retry 各按方案执行）
       if (config.backupBeforeOverwrite) {
-        snapshotPath = (await this.backupExistingFile(draftRel, draftLlm.modelId)) ?? snapshotPath;
+        snapshotPath = (await this.backupExistingFile(draftRel, writeCall.llm.modelId)) ?? snapshotPath;
       }
-      this.runState.currentStage = `第 ${num} 章：独立热写正文（${draftLlm.modelId}）`;
+      this.runState.currentStage = `第 ${num} 章：独立热写正文（${writeCall.llm.modelId}）`;
       this.updateChapterRecord(num, { stage: '独立热写正文', snapshotPath });
 
       const presentNames = extractPresentCharacters(cardMarkdown, allCharacterNames);
@@ -1339,13 +1443,13 @@ export class ServerPipelineManager {
         cardMarkdown,
         characterProfiles: profileBlocks.filter(Boolean).join('\n\n'),
         prevChapterText: prevDraft || '（本卷开篇或无前章）',
-        worldExcerpt: worldAnchorSnippet,
+        worldExcerpt: worldAnchorText,
         targetWordRange: config.targetWordRange,
         absentKeywords,
         activeObjectsSummary,
       });
 
-      let draftText = await this.callModel(draftLlm, writePrompt, config.thinkingLevel);
+      let draftText = await this.callModel(writeCall.llm, writePrompt, writeCall.thinking);
       await fs.mkdir(path.dirname(this.abs(draftRel)), { recursive: true });
       await fs.writeFile(this.abs(draftRel), `${draftText.trim()}\n`, 'utf-8');
 
@@ -1361,43 +1465,45 @@ export class ServerPipelineManager {
 
       let rethinkNote = '';
       let revised = false;
-      if (config.enableRethinkRevise) {
-        this.runState.currentStage = `第 ${num} 章：写后反省四问与POV核对（${draftLlm.modelId}）`;
-        this.updateChapterRecord(num, { stage: '写后反省四问与POV核对' });
-        const rethinkRaw = await this.callModel(
-          draftLlm,
-          buildDraftRethinkPrompt({
+      // 写后反省四问与 POV 核对（永远执行）
+      this.runState.currentStage = `第 ${num} 章：写后反省四问与POV核对（${rethinkCall.llm.modelId}）`;
+      this.updateChapterRecord(num, { stage: '写后反省四问与POV核对' });
+      const rethinkRaw = await this.callModel(
+        rethinkCall.llm,
+        buildDraftRethinkPrompt({
+          chapterNum: num,
+          draftText,
+          prevChapterEnding: prevDraft.slice(-1200) || '（无前章内容）',
+          cardMarkdown,
+          diagnosticSignals: preDiagnostics,
+        }),
+        rethinkCall.thinking,
+        true,
+      );
+      const parsedRethink = parseRethinkJson(rethinkRaw);
+      rethinkNote = parsedRethink.summary;
+
+      if (parsedRethink.needsRevise) {
+        this.runState.currentStage = `第 ${num} 章：按反省定点微调`;
+        this.updateChapterRecord(num, { stage: '按反省定点微调' });
+        draftText = await this.callModel(
+          reviseCall.llm,
+          buildDraftRevisePrompt({
             chapterNum: num,
             draftText,
-            prevChapterEnding: prevDraft.slice(-1200) || '（无前章内容）',
+            rethinkIssues: parsedRethink.issues,
+            rethinkPlan: parsedRethink.plan,
+            forbidNames,
+            absentKeywords,
+            targetWordRange: config.targetWordRange,
             cardMarkdown,
-            diagnosticSignals: preDiagnostics,
+            prevChapterEnding: prevDraft.slice(-1400) || '（无前章内容）',
+            activeObjectsSummary,
           }),
-          config.thinkingLevel,
-          true,
+          reviseCall.thinking,
         );
-        const parsedRethink = parseRethinkJson(rethinkRaw);
-        rethinkNote = parsedRethink.summary;
-
-        if (parsedRethink.needsRevise) {
-          this.runState.currentStage = `第 ${num} 章：按反省定点微调`;
-          this.updateChapterRecord(num, { stage: '按反省定点微调' });
-          draftText = await this.callModel(
-            draftLlm,
-            buildDraftRevisePrompt({
-              chapterNum: num,
-              draftText,
-              rethinkIssues: parsedRethink.issues,
-              rethinkPlan: parsedRethink.plan,
-              forbidNames,
-              absentKeywords,
-              targetWordRange: config.targetWordRange,
-            }),
-            config.thinkingLevel,
-          );
-          await fs.writeFile(this.abs(draftRel), `${draftText.trim()}\n`, 'utf-8');
-          revised = true;
-        }
+        await fs.writeFile(this.abs(draftRel), `${draftText.trim()}\n`, 'utf-8');
+        revised = true;
       }
 
       // Hard Verify + Optional Auto-Retry + Full 4-Locator Suite
@@ -1416,11 +1522,12 @@ export class ServerPipelineManager {
       ];
       let verifyRes = await this.runPython(verifyArgs);
 
-      if (verifyRes.exitCode !== 0 && config.autoRetryOnVerifyFail) {
+      // 机检未过 → 自动定点返修一次后重检（永远开启）
+      if (verifyRes.exitCode !== 0) {
         this.runState.currentStage = `第 ${num} 章：机检未过，自动定点返修`;
         this.updateChapterRecord(num, { stage: '机检未过自动返修' });
         draftText = await this.callModel(
-          draftLlm,
+          retryCall.llm,
           buildDraftRevisePrompt({
             chapterNum: num,
             draftText,
@@ -1430,8 +1537,11 @@ export class ServerPipelineManager {
             forbidNames,
             absentKeywords,
             targetWordRange: config.targetWordRange,
+            cardMarkdown,
+            prevChapterEnding: prevDraft.slice(-1400) || '（无前章内容）',
+            activeObjectsSummary,
           }),
-          config.thinkingLevel,
+          retryCall.thinking,
         );
         await fs.writeFile(this.abs(draftRel), `${draftText.trim()}\n`, 'utf-8');
         revised = true;
@@ -1450,19 +1560,19 @@ export class ServerPipelineManager {
         : preDiagnostics;
       const mergedDiagnostics = [...diagnosticNotes, ...finalDiagnostics];
 
-      // Stage 4: Reader Blind Review (in standalone mode) + Facts & Object Ledger (reviewLedgerLlm)
-      if (config.workMode === 'standalone' && config.enableStandaloneReaderReview) {
-        this.runState.currentStage = `第 ${num} 章：独立读者三问盲审（${reviewLedgerLlm.modelId}）`;
+      // Stage 4: Reader Blind Review (in standalone mode) + Facts & Object Ledger
+      if (config.workMode === 'standalone') {
+        this.runState.currentStage = `第 ${num} 章：独立读者三问盲审（${blindCall.llm.modelId}）`;
         this.updateChapterRecord(num, { stage: '独立读者三问盲审' });
         try {
           const reviewRaw = await this.callModel(
-            reviewLedgerLlm,
+            blindCall.llm,
             buildStandaloneReaderReviewPrompt({
               chapterNum: num,
               draftText,
               cardMarkdown,
             }),
-            config.thinkingLevel,
+            blindCall.thinking,
             true,
           );
           mergedDiagnostics.push(parseReaderReviewSummary(reviewRaw));
@@ -1471,12 +1581,12 @@ export class ServerPipelineManager {
         }
       }
 
-      this.runState.currentStage = `第 ${num} 章：沉淀事实与物件台账（${reviewLedgerLlm.modelId}）`;
+      this.runState.currentStage = `第 ${num} 章：沉淀事实与物件台账（${factsCall.llm.modelId}）`;
       this.updateChapterRecord(num, { stage: '沉淀事实与物件台账' });
       const factSummary = await this.callModel(
-        reviewLedgerLlm,
+        factsCall.llm,
         buildFactSummaryPrompt({ chapterNum: num, draftText }),
-        'LOW',
+        factsCall.thinking,
       );
       const factId = `F${String(numInt).padStart(3, '0')}`;
       const facts = Array.isArray(stateObj.facts) ? stateObj.facts : [];
@@ -1500,13 +1610,13 @@ export class ServerPipelineManager {
       // Update objects.json
       try {
         const objRawText = await this.callModel(
-          reviewLedgerLlm,
+          objectsCall.llm,
           buildObjectLedgerUpdatePrompt({
             chapterNum: num,
             currentObjectsSummary: activeObjectsSummary,
             draftText,
           }),
-          'LOW',
+          objectsCall.thinking,
           true,
         );
         const objUpdates = parseObjectLedgerUpdatesJson(objRawText);

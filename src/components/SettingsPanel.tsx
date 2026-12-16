@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -19,100 +19,33 @@ import type {
   PipelineRunnerConfig,
   PipelineThinkingLevel,
   TargetWordRange,
-  PipelineStageKey,
   StepModelAssign,
   WritingProfile,
   WritingProfileQa,
 } from '../types';
+import { CellSelect } from './CellSelect';
 import {
   ALLOWED_API_KEY_ENV_VARS,
   buildDefaultProfileName,
+  canonicalJson,
   createProfilesFromProvider,
   DEFAULT_RUNNER_CONFIG,
   isValidApiKeyEnvVar,
   getModelStep,
   legacyFieldsFromProfile,
   MODEL_STEP_CATALOG,
+  PIPELINE_STAGE_NAMES,
+  PIPELINE_STAGE_ORDER,
+  PIPELINE_STAGE_STEPS,
   resolveStepAssign,
   stripProfileMeta,
-  withStageBulk,
   validateLlmBaseUrl,
 } from '../lib/pipelineLogic';
 
-const STAGE_SECTIONS: Array<{
-  stage: PipelineStageKey;
-  name: string;
-  rows: Array<{
-    no: number;
-    title: string;
-    detail: string;
-    actor: string;
-    stepId?: string;
-    other?: string;
-  }>;
-}> = [
-  {
-    stage: 'arc',
-    name: '统筹巡检',
-    rows: [
-                { no: 3, title: "计算幕间巡检是否到期", detail: "间隔到期或有未处理涌现即到期", actor: "代码" },
-                { no: 4, title: "幕间策略分流", detail: "pause 暂停 / ignore 跳过校准 / auto-calibrate 自动校准", actor: "代码", other: "幕间闸门见下方「全章校验」行" },
-                { no: 5, title: "幕间五问校准", detail: "生成校准备忘 memo", actor: "规划模型 plannerLlm", stepId: 'arc-calibrate' },
-                { no: 6, title: "保存巡检基线", detail: "记录本次巡检章节号", actor: "代码" }
-              ],
-  },
-  {
-    stage: 'card',
-    name: '出卡规划',
-    rows: [
-                { no: 0, title: "批次初始化", detail: "解析模型、运行配置与人物姓名清单", actor: "代码" },
-                { no: 1, title: "取消检查", detail: "收到取消请求则终止后续章节", actor: "代码" },
-                { no: 2, title: "读取规划状态与涌现记录", detail: "统计未处理涌现数量", actor: "代码" },
-                { no: 7, title: "读取上一章正文", detail: "取上一章正文末尾 1400 字", actor: "代码" },
-                { no: 8, title: "读取世界观摘录", detail: "取世界观前 2600 字", actor: "代码" },
-                { no: 9, title: "第一卷规划定位当前拍与下一拍", detail: "读取第一卷规划并定位拍点", actor: "代码" },
-                { no: 10, title: "读取并格式化物件账", detail: "生成活跃物件摘要", actor: "代码" },
-                { no: 11, title: "判断是否生成章节卡", detail: "full / card-only 模式，或卡为空时生成", actor: "代码" },
-                { no: 12, title: "条件备份已有章节卡", detail: "开启覆盖前备份时先备份", actor: "代码", other: "覆盖前快照开关见下方「全章校验」行" },
-                { no: 13, title: "提取已接受事实并构建提示词", detail: "提取 priorFactIds 等并组装出卡提示词", actor: "代码" },
-                { no: 14, title: "生成章节卡", detail: "按提示词生成卡面", actor: "规划模型", stepId: 'card-generate' },
-                { no: 15, title: "写入章节卡文件", detail: "把生成结果写回章节卡", actor: "代码" },
-                { no: 16, title: "第一轮机检套件", detail: "结构、依赖、禁词同步、artifact 登记；失败不阻断", actor: "机检" },
-                { no: 17, title: "卡面自省六项", detail: "五问 + 单章单 POV", actor: "规划模型 plannerLlm", stepId: 'card-self-review' },
-                { no: 18, title: "按自省结果修订章节卡", detail: "needsRevise 时修订并写回", actor: "规划模型 plannerLlm", stepId: 'card-revise' },
-                { no: 19, title: "第二轮机检套件", detail: "修订后重跑机检；失败不阻断", actor: "机检" },
-                { no: 20, title: "提取标题并更新章节记录", detail: "从卡面提取标题并更新记录", actor: "代码" },
-                { no: 21, title: "card-only 结束判定", detail: "card-only 模式到此结束本章", actor: "代码" }
-              ],
-  },
-  {
-    stage: 'draft',
-    name: '正文写作',
-    rows: [
-                { no: 22, title: "条件备份正文", detail: "开启覆盖前备份时先备份现有稿", actor: "代码" },
-                { no: 23, title: "读在场人物卡与回避词", detail: "读出场人物档案全文与不出场回避清单", actor: "代码" },
-                { no: 24, title: "正文执笔", detail: "把章节卡写成完整正文", actor: "正文写手", stepId: 'draft-write' },
-                { no: 25, title: "写入正文文件", detail: "落盘 manuscript/第一卷/第NN章.md", actor: "代码" },
-                { no: 26, title: "诊断三件套与接缝检查", detail: "POV 时序/对话形状/物件流转定位 + 章间接缝候选", actor: "机检", other: "定位非判官，信号喂给写后反省" },
-                { no: 27, title: "写后反省四问", detail: "挑阻力/重复/POV/口癖问题", actor: "正文写手", stepId: 'draft-rethink' },
-                { no: 28, title: "按反省定点微调", detail: "needsRevise 时外科修文，禁整章重写", actor: "正文写手", stepId: 'draft-revise' },
-                { no: 29, title: "verify_chapter 机检", detail: "字数硬边界 + 退役废名 + 回避词扫描", actor: "机检" },
-                { no: 30, title: "机检失败自动返修", detail: "带机检报错定点修硬指标，重检一次", actor: "正文写手", stepId: 'draft-verify-retry' }
-              ],
-  },
-  {
-    stage: 'reviewLedger',
-    name: '审校台账',
-    rows: [
-                { no: 31, title: "独立读者三问盲审", detail: "独立读者视角挑刺（判官≠写手才有效）", actor: "审校台账模型", stepId: 'review-blind' },
-                { no: 32, title: "事实摘要落盘", detail: "概括本章硬事件入 planning_state", actor: "审校台账模型", stepId: 'fact-summary' },
-                { no: 33, title: "物件账更新", detail: "抽取物件位置/持有/完好变化入 objects.json", actor: "审校台账模型", stepId: 'object-ledger' },
-                { no: 34, title: "STATUS.md 更新", detail: "刷新项目状态声明的最后更新与进度行", actor: "代码" }
-              ],
-  },
-];
-
-interface SettingsPanelProps {}
+interface SettingsPanelProps {
+  // 配置草稿与服务器上次保存的配置不一致时置真（App 用它在切页前拦截丢弃）
+  onDirtyChange?: (dirty: boolean) => void;
+}
 
 interface ProviderFormDraft {
   displayName: string;
@@ -197,22 +130,20 @@ const syncProviderConfig = (
   const activeProfileId = llmProfiles.some((p) => p.id === prev.activeProfileId)
     ? prev.activeProfileId
     : llmProfiles[0]?.id ?? prev.activeProfileId;
-  const plannerProfileId = llmProfiles.some((p) => p.id === prev.plannerProfileId)
-    ? prev.plannerProfileId
-    : '';
   return {
     ...prev,
     providers: { ...prev.providers, [providerId]: provider },
     llmProfiles,
     activeProfileId,
-    plannerProfileId,
   };
 };
 
-export const SettingsPanel: React.FC<SettingsPanelProps> = () => {
+export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onDirtyChange }) => {
   const [config, setConfig] = useState<PipelineRunnerConfig>(
     DEFAULT_RUNNER_CONFIG,
   );
+  // 服务器侧基线（canonical 序列化）。config 与它不一致＝有未保存改动。
+  const [savedSnapshot, setSavedSnapshot] = useState('');
   const [envStatuses, setEnvStatuses] = useState<EnvVarKeyStatus[]>(() =>
     ALLOWED_API_KEY_ENV_VARS.map((name) => ({ name, configured: false })),
   );
@@ -261,6 +192,19 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = () => {
         .filter(Boolean),
     [providerDraft.modelsText],
   );
+
+  // 有未保存改动＝当前草稿与服务器上次保存的基线不等（键序无关比较）。
+  const dirty = useMemo(
+    () => savedSnapshot !== '' && canonicalJson(config) !== savedSnapshot,
+    [config, savedSnapshot],
+  );
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+
+  // 不挂 beforeunload：内置浏览器（Electron）对它是静默取消卸载、不弹提示——刷新会毫无反应，关页又拦不住。
+  // 丢弃确认放在 App 的页内切页处（window.confirm 在内置浏览器里是可应答的真弹窗）。
 
   const toggleDraftModel = (modelId: string) => {
     setProviderDraft((prev) => {
@@ -427,6 +371,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = () => {
         throw new Error(data.error ?? '保存供应商失败');
       }
       setConfig(data.config);
+      setSavedSnapshot(canonicalJson(data.config));
       if (Array.isArray(data.envStatuses)) {
         setEnvStatuses(data.envStatuses);
       }
@@ -502,12 +447,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = () => {
     [config],
   );
 
-  // 方案编辑统一入口：改完方案立即桥接旧顶层字段，runner/执行台无需改造即按方案执行。
+  // 方案编辑统一入口：改完方案立即桥接顶层模式/质检字段，runner/执行台无需改造即按方案执行。
   const patchActiveProfile = (
     patch: {
       name?: string;
       steps?: { stepId: string; assign: StepModelAssign };
-      stepsBulk?: { stage: PipelineStageKey; patch: StepModelAssign };
       qa?: Partial<WritingProfileQa>;
     },
   ) => {
@@ -518,9 +462,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = () => {
         if (patch.name !== undefined) next.name = patch.name;
         if (patch.steps) {
           next.steps[patch.steps.stepId] = patch.steps.assign;
-        }
-        if (patch.stepsBulk) {
-          next.steps = withStageBulk(next, patch.stepsBulk.stage, patch.stepsBulk.patch);
         }
         if (patch.qa) next.qa = { ...next.qa, ...patch.qa };
         return next;
@@ -577,71 +518,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = () => {
         ...legacyFieldsFromProfile(remaining[0], prev),
       };
     });
-  };
-
-  const renderTemperature = (profileId: string) => {
-    const profile = config.llmProfiles.find((item) => item.id === profileId);
-    if (!profile) {
-      return <span className="text-[11px] text-slate-400">—</span>;
-    }
-    return (
-      <input
-        aria-label="温度"
-        type="number"
-        step="0.1"
-        min={0}
-        max={1.5}
-        disabled={isPipelineRunning}
-        value={profile.temperature}
-        onChange={(e) => {
-          const num = Number(e.target.value);
-          setConfig((prev) => ({
-            ...prev,
-            llmProfiles: prev.llmProfiles.map((p) =>
-              p.id === profile.id
-                ? {
-                    ...p,
-                    temperature: Number.isFinite(num)
-                      ? Math.max(0, Math.min(1.5, num))
-                      : 0.7,
-                  }
-                : p,
-            ),
-          }));
-        }}
-        className="w-16 rounded border border-slate-200 px-1.5 py-1 font-mono tabular-nums text-slate-900"
-      />
-    );
-  };
-
-  const renderMaxTokens = (profileId: string) => {
-    const profile = config.llmProfiles.find((item) => item.id === profileId);
-    if (!profile) {
-      return <span className="text-[11px] text-slate-400">—</span>;
-    }
-    return (
-      <select
-        aria-label="输出上限"
-        disabled={isPipelineRunning}
-        value={profile.maxTokens}
-        onChange={(e) =>
-          setConfig((prev) => ({
-            ...prev,
-            llmProfiles: prev.llmProfiles.map((p) =>
-              p.id === profile.id
-                ? { ...p, maxTokens: Number(e.target.value) || 8192 }
-                : p,
-            ),
-          }))
-        }
-        className="rounded border border-slate-200 bg-white px-1.5 py-1 font-mono tabular-nums text-slate-900"
-      >
-        <option value={4096}>4096</option>
-        <option value={8192}>8192</option>
-        <option value={16384}>16384</option>
-        <option value={24576}>24576</option>
-      </select>
-    );
   };
 
   const handleFetchModels = async () => {
@@ -701,6 +577,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = () => {
       if (!res.ok) throw new Error('无法读取系统模型配置');
       const data = (await res.json()) as PipelineConfigResponse;
       setConfig(data.config);
+      setSavedSnapshot(canonicalJson(data.config));
       setSelectedProfileId(data.config.activeProfileId);
       const initialProviderId =
         data.config.llmProfiles.find(
@@ -761,13 +638,10 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = () => {
         prev.activeProfileId === profileId
           ? remaining[0].id
           : prev.activeProfileId;
-      const nextPlannerId =
-        prev.plannerProfileId === profileId ? '' : prev.plannerProfileId;
       return {
         ...prev,
         llmProfiles: remaining,
         activeProfileId: nextActiveId,
-        plannerProfileId: nextPlannerId,
       };
     });
     if (selectedProfileId === profileId) {
@@ -794,6 +668,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = () => {
         throw new Error(data.error ?? '保存系统配置失败');
       }
       setConfig(data.config);
+      setSavedSnapshot(canonicalJson(data.config));
       if (!data.config.llmProfiles.some((p) => p.id === selectedProfileId)) {
         setSelectedProfileId(data.config.activeProfileId);
       }
@@ -802,7 +677,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = () => {
       }
       setNotice({
         kind: 'ok',
-        text: `已保存 ${data.config.llmProfiles.length} 个大模型配置；当前默认写手：${data.modelLabel}。`,
+        text: `已保存 ${data.config.llmProfiles.length} 个写手档案、${data.config.writingProfiles.length} 个写作方案。`,
       });
     } catch (err) {
       setNotice({
@@ -926,17 +801,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = () => {
           )
             ? prev.activeProfileId
             : llmProfiles[0]?.id ?? prev.activeProfileId;
-          const plannerProfileId = llmProfiles.some(
-            (p) => p.id === prev.plannerProfileId,
-          )
-            ? prev.plannerProfileId
-            : '';
           return {
             ...prev,
             providers: { ...prev.providers, [providerId]: provider },
             llmProfiles,
             activeProfileId,
-            plannerProfileId,
           };
         });
         setModelsNotice(null);
@@ -1026,11 +895,16 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = () => {
               多大模型写手库与写作策略
             </h1>
             <p className="text-sm leading-6 text-slate-600">
-              在这里集中维护多个大模型接口与参数档案；回到「创作工作台」时，只需直接切换不同大模型即可指派不同风格的写手或规划编辑。
+              在这里集中维护多个大模型接口与参数档案，并在「写作方案与步骤配置」里给每个模型步骤直接指派档案。
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
+            {dirty && (
+              <span className="text-xs font-medium text-amber-700">
+                有未保存的改动——点「保存全部配置」后才会对连写生效
+              </span>
+            )}
             <button
               type="submit"
               disabled={isPipelineRunning || busyAction !== null}
@@ -1095,7 +969,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = () => {
               </div>
             </div>
             <p className="pb-3 text-xs leading-5 text-slate-500">
-              选中供应商后在右侧编辑它的协议、地址、密钥与模型清单；写手在下方「写手配置」里指派。
+              选中供应商后在右侧编辑它的协议、地址、密钥与模型清单；各步骤用哪个档案在下方「写作方案与步骤配置」里指派。
             </p>
 
             <div className="divide-y divide-slate-100 border-y border-slate-200">
@@ -1223,19 +1097,19 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = () => {
                   >
                     接口协议（api）
                   </label>
-                  <select
+                  <CellSelect
                     id="detail-api"
+                    ariaLabel="接口协议（api）"
                     value={detail.api}
                     disabled={isPipelineRunning}
-                    onChange={(e) =>
-                      updateDetail({ api: e.target.value as LlmProviderType })
-                    }
-                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#1E40AF] focus:outline-none disabled:bg-slate-50"
-                  >
-                    <option value="openai-compatible">openai-completions（OpenAI 兼容）</option>
-                    <option value="gemini">gemini（Google SDK）</option>
-                    <option value="anthropic">anthropic（Messages）</option>
-                  </select>
+                    onChange={(v) => updateDetail({ api: v as LlmProviderType })}
+                    options={[
+                      { value: 'openai-compatible', label: 'openai-completions（OpenAI 兼容）' },
+                      { value: 'gemini', label: 'gemini（Google SDK）' },
+                      { value: 'anthropic', label: 'anthropic（Messages）' },
+                    ]}
+                    triggerClassName="flex w-full cursor-pointer items-center justify-between gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-sm text-slate-900 hover:bg-slate-50 focus:border-[#1E40AF] focus:outline-none disabled:bg-slate-50 disabled:text-slate-400"
+                  />
                 </div>
 
                 <div className="grid grid-cols-1 gap-1.5 md:grid-cols-[9rem_1fr] md:items-center md:gap-4">
@@ -1331,7 +1205,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = () => {
                     </div>
                   )}
                   <p className="mt-1 text-[11px] leading-4 text-slate-500">
-                    每个模型会生成一个写手档案；写手指派与参数在下方「写手配置」里设置。
+                    每个模型会生成一个写手档案；各步骤用哪个档案在下方「写作方案与步骤配置」里设置。
                   </p>
                   </div>
                 </div>
@@ -1350,48 +1224,54 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = () => {
             写作方案与步骤配置
           </h2>
           <p className="mt-3 leading-5 text-slate-500">
-            一个方案 = 一次批量写作的完整阵容与策略。每个模型步骤都直接配置具体的模型与手感参数（是什么就是什么）；大阶段行可把模型/参数一次性套用到该阶段全部步骤，套用后仍可逐步骤单独调整。改动后点「保存全部配置」生效，执行台选择方案即按此运行。
+            一个方案 = 一次批量写作的完整阵容与策略。每个模型步骤都直接配置具体的模型与手感参数（是什么就是什么）。改动后点「保存全部配置」生效，执行台选择方案即按此运行。
           </p>
 
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            <label htmlFor="writing-profile-select" className="text-xs font-medium text-slate-700">
-              当前方案
+            {(config.writingProfiles?.length ?? 0) > 1 ? (
+              <>
+                <span className="text-xs font-medium text-slate-700">当前方案</span>
+                <CellSelect
+                  ariaLabel="当前方案"
+                  disabled={isPipelineRunning}
+                  className="w-56"
+                  value={config.activeWritingProfileId ?? ''}
+                  options={(config.writingProfiles ?? []).map((p) => ({
+                    value: p.id,
+                    label: p.name,
+                  }))}
+                  onChange={(v) => switchWritingProfile(v)}
+                />
+              </>
+            ) : null}
+            <label htmlFor="writing-profile-name" className="text-xs font-medium text-slate-700">
+              方案名称
             </label>
-            <select
-              id="writing-profile-select"
-              disabled={isPipelineRunning}
-              value={config.activeWritingProfileId ?? ''}
-              onChange={(e) => switchWritingProfile(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-slate-900 focus:border-[#1E40AF] focus:outline-none"
-            >
-              {(config.writingProfiles ?? []).map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
             <input
+              id="writing-profile-name"
               value={activeWritingProfile?.name ?? ''}
               disabled={isPipelineRunning || !activeWritingProfile}
               onChange={(e) => patchActiveProfile({ name: e.target.value })}
               placeholder="方案名称"
-              className="w-44 rounded-lg border border-slate-200 px-2 py-1.5 text-slate-900 focus:border-[#1E40AF] focus:outline-none"
+              className="w-56 rounded border-0 bg-transparent px-1 py-1 text-[13px] text-slate-900 hover:bg-slate-100 focus:bg-white focus:outline-none disabled:text-slate-400"
             />
             <button
               type="button"
               disabled={isPipelineRunning || !activeWritingProfile}
               onClick={duplicateWritingProfile}
-              className="cursor-pointer rounded-lg border border-slate-200 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
             >
-              复制为新方案
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>复制为新方案</span>
             </button>
             <button
               type="button"
               disabled={isPipelineRunning || (config.writingProfiles?.length ?? 0) <= 1}
               onClick={deleteWritingProfile}
-              className="cursor-pointer rounded-lg border border-slate-200 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
             >
-              删除方案
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>删除方案</span>
             </button>
           </div>
 
@@ -1406,11 +1286,12 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = () => {
                   <th className="w-16 py-2 pr-2 font-medium">温度</th>
                   <th className="w-20 py-2 pr-2 font-medium">输出上限</th>
                   <th className="w-28 py-2 pr-2 font-medium">推理深度</th>
-                  <th className="w-24 py-2 text-center font-medium">启用</th>
                 </tr>
               </thead>
               <tbody className="align-top">
-                {STAGE_SECTIONS.map(({ stage, name, rows }) => {
+                {PIPELINE_STAGE_ORDER.map((stage) => {
+                  const rows = PIPELINE_STAGE_STEPS.filter((row) => row.stage === stage);
+                  const name = PIPELINE_STAGE_NAMES[stage];
                   return (
                     <React.Fragment key={stage}>
                       <tr className="border-b border-slate-300 bg-slate-200/80">
@@ -1447,9 +1328,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = () => {
                                 ) : null}
                               </td>
                               <td className="py-2 pr-3 text-slate-600">
-                                {row.actor}
+                                {row.actorLabel}
                               </td>
-                              <td className="py-2 pr-3 align-top text-slate-300">—</td>
                               <td className="py-2 pr-3 align-top text-slate-300">—</td>
                               <td className="py-2 pr-3 align-top text-slate-300">—</td>
                               <td className="py-2 align-top text-slate-300">—</td>
@@ -1466,7 +1346,13 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = () => {
                           maxTokens: resolved?.maxTokens ?? 8192,
                           thinking: resolved?.thinking ?? 'MEDIUM',
                         };
-                        const stepEnabled = cur?.enabled ?? true;
+                        // 盲审≠写手：判官与写手指到同一份模型档案时给软提醒（不拦保存）
+                        const writerEffectiveId =
+                          activeWritingProfile?.steps?.['draft-write']?.profileId ||
+                          config.activeProfileId;
+                        const judgeEqualsWriter =
+                          step.id === 'review-blind' &&
+                          (cur?.profileId || config.activeProfileId) === writerEffectiveId;
                         return (
                           <tr key={step.id} className="border-b border-slate-100">
                             <td className="py-2.5 pl-4 pr-3 text-right font-mono tabular-nums text-slate-500">
@@ -1480,37 +1366,31 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = () => {
                               {row.other ? (
                                 <span className="mt-0.5 block">{row.other}</span>
                               ) : null}
+                              {judgeEqualsWriter ? (
+                                <span className="mt-0.5 block text-amber-600">
+                                  判官与写手是同一个模型，盲审容易跟着写手走眼——建议在「承担模型」换一份不同供应商的档案。
+                                </span>
+                              ) : null}
                             </td>
                             <td className="py-2.5 pr-3">
-                              <select
-                                aria-label={`${step.title}模型`}
-                                disabled={isPipelineRunning}
-                                value={cur?.profileId ?? base.profileId}
-                                onChange={(e) =>
-                                  patchActiveProfile({
-                                    steps: {
-                                      stepId: step.id,
-                                      assign: {
-                                        ...base,
-                                        ...(cur ?? {}),
-                                        profileId: e.target.value,
-                                      },
-                                    },
-                                  })
-                                }
-                                className="w-full cursor-pointer border-0 bg-transparent py-1.5 pl-0 pr-6 text-slate-900 hover:bg-slate-100 focus:bg-white focus:outline-none disabled:text-slate-400"
-                              >
-                                <option value="">跟随默认主模型</option>
-                                {config.llmProfiles.map((p) => (
-                                  <option key={p.id} value={p.id}>
-                                    {p.modelId}
-                                  </option>
-                                ))}
-                              </select>
+                              <CellSelect
+                              ariaLabel={`${row.title}模型`}
+                              disabled={isPipelineRunning}
+                              value={cur?.profileId ?? base.profileId ?? ""}
+                              options={config.llmProfiles.map((p) => ({ value: p.id, label: p.modelId }))}
+                              onChange={(v) =>
+                                patchActiveProfile({
+                                  steps: {
+                                    stepId: step.id,
+                                    assign: { ...base, ...(cur ?? {}), profileId: v },
+                                  },
+                                })
+                              }
+                            />
                             </td>
                             <td className="py-2.5 pr-3">
                               <input
-                                aria-label={`${step.title}温度`}
+                                aria-label={`${row.title}温度`}
                                 type="number"
                                 step="0.1"
                                 min="0"
@@ -1531,99 +1411,50 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = () => {
                               />
                             </td>
                             <td className="py-2.5 pr-3">
-                              <select
-                                aria-label={`${step.title}输出上限`}
-                                disabled={isPipelineRunning}
-                                value={cur?.maxTokens ?? base.maxTokens}
-                                onChange={(e) =>
-                                  patchActiveProfile({
-                                    steps: {
-                                      stepId: step.id,
-                                      assign: {
-                                        ...base,
-                                        ...(cur ?? {}),
-                                        maxTokens: Number(e.target.value),
-                                      },
-                                    },
-                                  })
-                                }
-                                className="w-full cursor-pointer border-0 bg-transparent py-1.5 pl-0 pr-6 font-mono tabular-nums text-slate-900 hover:bg-slate-100 focus:bg-white focus:outline-none"
-                              >
-                                <option value="4096">4096</option>
-                                <option value="8192">8192</option>
-                                <option value="16384">16384</option>
-                                <option value="24576">24576</option>
-                              </select>
+                              <CellSelect
+                              ariaLabel={`${row.title}输出上限`}
+                              disabled={isPipelineRunning}
+                              value={String(cur?.maxTokens ?? base.maxTokens)}
+                              options={[
+                                { value: '4096', label: '4096' },
+                                { value: '8192', label: '8192' },
+                                { value: '16384', label: '16384' },
+                                { value: '24576', label: '24576' },
+                              ]}
+                              onChange={(v) =>
+                                patchActiveProfile({
+                                  steps: {
+                                    stepId: step.id,
+                                    assign: { ...base, ...(cur ?? {}), maxTokens: Number(v) },
+                                  },
+                                })
+                              }
+                            />
                             </td>
                             <td className="py-2.5 pr-3">
-                              <select
-                                aria-label={`${step.title}推理深度`}
-                                disabled={isPipelineRunning}
-                                value={cur?.thinking ?? base.thinking}
-                                onChange={(e) =>
-                                  patchActiveProfile({
-                                    steps: {
-                                      stepId: step.id,
-                                      assign: {
-                                        ...base,
-                                        ...(cur ?? {}),
-                                        thinking: e.target.value as PipelineThinkingLevel,
-                                      },
+                              <CellSelect
+                              ariaLabel={`${row.title}推理深度`}
+                              disabled={isPipelineRunning}
+                              value={cur?.thinking ?? base.thinking ?? "MEDIUM"}
+                              options={[
+                                { value: 'LOW', label: 'LOW' },
+                                { value: 'MEDIUM', label: 'MEDIUM' },
+                                { value: 'HIGH', label: 'HIGH' },
+                                { value: 'XHIGH', label: 'XHIGH' },
+                              ]}
+                              onChange={(v) =>
+                                patchActiveProfile({
+                                  steps: {
+                                    stepId: step.id,
+                                    assign: {
+                                      ...base,
+                                      ...(cur ?? {}),
+                                      thinking: v as PipelineThinkingLevel,
                                     },
-                                  })
-                                }
-                                className="w-full cursor-pointer border-0 bg-transparent py-1.5 pl-0 pr-6 text-slate-900 hover:bg-slate-100 focus:bg-white focus:outline-none"
-                              >
-                                <option value="LOW">LOW</option>
-                                <option value="MEDIUM">MEDIUM</option>
-                                <option value="HIGH">HIGH</option>
-                                <option value="XHIGH">XHIGH</option>
-                              </select>
-                            </td>
-                            <td className="py-2.5 text-center">
-                              <div className="flex items-center justify-center gap-2">
-                                {step.id === 'arc-calibrate' && (
-                                  <select
-                                    aria-label="幕间闸门"
-                                    disabled={isPipelineRunning}
-                                    value={
-                                      activeWritingProfile?.qa.arcCheckpointPolicy ??
-                                      config.arcCheckpointPolicy
-                                    }
-                                    onChange={(e) =>
-                                      patchActiveProfile({
-                                        qa: {
-                                          arcCheckpointPolicy:
-                                            e.target.value as ArcCheckpointPolicy,
-                                        },
-                                      })
-                                    }
-                                    className="cursor-pointer border-0 bg-transparent px-1 py-1 text-slate-900 hover:bg-slate-100 focus:bg-white focus:outline-none"
-                                  >
-                                    <option value="auto-calibrate">自动续推</option>
-                                    <option value="pause">到点暂停确认</option>
-                                  </select>
-                                )}
-                                <input
-                                  type="checkbox"
-                                  aria-label={`启用${step.title}`}
-                                  disabled={isPipelineRunning}
-                                  checked={stepEnabled}
-                                  onChange={(e) =>
-                                    patchActiveProfile({
-                                      steps: {
-                                        stepId: step.id,
-                                        assign: {
-                                          ...base,
-                                          ...(cur ?? {}),
-                                          enabled: e.target.checked,
-                                        },
-                                      },
-                                    })
-                                  }
-                                  className="h-3.5 w-3.5 cursor-pointer rounded border-slate-300 text-[#1E40AF]"
-                                />
-                              </div>
+                                  },
+                                })
+                              }
+                            />
                             </td>
                           </tr>
                         );
@@ -1638,36 +1469,57 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = () => {
                     全章校验
                   </td>
                   <td className="py-3 pr-3 leading-5 text-slate-600">
-                    机检、字数软目标、幕间五问巡检、覆盖前快照、失败返修
+                    机检、字数软目标、幕间闸门、覆盖前快照；软审回路（自省/反省/返修/盲审）全部必跑
                   </td>
                   <td className="py-3 pr-3 text-slate-500">
                     机检 + 各步骤模型（跟随上方指派）
                   </td>
                   <td className="py-3 pr-3 text-slate-400">—</td>
                   <td className="py-3 pr-3 text-slate-400">—</td>
-                  <td className="py-3 pr-3 text-slate-400">—</td>
                   <td className="py-3">
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-col items-start gap-1.5">
                       <label
                         htmlFor="settings-word-range"
-                        className="flex items-center gap-1 text-slate-600"
+                        className="flex items-center gap-1 whitespace-nowrap text-slate-600"
                       >
                         字数
-                        <select
-                          id="settings-word-range"
+                        <CellSelect
+                            ariaLabel="字数"
+                            disabled={isPipelineRunning}
+                            className="w-28"
+                            value={activeWritingProfile?.qa.targetWordRange ?? config.targetWordRange}
+                            options={[
+                              { value: '2400-3600', label: '2400–3600' },
+                              { value: '2800-3800', label: '2800–3800' },
+                              { value: '3500-4800', label: '3500–4800' },
+                            ]}
+                            onChange={(v) =>
+                              patchActiveProfile({ qa: { targetWordRange: v as TargetWordRange } })
+                            }
+                          />
+                      </label>
+                      <label
+                        htmlFor="settings-arc-gate"
+                        className="flex items-center gap-1 whitespace-nowrap text-slate-600"
+                      >
+                        幕间闸门
+                        <CellSelect
+                          ariaLabel="幕间闸门"
                           disabled={isPipelineRunning}
-                          value={activeWritingProfile?.qa.targetWordRange ?? config.targetWordRange}
-                          onChange={(e) =>
-                            patchActiveProfile({
-                              qa: { targetWordRange: e.target.value as TargetWordRange },
-                            })
+                          className="w-44"
+                          value={
+                            activeWritingProfile?.qa.arcCheckpointPolicy ??
+                            config.arcCheckpointPolicy
                           }
-                          className="rounded border border-slate-200 bg-white px-1.5 py-1 text-slate-900"
-                        >
-                          <option value="2400-3600">2400–3600</option>
-                          <option value="2800-3800">2800–3800</option>
-                          <option value="3500-4800">3500–4800</option>
-                        </select>
+                          options={[
+                            { value: 'auto-calibrate', label: '自动续推' },
+                            { value: 'pause', label: '到点暂停确认' },
+                            { value: 'ignore', label: '跳过（仅记录提醒）' },
+                          ]}
+                          onChange={(v) =>
+                            patchActiveProfile({ qa: { arcCheckpointPolicy: v as ArcCheckpointPolicy } })
+                          }
+                        />
                       </label>
                     </div>
                     <label className="mt-1.5 flex cursor-pointer items-center gap-1.5 text-slate-700">
@@ -1747,12 +1599,14 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = () => {
               <label htmlFor="provider-api" className="text-xs font-medium text-slate-700">
                 接口协议（api）
               </label>
-              <select
+              <CellSelect
                 id="provider-api"
+                ariaLabel="接口协议（api）"
+                className="mt-1.5 w-full"
                 value={providerDraft.api}
-                onChange={(e) =>
+                onChange={(v) =>
                   setProviderDraft((prev) => {
-                    const api = e.target.value as LlmProviderType;
+                    const api = v as LlmProviderType;
                     return {
                       ...prev,
                       api,
@@ -1760,12 +1614,13 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = () => {
                     };
                   })
                 }
-                className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#1E40AF] focus:outline-none"
-              >
-                <option value="openai-compatible">openai-completions（OpenAI 兼容）</option>
-                <option value="gemini">gemini（Google SDK）</option>
-                <option value="anthropic">anthropic（Messages）</option>
-              </select>
+                options={[
+                  { value: 'openai-compatible', label: 'openai-completions（OpenAI 兼容）' },
+                  { value: 'gemini', label: 'gemini（Google SDK）' },
+                  { value: 'anthropic', label: 'anthropic（Messages）' },
+                ]}
+                triggerClassName="flex w-full cursor-pointer items-center justify-between gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-sm text-slate-900 hover:bg-slate-50 focus:border-[#1E40AF] focus:outline-none"
+              />
             </div>
             <div className="sm:col-span-2">
               <label htmlFor="provider-base-url" className="text-xs font-medium text-slate-700">

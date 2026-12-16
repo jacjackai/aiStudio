@@ -4,14 +4,17 @@ import {
   applyObjectLedgerUpdates,
   buildCardGenerationPrompt,
   buildCardRevisePrompt,
+  buildDraftRevisePrompt,
   buildCardSelfReviewPrompt,
   buildChapterRange,
   buildDraftRethinkPrompt,
   buildDraftWritePrompt,
+  canonicalJson,
   createProfileFromPreset,
   DEFAULT_LLM_CONFIG,
   DEFAULT_RUNNER_CONFIG,
   formatLlmErrorMessage,
+  firstMissingChapter,
   formatObjectLedgerForPrompt,
   isValidApiKeyEnvVar,
   MODEL_STEP_CATALOG,
@@ -20,12 +23,11 @@ import {
   parseArcMemoJson,
   resolveStepAssign,
   resolveStepLlm,
-  withStageBulk,
+  stageModelSummaries,
   parseObjectLedgerUpdatesJson,
   parseReaderReviewSummary,
   parseRethinkJson,
   resolveProfileById,
-  resolveStageProfile,
   stripGlobalRedlinesForWriter,
   validateLlmBaseUrl,
   type WritingProfile,
@@ -56,11 +58,7 @@ test('normalizeRunnerConfig sanitizes chapter ranges, clamps batch size, and nor
   assert.equal(valid.startChapter, 12);
   assert.equal(valid.endChapter, 15);
   assert.equal(valid.mode, 'full');
-  assert.equal(valid.thinkingLevel, 'XHIGH');
   assert.equal(valid.arcCheckpointPolicy, 'pause');
-  assert.equal(valid.enableCardSelfReview, false);
-  assert.equal(valid.enableRethinkRevise, false);
-  assert.equal(valid.autoRetryOnVerifyFail, true);
   assert.equal(valid.backupBeforeOverwrite, false);
   assert.equal(valid.targetWordRange, '3500-4800');
   assert.equal(valid.activeProfileId, 'default-writer');
@@ -92,8 +90,6 @@ test('normalizeRunnerConfig sanitizes chapter ranges, clamps batch size, and nor
   assert.equal(clamped.startChapter, 20);
   assert.equal(clamped.endChapter, 20);
   assert.equal(clamped.mode, DEFAULT_RUNNER_CONFIG.mode);
-  assert.equal(clamped.thinkingLevel, DEFAULT_RUNNER_CONFIG.thinkingLevel);
-  assert.equal(clamped.enableCardSelfReview, true);
   assert.equal(clamped.backupBeforeOverwrite, true);
   assert.equal(clamped.llm.provider, DEFAULT_LLM_CONFIG.provider);
   assert.equal(clamped.llm.apiKeyEnvVar, DEFAULT_LLM_CONFIG.apiKeyEnvVar);
@@ -116,7 +112,7 @@ test('normalizeRunnerConfig sanitizes chapter ranges, clamps batch size, and nor
   assert.equal(cappedSpan.endChapter, 19);
 });
 
-test('multi-profile config supports creating multiple models and switching active writer/planner', () => {
+test('legacy top-level stage fields are ignored: profiles come from writingProfiles, bare legacy configs materialize to the active model', () => {
   const first = createProfileFromPreset('bigmodel-coding', [], {
     name: '智谱主写手',
   });
@@ -133,34 +129,49 @@ test('multi-profile config supports creating multiple models and switching activ
     enableStandaloneReaderReview: true,
     llmProfiles: [first, second, third],
     activeProfileId: first.id,
+    // 旧顶层字段：不再读取，也不落盘——方案表是唯一真源
     stageModels: {
       arc: third.id,
       card: second.id,
       draft: first.id,
       reviewLedger: third.id,
     },
+    plannerProfileId: second.id,
+    writingProfiles: [
+      {
+        id: 'p',
+        name: '显式指派',
+        workMode: 'standalone',
+        steps: {
+          'card-generate': { profileId: second.id, temperature: 0.7, maxTokens: 8192, thinking: 'MEDIUM' },
+          'review-blind': { profileId: third.id, temperature: 0.2, maxTokens: 4096, thinking: 'LOW' },
+        },
+      },
+    ],
+    activeWritingProfileId: 'p',
   });
   assert.equal(cfg.llmProfiles.length, 3);
   assert.equal(cfg.workMode, 'standalone');
   assert.equal(cfg.activeProfileId, first.id);
-  assert.equal(cfg.plannerProfileId, second.id);
   assert.equal(cfg.llm.modelId, 'glm-4.7');
-  assert.equal(resolveProfileById(cfg, cfg.activeProfileId).name, '智谱主写手');
-  assert.equal(resolveStageProfile(cfg, 'arc').presetId, 'gemini');
-  assert.equal(resolveStageProfile(cfg, 'card').name, 'DeepSeek 逻辑写手');
-  assert.equal(resolveStageProfile(cfg, 'draft').name, '智谱主写手');
-  assert.equal(resolveStageProfile(cfg, 'reviewLedger').presetId, 'gemini');
+  // 旧字段在归一化结果里不存在
+  assert.equal('stageModels' in cfg, false);
+  assert.equal('plannerProfileId' in cfg, false);
+  // 指派只认方案表：出卡=DeepSeek、盲审=Gemini、执笔=物化为当前主模型
+  assert.equal(resolveStepLlm(cfg, 'card-generate')!.llm.id, second.id);
+  assert.equal(resolveStepLlm(cfg, 'review-blind')!.llm.id, third.id);
+  assert.equal(resolveStepLlm(cfg, 'draft-write')!.llm.id, first.id);
 
-  const singleModelCfg = normalizeRunnerConfig({
-    llmProfiles: [first],
-    activeProfileId: first.id,
-    stageModels: { arc: 'nonexistent', card: 'nonexistent' },
+  // 连 writingProfiles 都没有的最老配置：全部步骤物化为当时主模型（旧 stageModels 不再参与）
+  const bareLegacyCfg = normalizeRunnerConfig({
+    llmProfiles: [first, second],
+    activeProfileId: second.id,
+    stageModels: { arc: 'nonexistent', card: 'nonexistent', draft: first.id },
   });
-  assert.equal(singleModelCfg.workMode, 'collaborative');
-  assert.equal(resolveStageProfile(singleModelCfg, 'arc').id, first.id);
-  assert.equal(resolveStageProfile(singleModelCfg, 'card').id, first.id);
-  assert.equal(resolveStageProfile(singleModelCfg, 'draft').id, first.id);
-  assert.equal(resolveStageProfile(singleModelCfg, 'reviewLedger').id, first.id);
+  assert.equal(bareLegacyCfg.workMode, 'collaborative');
+  for (const step of MODEL_STEP_CATALOG) {
+    assert.equal(resolveStepLlm(bareLegacyCfg, step.id)!.llm.id, second.id);
+  }
 });
 
 test('validateLlmBaseUrl allows public HTTPS hosts and blocks SSRF targets', () => {
@@ -284,6 +295,8 @@ test('upgraded card, self-review, draft, and rethink prompts enforce single-POV,
     forbidNames: ['伊莲'],
     arcMemo: '',
     allCharacterNames: ['孙可可', '魏铭'],
+    characterProfiles: '孙可可档案全文片段：左前臂缝合后吊在三角巾内',
+    recentChapterBriefs: '- 第11章　两路险着｜场景发动机：双线并进',
     priorFactIds: ['F011'],
     activeObjectsSummary: '- [O03] 半截金属管',
   });
@@ -291,6 +304,29 @@ test('upgraded card, self-review, draft, and rethink prompts enforce single-POV,
   assert.match(cardPrompt, /严禁写进非 POV 角色的内心活动/);
   assert.match(cardPrompt, /1\. 全书常驻：〈废名旧名清单〉/);
   assert.match(cardPrompt, /严禁自行把它替换成具体名字/);
+  // 出卡喂料带在场人物卡全文（人物状态衔接参考）
+  assert.match(cardPrompt, /在场人物档案全文/);
+  assert.match(cardPrompt, /左前臂缝合后吊在三角巾内/);
+  // 出卡喂料带近几章脉络（看见最近几步棋，防重复设梗）
+  assert.match(cardPrompt, /近几章脉络/);
+  assert.match(cardPrompt, /第11章　两路险着｜场景发动机：双线并进/);
+  // 未检出在场人物时给兜底指引，不留空白段
+  const fallbackPrompt = buildCardGenerationPrompt({
+    chapterNum: '13',
+    beatHint: '拍13',
+    prevFactSummary: 'x',
+    prevChapterEnding: 'y',
+    worldAnchorSnippet: 'z',
+    forbidNames: [],
+    arcMemo: '',
+    allCharacterNames: ['孙可可'],
+    characterProfiles: '',
+    recentChapterBriefs: '',
+    priorFactIds: [],
+    activeObjectsSummary: '',
+  });
+  assert.match(fallbackPrompt, /未检出明确在场人物/);
+  assert.match(fallbackPrompt, /本卷开篇，暂无前章/);
   const redlineSection = cardPrompt.slice(cardPrompt.indexOf('## 红线'));
   assert.ok(!redlineSection.includes('1. 全书常驻：伊莲'));
 
@@ -315,8 +351,14 @@ test('upgraded card, self-review, draft, and rethink prompts enforce single-POV,
     issues: ['缺少前置条件'],
     plan: '补写点火源头',
     forbidNames: ['伊莲'],
+    prevChapterEnding: '发车！',
+    activeObjectsSummary: '- [O03] 半截金属管',
+    nextBeatHint: '下一拍 13 雪线之外',
   });
   assert.match(cardRevisePrompt, /红线段第 1 行「全书常驻：…」整行按原文保留/);
+  assert.match(cardRevisePrompt, /发车！/);
+  assert.match(cardRevisePrompt, /\[O03\] 半截金属管/);
+  assert.match(cardRevisePrompt, /下一拍 13 雪线之外/);
 
   const draftPrompt = buildDraftWritePrompt({
     chapterNum: '12',
@@ -360,6 +402,23 @@ test('upgraded card, self-review, draft, and rethink prompts enforce single-POV,
   });
   assert.match(rethinkPrompt, /单 POV 与卡面必满足核对/);
   assert.match(rethinkPrompt, /对话形状：22轮/);
+
+  const draftRevisePrompt = buildDraftRevisePrompt({
+    chapterNum: '12',
+    draftText: '正文内容',
+    rethinkIssues: ['POV 越界'],
+    rethinkPlan: '删掉非 POV 内心描写',
+    forbidNames: ['伊莲'],
+    absentKeywords: ['罗医生'],
+    targetWordRange: '2800-3800',
+    cardMarkdown: '# 第12章　大门关死',
+    prevChapterEnding: '发车！',
+    activeObjectsSummary: '- [O03] 半截金属管',
+  });
+  assert.match(draftRevisePrompt, /# 第12章　大门关死/);
+  assert.match(draftRevisePrompt, /发车！/);
+  assert.match(draftRevisePrompt, /\[O03\] 半截金属管/);
+  assert.match(draftRevisePrompt, /严禁重写整章/);
 });
 
 test('formatLlmErrorMessage explains missing env var, bad URL, and auth/quota errors clearly', () => {
@@ -412,22 +471,46 @@ test('isValidApiKeyEnvVar accepts multi-account Secrets names and rejects unsafe
   assert.equal(isValidApiKeyEnvVar('BIGMODEL_API_KEY=bad'), false);
 });
 
-test('PIPELINE_STAGE_STEPS covers all 4 macro stages with contiguous 0..33 step indices', async () => {
-  const { PIPELINE_STAGE_STEPS } = await import('./pipelineLogic');
-  assert.equal(PIPELINE_STAGE_STEPS.length, 34);
-  PIPELINE_STAGE_STEPS.forEach((step, idx) => {
-    assert.equal(step.no, idx);
+test('PIPELINE_STAGE_STEPS is the single 35-step source used by the settings table', async () => {
+  const { PIPELINE_STAGE_STEPS, PIPELINE_STAGE_ORDER, PIPELINE_STAGE_NAMES, MODEL_STEP_CATALOG } =
+    await import('./pipelineLogic');
+  assert.equal(PIPELINE_STAGE_STEPS.length, 35);
+  // 编号 0..34 各出现一次（3–6 幕间巡检挂在统筹段，0–2 批次初始化挂在出卡段展示）
+  const nos = PIPELINE_STAGE_STEPS.map((s) => s.no).sort((a, b) => a - b);
+  assert.deepEqual(nos, Array.from({ length: 35 }, (_, i) => i));
+  for (const step of PIPELINE_STAGE_STEPS) {
     assert.ok(step.title.trim().length > 0);
     assert.ok(step.detail.trim().length > 0);
-  });
+    assert.ok(step.actorLabel.trim().length > 0);
+  }
   const counts = new Map<string, number>();
   for (const step of PIPELINE_STAGE_STEPS) {
     counts.set(step.stage, (counts.get(step.stage) ?? 0) + 1);
   }
-  assert.equal(counts.get('arc'), 7);
-  assert.equal(counts.get('card'), 15);
-  assert.equal(counts.get('draft'), 8);
+  assert.equal(counts.get('arc'), 4);
+  assert.equal(counts.get('card'), 18);
+  assert.equal(counts.get('draft'), 9);
   assert.equal(counts.get('reviewLedger'), 4);
+
+  // 四个大阶段都有名称与展示顺序
+  assert.deepEqual(PIPELINE_STAGE_ORDER, ['arc', 'card', 'draft', 'reviewLedger']);
+  for (const stage of PIPELINE_STAGE_ORDER) {
+    assert.ok(PIPELINE_STAGE_NAMES[stage].trim().length > 0);
+  }
+
+  // 表内 stepId 与模型步骤目录一一对应，不得出现目录外的 id
+  const catalogIds = new Set(MODEL_STEP_CATALOG.map((s) => s.id));
+  const tableIds = PIPELINE_STAGE_STEPS.filter((s) => s.stepId).map((s) => s.stepId as string);
+  assert.equal(tableIds.length, catalogIds.size);
+  for (const id of tableIds) {
+    assert.ok(catalogIds.has(id), `步骤表引用了目录外的 stepId: ${id}`);
+  }
+  // 步骤名字只存总表一份：目录每个 stepId 都能在表里查到非空名字（读屏标签用表名）
+  for (const id of catalogIds) {
+    const row = PIPELINE_STAGE_STEPS.find((s) => s.stepId === id);
+    assert.ok(row, `目录 stepId ${id} 在 35 步表中无对应行`);
+    assert.ok(row.title.trim().length > 0);
+  }
 });
 
 test('step catalog is complete and resolveStepAssign reads concrete per-step values', () => {
@@ -467,29 +550,6 @@ test('step catalog is complete and resolveStepAssign reads concrete per-step val
   assert.equal(resolveStepAssign(profile, 'nonexistent-step'), null);
 });
 
-test('withStageBulk applies a patch to all steps of one stage only', () => {
-  const base = normalizeRunnerConfig({
-    stageModels: { card: 'agnes-1', reviewLedger: 'judge-b' },
-    llmProfiles: [
-      { id: 'agnes-1', name: 'agnes flash', provider: 'openai-compatible', modelId: 'agnes-3.0-flash', baseUrl: 'https://apihub.agnes-ai.com/v1', apiKeyEnvVar: 'CUSTOM_LLM_API_KEY' },
-      { id: 'judge-b', name: 'judge', provider: 'openai-compatible', modelId: 'judge-model', baseUrl: 'https://example.com/v1', apiKeyEnvVar: 'CUSTOM_LLM_API_KEY' },
-    ],
-  });
-  const profile = base.writingProfiles[0];
-  const patched = withStageBulk(profile, 'card', { profileId: 'judge-b' });
-  assert.equal(patched['card-generate']?.profileId, 'judge-b');
-  assert.equal(patched['card-self-review']?.profileId, 'judge-b');
-  assert.equal(patched['card-revise']?.profileId, 'judge-b');
-  // 其他阶段不受影响
-  assert.equal(patched['review-blind']?.profileId, 'judge-b');
-  assert.equal(patched['draft-write']?.profileId, '');
-  // 批量只改指定字段，各步骤自己的温度保持原值
-  assert.equal(
-    patched['card-generate']?.temperature,
-    profile.steps?.['card-generate']?.temperature,
-  );
-});
-
 test('legacy config migrates into a concrete per-step profile', () => {
   const legacy = normalizeRunnerConfig({
     startChapter: 13,
@@ -498,6 +558,7 @@ test('legacy config migrates into a concrete per-step profile', () => {
     workMode: 'standalone',
     enableCardSelfReview: false,
     autoRetryOnVerifyFail: false,
+    // 旧顶层 stageModels：不再读取——迁移后全部步骤物化为当时的主模型
     stageModels: { card: 'agnes-1', reviewLedger: 'judge-b' },
     llmProfiles: [
       { id: 'agnes-1', name: 'agnes flash', provider: 'openai-compatible', modelId: 'agnes-3.0-flash', baseUrl: 'https://apihub.agnes-ai.com/v1', apiKeyEnvVar: 'CUSTOM_LLM_API_KEY' },
@@ -508,25 +569,31 @@ test('legacy config migrates into a concrete per-step profile', () => {
   assert.equal(legacy.writingProfiles[0].id, 'default-migrated');
   assert.equal(legacy.writingProfiles[0].workMode, 'standalone');
   const steps = legacy.writingProfiles[0].steps;
+  // 旧字段不参与：card/reviewLedger 指派被忽略，全表物化为 activeProfileId = agnes-1
   assert.equal(steps['card-generate']?.profileId, 'agnes-1');
   assert.equal(steps['card-revise']?.profileId, 'agnes-1');
-  assert.equal(steps['review-blind']?.profileId, 'judge-b');
-  assert.equal(steps['fact-summary']?.profileId, 'judge-b');
-  // 跟主步骤：profileId 空 = 默认主模型，参数用目录推荐
-  assert.equal(steps['draft-write']?.profileId, '');
+  assert.equal(steps['review-blind']?.profileId, 'agnes-1');
+  assert.equal(steps['fact-summary']?.profileId, 'agnes-1');
+  // 未指派步骤物化为当时的主模型（activeProfileId = 第一个档案 agnes-1），参数用目录推荐
+  assert.equal(steps['draft-write']?.profileId, 'agnes-1');
   assert.equal(steps['draft-write']?.temperature, 0.8);
-  // 旧顶层开关迁移为步骤 enabled
-  assert.equal(steps['card-self-review']?.enabled, false);
-  assert.equal(steps['draft-verify-retry']?.enabled, false);
-  assert.equal(steps['draft-write']?.enabled, true);
+  // 全表无任何间接引用：11 步 profileId 全部非空
+  for (const step of Object.values(steps)) {
+    assert.notEqual(step?.profileId, '');
+  }
+  // 软审回路不再有开关：所有步骤一律必跑，enabled 字段已退役
+  assert.equal('enabled' in (steps['card-self-review'] ?? {}), false);
+  assert.equal('enabled' in (steps['draft-verify-retry'] ?? {}), false);
   assert.equal(legacy.activeWritingProfileId, 'default-migrated');
 
   const blind = resolveStepLlm(legacy, 'review-blind')!;
-  assert.equal(blind.llm.id, 'judge-b');
+  assert.equal(blind.llm.id, 'agnes-1');
   assert.equal(blind.llm.temperature, 0.2);
+  assert.equal(blind.thinking, 'LOW');
   const write = resolveStepLlm(legacy, 'draft-write')!;
   assert.equal(write.llm.id, 'agnes-1');
   assert.equal(write.llm.temperature, 0.8);
+  assert.equal(write.thinking, 'HIGH');
 });
 
 test('explicit profiles normalize with concrete steps, clamp params, and drop retired step ids', () => {
@@ -565,4 +632,120 @@ test('explicit profiles normalize with concrete steps, clamp params, and drop re
   // qa 里已不含步骤开关——开关在步骤 enabled 上
   assert.equal('cardSelfReview' in withProfiles.writingProfiles[0].qa, false);
   assert.equal(withProfiles.writingProfiles[0].steps['draft-write']?.temperature, 0.9);
+});
+
+test('dangling step assignments are materialized to the active profile instead of silently falling back at run time', () => {
+  const cfg = normalizeRunnerConfig({
+    startChapter: 13,
+    endChapter: 13,
+    mode: 'full',
+    workMode: 'standalone',
+    activeProfileId: 'agnes-1',
+    llmProfiles: [
+      { id: 'agnes-1', name: 'agnes flash', provider: 'openai-compatible', modelId: 'agnes-3.0-flash', baseUrl: 'https://apihub.agnes-ai.com/v1', apiKeyEnvVar: 'CUSTOM_LLM_API_KEY' },
+      { id: 'judge-b', name: 'judge', provider: 'openai-compatible', modelId: 'judge-model', baseUrl: 'https://example.com/v1', apiKeyEnvVar: 'CUSTOM_LLM_API_KEY' },
+    ],
+    writingProfiles: [
+      {
+        id: 'p',
+        name: '悬空指派',
+        workMode: 'standalone',
+        steps: {
+          // 指向档案库里不存在的 id
+          'card-generate': { profileId: 'ghost-profile', temperature: 0.7, maxTokens: 8192, thinking: 'MEDIUM' },
+          'review-blind': { profileId: 'judge-b', temperature: 0.2, maxTokens: 4096, thinking: 'LOW' },
+        },
+      },
+    ],
+    activeWritingProfileId: 'p',
+  });
+  const steps = cfg.writingProfiles[0].steps;
+  // 悬空指派物化为当前主模型；有效指派原样保留
+  assert.equal(steps['card-generate']?.profileId, 'agnes-1');
+  assert.equal(steps['review-blind']?.profileId, 'judge-b');
+  // 表上显示的 = runner 实际解析到的
+  assert.equal(resolveStepLlm(cfg, 'card-generate')!.llm.id, 'agnes-1');
+  assert.equal(resolveStepLlm(cfg, 'review-blind')!.llm.id, 'judge-b');
+});
+
+test('canonicalJson is key-order independent and value sensitive (basis of the unsaved-changes check)', () => {
+  // 键序不同、内容相同 → 视为相等
+  assert.equal(
+    canonicalJson({ a: 1, b: { x: [1, 2], y: 's' } }),
+    canonicalJson({ b: { y: 's', x: [1, 2] }, a: 1 }),
+  );
+  // 值不同 → 不等
+  assert.notEqual(
+    canonicalJson({ a: 1 }),
+    canonicalJson({ a: 2 }),
+  );
+  // undefined 字段与缺失等价（草稿展开可能引入 undefined 键）
+  assert.equal(
+    canonicalJson({ a: 1, b: undefined }),
+    canonicalJson({ a: 1 }),
+  );
+  // 数组顺序敏感（步骤表顺序是内容）
+  assert.notEqual(
+    canonicalJson([1, 2]),
+    canonicalJson([2, 1]),
+  );
+});
+
+test('stageModelSummaries collects distinct models of every model step per stage (mixed stages surface both)', () => {
+  const cfg = normalizeRunnerConfig({
+    startChapter: 13,
+    endChapter: 13,
+    mode: 'full',
+    workMode: 'standalone',
+    llmProfiles: [
+      { id: 'agnes-1', name: 'agnes flash', provider: 'openai-compatible', modelId: 'agnes-3.0-flash', baseUrl: 'https://apihub.agnes-ai.com/v1', apiKeyEnvVar: 'AGNES_API_KEY' },
+      { id: 'judge-b', name: 'judge', provider: 'openai-compatible', modelId: 'judge-model', baseUrl: 'https://example.com/v1', apiKeyEnvVar: 'CUSTOM_LLM_API_KEY' },
+    ],
+    writingProfiles: [
+      {
+        id: 'p',
+        name: '混合阶段',
+        workMode: 'standalone',
+        steps: {
+          // 审校台账阶段混用两家：盲审 judge、事实摘要 agnes
+          'review-blind': { profileId: 'judge-b', temperature: 0.2, maxTokens: 4096, thinking: 'LOW' },
+          'fact-summary': { profileId: 'agnes-1', temperature: 0.3, maxTokens: 4096, thinking: 'LOW' },
+        },
+      },
+    ],
+    activeWritingProfileId: 'p',
+  });
+  const summary = stageModelSummaries(cfg);
+  // 单模型的阶段＝该阶段全部模型步骤共用的那家
+  assert.deepEqual(summary.arc, ['agnes-3.0-flash']);
+  assert.deepEqual(summary.card, ['agnes-3.0-flash']);
+  assert.deepEqual(summary.draft, ['agnes-3.0-flash']);
+  // 混合阶段按步骤表顺序列出两家，摘要不再只报主步骤
+  assert.deepEqual(summary.reviewLedger, ['judge-model', 'agnes-3.0-flash']);
+});
+
+test('recardChapter sanitizes to 1-99 or 0 (single-chapter forced recard in draft-only mode)', () => {
+  assert.equal(normalizeRunnerConfig({ recardChapter: 13 }).recardChapter, 13);
+  assert.equal(normalizeRunnerConfig({ recardChapter: 1 }).recardChapter, 1);
+  assert.equal(normalizeRunnerConfig({ recardChapter: 99 }).recardChapter, 99);
+  assert.equal(normalizeRunnerConfig({ recardChapter: 0 }).recardChapter, 0);
+  assert.equal(normalizeRunnerConfig({}).recardChapter, 0);
+  assert.equal(normalizeRunnerConfig({ recardChapter: 'abc' }).recardChapter, 0);
+  assert.equal(normalizeRunnerConfig({ recardChapter: 120 }).recardChapter, 0);
+  assert.equal(normalizeRunnerConfig({ recardChapter: 12.5 }).recardChapter, 0);
+});
+
+test('firstMissingChapter finds the next chapter to write from existing drafts', () => {
+  // 真实项目形状：01–12 全有正文 → 该写 13
+  assert.equal(firstMissingChapter([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]), 13);
+  // 开篇
+  assert.equal(firstMissingChapter([]), 1);
+  // 中间有洞就停在洞上（洞前的章视为已完成）
+  assert.equal(firstMissingChapter([1, 2, 4, 5]), 3);
+  // 第 1 章都没有
+  assert.equal(firstMissingChapter([2, 3]), 1);
+  // 非法值忽略
+  assert.equal(firstMissingChapter([1, 0, -2, 3.5, 4]), 2);
+  // 1–99 全满：返回 100（超出可填上限，由调用方钳到 99）
+  assert.equal(firstMissingChapter(Array.from({ length: 99 }, (_, i) => i + 1)), 100);
 });

@@ -12,7 +12,6 @@ import type {
   PipelineStageKey,
   PipelineThinkingLevel,
   PipelineWorkMode,
-  StageModelAssignments,
   StepModelAssign,
   TargetWordRange,
   WritingProfile,
@@ -178,17 +177,11 @@ export const DEFAULT_RUNNER_CONFIG: PipelineRunnerConfig = {
   endChapter: 15,
   mode: 'full',
   workMode: 'collaborative',
-  thinkingLevel: 'HIGH',
   arcCheckpointPolicy: 'auto-calibrate',
-  enableCardSelfReview: true,
-  enableRethinkRevise: true,
-  enableStandaloneReaderReview: true,
-  autoRetryOnVerifyFail: true,
   backupBeforeOverwrite: true,
   targetWordRange: '2800-3800',
   activeProfileId: DEFAULT_LLM_PROFILE.id,
-  plannerProfileId: '',
-  stageModels: {},
+  recardChapter: 0,
   writingProfiles: [],
   activeWritingProfileId: '',
   llmProfiles: [{ ...DEFAULT_LLM_PROFILE }],
@@ -487,36 +480,6 @@ export function resolveProfileById(
   };
 }
 
-export function resolveStageProfile(
-  config: Pick<
-    PipelineRunnerConfig,
-    'llmProfiles' | 'activeProfileId' | 'plannerProfileId' | 'stageModels' | 'llm'
-  >,
-  stage: PipelineStageKey,
-): LlmModelProfile {
-  const profiles = config.llmProfiles ?? [];
-  if (profiles.length <= 1) {
-    return resolveProfileById(config, config.activeProfileId);
-  }
-  const sm = config.stageModels ?? {};
-  let candidateId = '';
-  switch (stage) {
-    case 'arc':
-      candidateId = sm.arc || sm.card || config.plannerProfileId || '';
-      break;
-    case 'card':
-      candidateId = sm.card || config.plannerProfileId || '';
-      break;
-    case 'draft':
-      candidateId = sm.draft || '';
-      break;
-    case 'reviewLedger':
-      candidateId = sm.reviewLedger || '';
-      break;
-  }
-  return resolveProfileById(config, candidateId || config.activeProfileId);
-}
-
 export function buildProvidersFromProfiles(
   profiles: LlmModelProfile[],
 ): Record<string, LlmProviderConfig> {
@@ -604,7 +567,6 @@ function normalizeProviderEntries(
 export interface ModelStepDef {
   id: string;
   stage: PipelineStageKey; // 所属大阶段（也是继承父级）
-  title: string;
   description: string;
   recommended: {
     temperature: number;
@@ -617,77 +579,66 @@ export const MODEL_STEP_CATALOG: ModelStepDef[] = [
   {
     id: 'arc-calibrate',
     stage: 'arc',
-    title: '幕间五问校准',
     description: '周期或涌现触发的宏观纠偏备忘',
     recommended: { temperature: 0.6, maxTokens: 8192, thinking: 'MEDIUM' },
   },
   {
     id: 'card-generate',
     stage: 'card',
-    title: '生成章节卡',
     description: '按拍点与前置事实产出章节卡',
     recommended: { temperature: 0.7, maxTokens: 8192, thinking: 'MEDIUM' },
   },
   {
     id: 'card-self-review',
     stage: 'card',
-    title: '卡面自省六项',
     description: '出卡后挑因果/物件/POV 洞（挑刺要冷静）',
     recommended: { temperature: 0.3, maxTokens: 4096, thinking: 'HIGH' },
   },
   {
     id: 'card-revise',
     stage: 'card',
-    title: '卡面修订',
     description: '按自省结论外科修卡',
     recommended: { temperature: 0.6, maxTokens: 8192, thinking: 'MEDIUM' },
   },
   {
     id: 'draft-write',
     stage: 'draft',
-    title: '正文执笔',
     description: '把章节卡写成完整正文',
     recommended: { temperature: 0.8, maxTokens: 8192, thinking: 'HIGH' },
   },
   {
     id: 'draft-rethink',
     stage: 'draft',
-    title: '写后反省四问',
     description: '挑阻力/重复/POV/口癖问题',
     recommended: { temperature: 0.3, maxTokens: 4096, thinking: 'HIGH' },
   },
   {
     id: 'draft-revise',
     stage: 'draft',
-    title: '写后定点微调',
     description: '按反省结论外科修文，禁整章重写',
     recommended: { temperature: 0.6, maxTokens: 8192, thinking: 'MEDIUM' },
   },
   {
     id: 'draft-verify-retry',
     stage: 'draft',
-    title: '机检失败返修',
     description: '带机检报错定点修字数/禁词硬指标',
     recommended: { temperature: 0.4, maxTokens: 8192, thinking: 'MEDIUM' },
   },
   {
     id: 'review-blind',
     stage: 'reviewLedger',
-    title: '读者三问盲审',
     description: '独立读者视角挑刺（判官≠写手才有效）',
     recommended: { temperature: 0.2, maxTokens: 4096, thinking: 'LOW' },
   },
   {
     id: 'fact-summary',
     stage: 'reviewLedger',
-    title: '事实摘要',
     description: '概括本章硬事件入 planning_state（要收敛）',
     recommended: { temperature: 0.3, maxTokens: 4096, thinking: 'LOW' },
   },
   {
     id: 'object-ledger',
     stage: 'reviewLedger',
-    title: '物件账更新',
     description: '抽取物件位置/持有/完好变化',
     recommended: { temperature: 0.3, maxTokens: 4096, thinking: 'LOW' },
   },
@@ -703,11 +654,10 @@ export type { WritingProfile, WritingProfileQa, StepModelAssign } from '../types
 
 export interface ResolvedStepAssign {
   def: ModelStepDef;
-  profileId: string; // '' = 跟随默认主模型
+  profileId: string; // 正常恒非空（物化保证）；'' 仅作旧数据兜底，解析时回落主模型
   temperature: number;
   maxTokens: number;
   thinking: PipelineThinkingLevel;
-  enabled: boolean;
   source: 'step' | 'stage' | 'recommended';
 }
 
@@ -725,40 +675,11 @@ export function resolveStepAssign(
     temperature: base.temperature ?? def.recommended.temperature,
     maxTokens: base.maxTokens ?? def.recommended.maxTokens,
     thinking: base.thinking ?? def.recommended.thinking,
-    enabled: base.enabled ?? true,
     source: profile?.steps?.[stepId] ? 'step' : 'recommended',
   };
 }
 
-// 每个大阶段的主步骤（桥接旧 stageModels 单模型字段时用它的指派）。
-export const STAGE_PRIMARY_STEP: Record<PipelineStageKey, string> = {
-  arc: 'arc-calibrate',
-  card: 'card-generate',
-  draft: 'draft-write',
-  reviewLedger: 'review-blind',
-};
-
-// 大阶段批量套用：把 patch 应用到该阶段全部步骤（undefined 字段跳过），返回新 steps。
-export function withStageBulk(
-  profile: WritingProfile,
-  stage: PipelineStageKey,
-  patch: StepModelAssign,
-): WritingProfile['steps'] {
-  const steps = { ...(profile.steps ?? {}) };
-  for (const step of MODEL_STEP_CATALOG) {
-    if (step.stage !== stage) continue;
-    const cur = steps[step.id] ?? {};
-    const next: StepModelAssign = { ...cur };
-    if (patch.profileId !== undefined) next.profileId = patch.profileId;
-    if (patch.temperature !== undefined) next.temperature = patch.temperature;
-    if (patch.maxTokens !== undefined) next.maxTokens = patch.maxTokens;
-    if (patch.thinking !== undefined) next.thinking = patch.thinking;
-    steps[step.id] = next;
-  }
-  return steps;
-}
-
-// 步骤级最终模型：指派档案（空 = 跟主），该步骤的手感参数覆盖在档案值之上。
+// 步骤级最终模型：指派档案（经 normalizeRunnerConfig 物化后一定非空；'' 只是未归一化旧数据直调时的兜底），该步骤的手感参数覆盖在档案值之上。
 // 步骤参数是唯一真源——模型档案库的温度/上限在这里被步骤值压掉。
 export function resolveStepLlm(
   config: Pick<
@@ -787,8 +708,7 @@ export function resolveStepLlm(
   };
 }
 
-// 方案 → 旧顶层字段的桥接：让尚未改造的消费方（runner/执行台旧逻辑）
-// 在方案切换后立即按新方案执行。stepOverrides 不参与桥接（后端改造后直读方案）。
+// 方案 → 顶层质检/模式字段的桥接：方案切换后这些顶层字段立即跟随（连写的模式与全章校验仍读顶层）。
 export function legacyFieldsFromProfile(
   profile: WritingProfile | undefined,
   fallback: Pick<
@@ -796,43 +716,20 @@ export function legacyFieldsFromProfile(
     | 'workMode'
     | 'targetWordRange'
     | 'arcCheckpointPolicy'
-    | 'enableCardSelfReview'
-    | 'enableRethinkRevise'
-    | 'enableStandaloneReaderReview'
-    | 'autoRetryOnVerifyFail'
     | 'backupBeforeOverwrite'
   >,
 ): Pick<
   PipelineRunnerConfig,
   | 'workMode'
-  | 'stageModels'
-  | 'plannerProfileId'
   | 'targetWordRange'
   | 'arcCheckpointPolicy'
-  | 'enableCardSelfReview'
-  | 'enableRethinkRevise'
-  | 'enableStandaloneReaderReview'
-  | 'autoRetryOnVerifyFail'
   | 'backupBeforeOverwrite'
 > {
-  const st = profile?.steps ?? {};
   const qa = profile?.qa;
-  const enabled = (stepId: string) => st[stepId]?.enabled !== false;
   return {
     workMode: profile?.workMode ?? fallback.workMode,
-    stageModels: {
-      arc: st[STAGE_PRIMARY_STEP.arc]?.profileId,
-      card: st[STAGE_PRIMARY_STEP.card]?.profileId,
-      draft: st[STAGE_PRIMARY_STEP.draft]?.profileId,
-      reviewLedger: st[STAGE_PRIMARY_STEP.reviewLedger]?.profileId,
-    },
-    plannerProfileId: st[STAGE_PRIMARY_STEP.card]?.profileId ?? '',
     targetWordRange: qa?.targetWordRange ?? fallback.targetWordRange,
     arcCheckpointPolicy: qa?.arcCheckpointPolicy ?? fallback.arcCheckpointPolicy,
-    enableCardSelfReview: enabled('card-self-review'),
-    enableRethinkRevise: enabled('draft-rethink'),
-    enableStandaloneReaderReview: enabled('review-blind'),
-    autoRetryOnVerifyFail: enabled('draft-verify-retry'),
     backupBeforeOverwrite: qa?.backupBeforeOverwrite ?? fallback.backupBeforeOverwrite,
   };
 }
@@ -842,7 +739,7 @@ function normalizeStepAssign(raw: unknown): StepModelAssign | undefined {
   const r = raw as Record<string, unknown>;
   const out: StepModelAssign = {};
   if (typeof r.profileId === 'string') {
-    out.profileId = r.profileId.trim().slice(0, 64); // 空串 = 跟随默认主模型，显式保留
+    out.profileId = r.profileId.trim().slice(0, 64); // 空串由上层物化为当时的主模型
   }
   const t = Number(r.temperature);
   if (Number.isFinite(t)) {
@@ -854,9 +751,6 @@ function normalizeStepAssign(raw: unknown): StepModelAssign | undefined {
   }
   if (VALID_THINKING.includes(r.thinking as PipelineThinkingLevel)) {
     out.thinking = r.thinking as PipelineThinkingLevel;
-  }
-  if (typeof r.enabled === 'boolean') {
-    out.enabled = r.enabled;
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }
@@ -888,7 +782,7 @@ export function normalizeWritingProfile(
   index: number,
   usedIds: Set<string>,
   fallbackQa: WritingProfileQa,
-  legacyFlags?: Record<string, boolean>,
+  fallbackProfileId = '',
 ): WritingProfile {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const rawId = typeof r.id === 'string' ? r.id.trim().replace(/[^a-zA-Z0-9_-]/g, '') : '';
@@ -919,35 +813,18 @@ export function normalizeWritingProfile(
   for (const step of MODEL_STEP_CATALOG) {
     const own = normalizeStepAssign(rawSteps[step.id]);
     if (own) {
-      steps[step.id] = { ...own, enabled: own.enabled ?? true };
+      // 空/缺省 profileId 物化为当时的主模型——表上不留任何间接引用
+      steps[step.id] = { ...own, profileId: own.profileId || fallbackProfileId };
       continue;
     }
     const stageBase = normalizeStepAssign(rawStages[step.stage]);
     const override = normalizeStepAssign(rawOverrides[step.id]);
-    // 物化路径直接构造（空 profileId = 跟随默认主模型，显式保留）
     steps[step.id] = {
-      profileId: override?.profileId ?? stageBase?.profileId ?? '',
+      profileId: override?.profileId || stageBase?.profileId || fallbackProfileId,
       temperature: override?.temperature ?? stageBase?.temperature ?? step.recommended.temperature,
       maxTokens: override?.maxTokens ?? stageBase?.maxTokens ?? step.recommended.maxTokens,
       thinking: override?.thinking ?? stageBase?.thinking ?? step.recommended.thinking,
-      enabled: override?.enabled ?? true,
     };
-  }
-
-  // 旧顶层开关显式迁移：四个可开关步骤的 enabled 以旗标为准
-  if (legacyFlags) {
-    for (const [stepId, flag] of Object.entries(legacyFlags)) {
-      const step = getModelStep(stepId);
-      if (!step) continue;
-      const cur = steps[stepId];
-      steps[stepId] = {
-        profileId: cur?.profileId ?? '',
-        temperature: cur?.temperature ?? step.recommended.temperature,
-        maxTokens: cur?.maxTokens ?? step.recommended.maxTokens,
-        thinking: cur?.thinking ?? step.recommended.thinking,
-        enabled: flag,
-      };
-    }
   }
 
   return {
@@ -959,20 +836,16 @@ export function normalizeWritingProfile(
   };
 }
 
-// 旧配置（stageModels + plannerProfileId + 顶层质检开关）→ 初始方案，迁移零损失。
-export function synthesizeWritingProfileFromLegacy(
-  opts: {
-    workMode: PipelineWorkMode;
-    stageModels: StageModelAssignments;
-    activeProfileId: string;
-    qa: WritingProfileQa;
-  },
-): WritingProfile {
+// 旧配置（无 writingProfiles 的顶层字段）→ 初始方案：全部模型步骤物化为当时的主模型。
+export function synthesizeWritingProfileFromLegacy(opts: {
+  workMode: PipelineWorkMode;
+  activeProfileId: string;
+  qa: WritingProfileQa;
+}): WritingProfile {
   const steps: WritingProfile['steps'] = {};
   for (const step of MODEL_STEP_CATALOG) {
-    const pid = opts.stageModels[step.stage];
     steps[step.id] = {
-      profileId: pid ?? '',
+      profileId: opts.activeProfileId,
       temperature: step.recommended.temperature,
       maxTokens: step.recommended.maxTokens,
       thinking: step.recommended.thinking,
@@ -991,17 +864,17 @@ function normalizeWritingProfiles(
   raw: unknown,
   fallbackProfile: WritingProfile,
   fallbackQa: WritingProfileQa,
-  legacyFlags?: Record<string, boolean>,
+  fallbackProfileId = '',
 ): WritingProfile[] {
   const usedIds = new Set<string>();
   if (Array.isArray(raw) && raw.length > 0) {
     const list = raw.slice(0, 20).map((item, idx) =>
-      normalizeWritingProfile(item, idx, usedIds, fallbackQa),
+      normalizeWritingProfile(item, idx, usedIds, fallbackQa, fallbackProfileId),
     );
     if (list.length > 0) return list;
   }
   return [
-    normalizeWritingProfile(fallbackProfile, 0, usedIds, fallbackQa, legacyFlags),
+    normalizeWritingProfile(fallbackProfile, 0, usedIds, fallbackQa, fallbackProfileId),
   ];
 }
 
@@ -1034,15 +907,16 @@ export function normalizeRunnerConfig(
     ? (r.mode as PipelineMode)
     : DEFAULT_RUNNER_CONFIG.mode;
 
+  // 「重出卡章号」：1–99 的整数生效，其他（缺省/0/乱填）一律归 0 = 不重出
+  const parsedRecard = Number((r as { recardChapter?: unknown }).recardChapter);
+  const recardChapter =
+    Number.isInteger(parsedRecard) && parsedRecard >= 1 && parsedRecard <= 99
+      ? parsedRecard
+      : 0;
+
   const workMode = VALID_WORK_MODES.includes(r.workMode as PipelineWorkMode)
     ? (r.workMode as PipelineWorkMode)
     : DEFAULT_RUNNER_CONFIG.workMode;
-
-  const thinkingLevel = VALID_THINKING.includes(
-    r.thinkingLevel as PipelineThinkingLevel,
-  )
-    ? (r.thinkingLevel as PipelineThinkingLevel)
-    : DEFAULT_RUNNER_CONFIG.thinkingLevel;
 
   const arcCheckpointPolicy = VALID_POLICIES.includes(
     r.arcCheckpointPolicy as ArcCheckpointPolicy,
@@ -1089,28 +963,7 @@ export function normalizeRunnerConfig(
   const activeProfileId = activeProfile.id;
 
   const validIdSet = new Set(llmProfiles.map((p) => p.id));
-  const pickStageId = (val: unknown): string => {
-    const id = typeof val === 'string' ? val.trim() : '';
-    return id && validIdSet.has(id) ? id : '';
-  };
 
-  const rawPlannerId = pickStageId(r.plannerProfileId);
-  const rawStageModels =
-    r.stageModels && typeof r.stageModels === 'object'
-      ? (r.stageModels as Record<string, unknown>)
-      : {};
-
-  const stageModels: StageModelAssignments = {};
-  const arcId = pickStageId(rawStageModels.arc);
-  const cardId = pickStageId(rawStageModels.card) || rawPlannerId;
-  const draftId = pickStageId(rawStageModels.draft);
-  const reviewLedgerId = pickStageId(rawStageModels.reviewLedger);
-  if (arcId) stageModels.arc = arcId;
-  if (cardId) stageModels.card = cardId;
-  if (draftId) stageModels.draft = draftId;
-  if (reviewLedgerId) stageModels.reviewLedger = reviewLedgerId;
-
-  const plannerProfileId = cardId || '';
   const llm = stripProfileMeta(activeProfile);
 
   const legacyQa: WritingProfileQa = {
@@ -1121,31 +974,25 @@ export function normalizeRunnerConfig(
         : DEFAULT_RUNNER_CONFIG.backupBeforeOverwrite,
     arcCheckpointPolicy,
   };
-  const rrec = r as Record<string, unknown>;
-  const flagOf = (key: string): boolean =>
-    typeof rrec[key] === 'boolean'
-      ? (rrec[key] as boolean)
-      : (DEFAULT_RUNNER_CONFIG[key as 'enableCardSelfReview'] as boolean);
-  const legacyFlags =
-    Array.isArray(r.writingProfiles) && r.writingProfiles.length > 0
-      ? undefined
-      : {
-          'card-self-review': flagOf('enableCardSelfReview'),
-          'draft-rethink': flagOf('enableRethinkRevise'),
-          'review-blind': flagOf('enableStandaloneReaderReview'),
-          'draft-verify-retry': flagOf('autoRetryOnVerifyFail'),
-        };
   const writingProfiles = normalizeWritingProfiles(
     r.writingProfiles,
     synthesizeWritingProfileFromLegacy({
       workMode,
-      stageModels,
       activeProfileId,
       qa: legacyQa,
     }),
     legacyQa,
-    legacyFlags,
+    activeProfileId,
   );
+  // 指向已不存在档案的步骤同样物化为当前主模型——表上不留悬空指派，也不靠运行时暗地回落
+  for (const profile of writingProfiles) {
+    for (const step of MODEL_STEP_CATALOG) {
+      const assign = profile.steps[step.id];
+      if (assign?.profileId && !validIdSet.has(assign.profileId)) {
+        assign.profileId = activeProfileId;
+      }
+    }
+  }
   const activeWritingProfileId = writingProfiles.some(
     (p) => p.id === r.activeWritingProfileId,
   )
@@ -1157,29 +1004,11 @@ export function normalizeRunnerConfig(
     endChapter,
     mode,
     workMode,
-    thinkingLevel,
     arcCheckpointPolicy,
-    enableCardSelfReview:
-      typeof r.enableCardSelfReview === 'boolean'
-        ? r.enableCardSelfReview
-        : DEFAULT_RUNNER_CONFIG.enableCardSelfReview,
-    enableRethinkRevise:
-      typeof r.enableRethinkRevise === 'boolean'
-        ? r.enableRethinkRevise
-        : DEFAULT_RUNNER_CONFIG.enableRethinkRevise,
-    enableStandaloneReaderReview:
-      typeof r.enableStandaloneReaderReview === 'boolean'
-        ? r.enableStandaloneReaderReview
-        : DEFAULT_RUNNER_CONFIG.enableStandaloneReaderReview,
-    autoRetryOnVerifyFail:
-      typeof r.autoRetryOnVerifyFail === 'boolean'
-        ? r.autoRetryOnVerifyFail
-        : DEFAULT_RUNNER_CONFIG.autoRetryOnVerifyFail,
     backupBeforeOverwrite: legacyQa.backupBeforeOverwrite,
     targetWordRange,
     activeProfileId,
-    plannerProfileId,
-    stageModels,
+    recardChapter,
     writingProfiles,
     activeWritingProfileId,
     llmProfiles,
@@ -1457,7 +1286,7 @@ export function formatLlmErrorMessage(err: unknown): string {
     const envVar = msg.startsWith('MISSING_API_KEY:')
       ? msg.slice('MISSING_API_KEY:'.length).trim() || 'GEMINI_API_KEY'
       : 'GEMINI_API_KEY';
-    return `环境尚未注入 ${envVar}，请在 AI Studio 右上角「Settings > Secrets」添加该环境变量后重试。`;
+    return `环境尚未注入 ${envVar}：去「系统配置」页选中对应供应商，在「密钥」框填写并保存（会写入本机 .env），再重试。`;
   }
   if (msg.startsWith('INVALID_BASE_URL:')) {
     return msg.slice('INVALID_BASE_URL:'.length).trim();
@@ -1477,7 +1306,7 @@ export function formatLlmErrorMessage(err: unknown): string {
     msg.includes('401') ||
     msg.includes('403')
   ) {
-    return '当前接口密钥无效或权限不足，请检查「Settings > Secrets」中对应的密钥配置。';
+    return '当前接口密钥无效或权限不足：请到「系统配置」页核对该供应商的密钥。';
   }
   if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429')) {
     return '模型接口请求达到配额上限 (429)，请稍后重试或切换其他模型/密钥。';
@@ -1525,6 +1354,8 @@ export function buildCardGenerationPrompt(params: {
   forbidNames: string[];
   arcMemo: string;
   allCharacterNames: string[];
+  characterProfiles: string;
+  recentChapterBriefs: string;
   priorFactIds: string[];
   activeObjectsSummary?: string;
 }): string {
@@ -1569,8 +1400,12 @@ export function buildCardGenerationPrompt(params: {
 ${params.beatHint}
 - 上一章核心事实摘要：
 ${params.prevFactSummary}
+- 近几章脉络（最近 4 章各自的标题与场景发动机；避免重复设梗、接住未收伏笔）：
+${params.recentChapterBriefs || '（本卷开篇，暂无前章）'}
 - 上一章正文结尾片段（须严丝合缝承接人物位置、伤势、手中物件）：
 ${params.prevChapterEnding}
+- 在场人物档案全文（人物状态衔接的参考：伤势、持有物件、彼此处境；出场仍须唯一 POV）：
+${params.characterProfiles || '（未检出明确在场人物，请按「人物档案集=」指针自行核对人物档案）'}
 - 当前活跃关键物件账（位置/持有者/完好度必须无缝承接）：
 ${params.activeObjectsSummary || '（暂无活跃跨章物件登记）'}
 ${params.arcMemo ? `- 本轮幕间巡检纠偏备忘（务必吃入《规划依据》）：\n${params.arcMemo}\n` : ''}
@@ -1625,12 +1460,23 @@ export function buildCardRevisePrompt(params: {
   issues: string[];
   plan: string;
   forbidNames: string[];
+  prevChapterEnding: string;
+  activeObjectsSummary: string;
+  nextBeatHint: string;
 }): string {
   return `请根据「卡面自省五问」指出的问题，外科微调第 ${params.chapterNum} 章章节卡，只修补因果破洞、物件承接或非 POV 视角越界，保留其余有效设计。
 
 ## 必须修复的问题
 ${params.issues.map((item, idx) => `${idx + 1}. ${item}`).join('\n')}
 ${params.plan ? `\n修订方案：${params.plan}` : ''}
+
+## 修复对照参照（每处修改都必须落回这三样事实）
+- 上一章正文结尾（承接人物位置、伤势、手中物件）：
+${params.prevChapterEnding}
+- 当前活跃关键物件账（位置/持有者/完好度必须无缝承接）：
+${params.activeObjectsSummary}
+- 下一拍规划参考（不得提前用掉下一拍的物件/伤，也不得漏掉本章必须交出的接口）：
+${params.nextBeatHint}
 
 ## 格式底线（不可破坏）
 - 保留首行 \`# 第${params.chapterNum}章　标题\` 与第二行完整 \`<!-- planning-dependencies: ... -->\` 注释块。
@@ -1778,6 +1624,9 @@ export function buildDraftRevisePrompt(params: {
   forbidNames: string[];
   absentKeywords: string[];
   targetWordRange: TargetWordRange;
+  cardMarkdown: string;
+  prevChapterEnding: string;
+  activeObjectsSummary: string;
 }): string {
   const verifyFixLine = params.verifyErrorOutput
     ? `- 彻底清除上方机检指出的废名/禁词命中（全书废名：${params.forbidNames.join('、')}）。\n`
@@ -1793,6 +1642,14 @@ export function buildDraftRevisePrompt(params: {
 ${params.rethinkIssues.length > 0 ? params.rethinkIssues.map((s, i) => `${i + 1}. ${s}`).join('\n') : '无内容问题'}
 ${params.rethinkPlan ? `\n微调方案：${params.rethinkPlan}` : ''}
 ${params.verifyErrorOutput ? `\n## 机械校验报错（必须彻底消除）\n${params.verifyErrorOutput}` : ''}
+
+## 修复对照参照（每处修改都必须落回这三样事实）
+- 本章章节卡（红线、梗概与 POV 指派以卡为准）：
+${params.cardMarkdown}
+- 上一章正文结尾（前后接缝必须严丝合缝承接人物位置、伤势、手中物件）：
+${params.prevChapterEnding}
+- 当前活跃关键物件账（位置/持有者/完好度不得写矛盾）：
+${params.activeObjectsSummary}
 
 ## 必须守住的硬底线
 - 保持首行 \`# 第${params.chapterNum}章　标题\`，中文全角引号「」；去空白字数保持在 **${params.targetWordRange}**（硬区间 2000–5200）。
@@ -1888,308 +1745,127 @@ export function parseReaderReviewSummary(rawText: string): string {
   return `独立读者盲审：${cleaned.slice(0, 140) || '已完成'}`;
 }
 
-export type PipelineStepActor = 'code' | 'check' | 'stage-model';
+export type PipelineStepActorKey = 'code' | 'check' | 'model';
 
 export interface PipelineStepDescriptor {
   no: number;
   stage: PipelineStageKey;
   title: string;
   detail: string;
-  actor: PipelineStepActor;
+  actorKey: PipelineStepActorKey;
   actorLabel: string;
-  condition?: string;
+  // 该行对应的模型步骤目录 id（MODEL_STEP_CATALOG）
+  stepId?: string;
+  // 附注（开关位置、信号去向等一行说明）
+  other?: string;
 }
 
+// 全流水线 35 步唯一真源（设置页步骤表直接渲染此表）。
+// 编号 = runner 源码执行顺序；0–2 属批次初始化（挂在出卡段展示），3–6 属幕间巡检。
 export const PIPELINE_STAGE_STEPS: PipelineStepDescriptor[] = [
-  // 阶段一：卷级统筹与幕间校准（0–6）
-  {
-    no: 0,
-    stage: 'arc',
-    title: '批次初始化',
-    detail: '解析四阶段模型配置、正文禁词与人物姓名清单',
-    actor: 'code',
-    actorLabel: '代码',
-  },
-  {
-    no: 1,
-    stage: 'arc',
-    title: '取消检查',
-    detail: '收到取消请求则终止后续章节推进',
-    actor: 'code',
-    actorLabel: '代码',
-  },
-  {
-    no: 2,
-    stage: 'arc',
-    title: '读取规划状态与涌现记录',
-    detail: '读取已确认事实并统计未处理涌现数量',
-    actor: 'code',
-    actorLabel: '代码',
-  },
-  {
-    no: 3,
-    stage: 'arc',
-    title: '计算幕间巡检是否到期',
-    detail: '间隔到期或存在未处理涌现即触发校准节点',
-    actor: 'code',
-    actorLabel: '代码',
-  },
-  {
-    no: 4,
-    stage: 'arc',
-    title: '幕间策略分流',
-    detail: '按协同/独立模式分流：暂停等待、跳过校准或自动校准',
-    actor: 'code',
-    actorLabel: '代码',
-    condition: '受「幕间闸门」与工作模式控制',
-  },
-  {
-    no: 5,
-    stage: 'arc',
-    title: '幕间五问校准',
-    detail: '结合近期事实与全卷规划生成跨章纠偏备忘 memo',
-    actor: 'stage-model',
-    actorLabel: '阶段一模型',
-    condition: '到达巡检节点时调用',
-  },
-  {
-    no: 6,
-    stage: 'arc',
-    title: '保存巡检基线',
-    detail: '更新 last_arc_checkpoint_chapter 与校准备忘',
-    actor: 'code',
-    actorLabel: '代码',
-  },
+  // 统筹巡检（幕间闸门与五问校准）
+  { no: 3, stage: 'arc', title: '计算幕间巡检是否到期', detail: '间隔到期或有未处理涌现即到期', actorKey: 'code', actorLabel: '代码' },
+  { no: 4, stage: 'arc', title: '幕间策略分流', detail: 'pause 暂停 / ignore 跳过校准 / auto-calibrate 自动校准', actorKey: 'code', actorLabel: '代码', other: '幕间闸门见下方「全章校验」行' },
+  { no: 5, stage: 'arc', title: '幕间五问校准', detail: '生成校准备忘 memo', actorKey: 'model', actorLabel: '规划模型', stepId: 'arc-calibrate' },
+  { no: 6, stage: 'arc', title: '保存巡检基线', detail: '记录本次巡检章节号', actorKey: 'code', actorLabel: '代码' },
 
-  // 阶段二：章节规划与卡面审修（7–21）
-  {
-    no: 7,
-    stage: 'card',
-    title: '读取上一章正文',
-    detail: '取上一章正文末尾 1400 字作接缝语境',
-    actor: 'code',
-    actorLabel: '代码',
-  },
-  {
-    no: 8,
-    stage: 'card',
-    title: '读取世界观摘录',
-    detail: '取世界观设定前 2600 字物质底盘锚点',
-    actor: 'code',
-    actorLabel: '代码',
-  },
-  {
-    no: 9,
-    stage: 'card',
-    title: '第一卷规划定位当前拍与下一拍',
-    detail: '读取第一卷规划并解析承重拍点提示',
-    actor: 'code',
-    actorLabel: '代码',
-  },
-  {
-    no: 10,
-    stage: 'card',
-    title: '读取并格式化物件账',
-    detail: '读取 objects.json 生成当前活跃物件摘要',
-    actor: 'code',
-    actorLabel: '代码',
-  },
-  {
-    no: 11,
-    stage: 'card',
-    title: '判断是否生成章节卡',
-    detail: 'full / card-only 模式，或章节卡为空时触发出卡',
-    actor: 'code',
-    actorLabel: '代码',
-  },
-  {
-    no: 12,
-    stage: 'card',
-    title: '条件备份已有章节卡',
-    detail: '开启覆盖前备份时先写入 .history 快照',
-    actor: 'code',
-    actorLabel: '代码',
-    condition: '受「覆盖前保留快照」控制',
-  },
-  {
-    no: 13,
-    stage: 'card',
-    title: '提取已接受事实并构建提示词',
-    detail: '提取 priorFactIds 等依赖事实并组装出卡提示词',
-    actor: 'code',
-    actorLabel: '代码',
-  },
-  {
-    no: 14,
-    stage: 'card',
-    title: '生成章节卡',
-    detail: '按提示词生成标准四节结构与红线占位符章节卡',
-    actor: 'stage-model',
-    actorLabel: '阶段二模型',
-  },
-  {
-    no: 15,
-    stage: 'card',
-    title: '写入章节卡文件',
-    detail: '把生成结果写回 outline/章节卡/第NN章.md',
-    actor: 'code',
-    actorLabel: '代码',
-  },
-  {
-    no: 16,
-    stage: 'card',
-    title: '第一轮四道卡检套件',
-    detail: '结构、规划依赖、废名常量同步与 artifact 登记；失败记入诊断不阻断',
-    actor: 'check',
-    actorLabel: '代码机检',
-  },
-  {
-    no: 17,
-    stage: 'card',
-    title: '卡面自省六项',
-    detail: '自省五问 + 单章单 POV 核查，返回修订意见',
-    actor: 'stage-model',
-    actorLabel: '阶段二模型',
-    condition: '受「启用卡面自省」控制',
-  },
-  {
-    no: 18,
-    stage: 'card',
-    title: '按自省结果修订章节卡',
-    detail: 'needsRevise 时修补卡面并强制保留废名红线行',
-    actor: 'stage-model',
-    actorLabel: '阶段二模型',
-    condition: '受「启用卡面自省」控制',
-  },
-  {
-    no: 19,
-    stage: 'card',
-    title: '第二轮四道卡检套件',
-    detail: '修订写回后重跑四道卡检；失败记入诊断不阻断',
-    actor: 'check',
-    actorLabel: '代码机检',
-  },
-  {
-    no: 20,
-    stage: 'card',
-    title: '提取标题并更新章节记录',
-    detail: '从卡面提取标题并更新本批执行状态',
-    actor: 'code',
-    actorLabel: '代码',
-  },
-  {
-    no: 21,
-    stage: 'card',
-    title: 'card-only 结束判定',
-    detail: '仅批量出卡模式到此结束本章，不进入正文阶段',
-    actor: 'code',
-    actorLabel: '代码',
-    condition: '仅 card-only 模式触发',
-  },
+  // 出卡规划（含批次初始化 0–2）
+  { no: 0, stage: 'card', title: '批次初始化', detail: '解析模型、运行配置与人物姓名清单', actorKey: 'code', actorLabel: '代码' },
+  { no: 1, stage: 'card', title: '取消检查', detail: '收到取消请求则终止后续章节', actorKey: 'code', actorLabel: '代码' },
+  { no: 2, stage: 'card', title: '读取规划状态与涌现记录', detail: '统计未处理涌现数量', actorKey: 'code', actorLabel: '代码' },
+  { no: 7, stage: 'card', title: '读取上一章正文', detail: '取上一章正文末尾 1400 字', actorKey: 'code', actorLabel: '代码' },
+  { no: 8, stage: 'card', title: '读取世界观', detail: '读世界观全文（质感锚点、口吻、季节余波一并喂给模型）', actorKey: 'code', actorLabel: '代码' },
+  { no: 9, stage: 'card', title: '第一卷规划定位当前拍与下一拍', detail: '读取第一卷规划并定位拍点', actorKey: 'code', actorLabel: '代码' },
+  { no: 10, stage: 'card', title: '读取并格式化物件账', detail: '生成活跃物件摘要', actorKey: 'code', actorLabel: '代码' },
+  { no: 11, stage: 'card', title: '判断是否生成章节卡', detail: 'full / card-only 模式，或卡为空时生成', actorKey: 'code', actorLabel: '代码' },
+  { no: 12, stage: 'card', title: '条件备份已有章节卡', detail: '开启覆盖前备份时先备份', actorKey: 'code', actorLabel: '代码', other: '覆盖前快照开关见下方「全章校验」行' },
+  { no: 13, stage: 'card', title: '提取已接受事实并构建提示词', detail: '提取 priorFactIds、近几章脉络与在场人物卡全文并组装出卡提示词', actorKey: 'code', actorLabel: '代码' },
+  { no: 14, stage: 'card', title: '生成章节卡', detail: '按提示词生成卡面', actorKey: 'model', actorLabel: '规划模型', stepId: 'card-generate' },
+  { no: 15, stage: 'card', title: '写入章节卡文件', detail: '把生成结果写回章节卡', actorKey: 'code', actorLabel: '代码' },
+  { no: 16, stage: 'card', title: '卡面定型与第一轮卡检', detail: '填常量、同步回避词、登记 planning_state，再跑结构/依赖卡检；未过不写正文', actorKey: 'check', actorLabel: '机检' },
+  { no: 17, stage: 'card', title: '卡面自省六项', detail: '五问 + 单章单 POV', actorKey: 'model', actorLabel: '规划模型 plannerLlm', stepId: 'card-self-review' },
+  { no: 18, stage: 'card', title: '按自省结果修订章节卡', detail: 'needsRevise 时修订并写回', actorKey: 'model', actorLabel: '规划模型 plannerLlm', stepId: 'card-revise' },
+  { no: 19, stage: 'card', title: '第二轮卡检', detail: '修订后重跑卡检；仍未过＝卡面闸门拦停待复核', actorKey: 'check', actorLabel: '机检' },
+  { no: 20, stage: 'card', title: '提取标题并更新章节记录', detail: '从卡面提取标题并更新记录', actorKey: 'code', actorLabel: '代码' },
+  { no: 21, stage: 'card', title: 'card-only 结束判定', detail: 'card-only 模式到此结束本章', actorKey: 'code', actorLabel: '代码' },
 
-  // 阶段三：正文热写与微调返修（22–29）
-  {
-    no: 22,
-    stage: 'draft',
-    title: '条件备份已有正文',
-    detail: '开启覆盖前备份时保存旧正文到 .history 快照',
-    actor: 'code',
-    actorLabel: '代码',
-    condition: '受「覆盖前保留快照」控制',
-  },
-  {
-    no: 23,
-    stage: 'draft',
-    title: '装载在场人卡与缺席关键词',
-    detail: '提取出场角色档案、单 POV 与不出场回避词单',
-    actor: 'code',
-    actorLabel: '代码',
-  },
-  {
-    no: 24,
-    stage: 'draft',
-    title: '独立热写正文',
-    detail: '组装全量语境并一次性生成单章正文初稿',
-    actor: 'stage-model',
-    actorLabel: '阶段三模型',
-  },
-  {
-    no: 25,
-    stage: 'draft',
-    title: '写入正文并跑写前定位线索',
-    detail: '生成字数、跨章接缝、对话形态、POV 序与物件线索',
-    actor: 'check',
-    actorLabel: '代码机检',
-  },
-  {
-    no: 26,
-    stage: 'draft',
-    title: '写后反省四问与 POV 核对',
-    detail: '结合定位线索审查阻力、声线差异、节奏与单 POV 边界',
-    actor: 'stage-model',
-    actorLabel: '阶段三模型',
-    condition: '受「写后反省四问」控制',
-  },
-  {
-    no: 27,
-    stage: 'draft',
-    title: '按反省定点微调',
-    detail: 'needsRevise 时局部外科微调并写回正文（严禁整章重写）',
-    actor: 'stage-model',
-    actorLabel: '阶段三模型',
-    condition: '受「写后反省四问」控制',
-  },
-  {
-    no: 28,
-    stage: 'draft',
-    title: '全套正文硬闸门机检',
-    detail: '调用 verify_chapter.py 校验去空白字数、废名与回避词',
-    actor: 'check',
-    actorLabel: '代码机检',
-  },
-  {
-    no: 29,
-    stage: 'draft',
-    title: '机检未过自动返修与终检定位',
-    detail: '未过硬闸门时带报错自动返修一次并刷新终检定位报告',
-    actor: 'stage-model',
-    actorLabel: '阶段三模型',
-    condition: '受「机检未过自动返修」控制',
-  },
+  // 正文写作
+  { no: 22, stage: 'draft', title: '条件备份正文', detail: '开启覆盖前备份时先备份现有稿', actorKey: 'code', actorLabel: '代码' },
+  { no: 23, stage: 'draft', title: '读在场人物卡与回避词', detail: '读出场人物档案全文与不出场回避清单', actorKey: 'code', actorLabel: '代码' },
+  { no: 24, stage: 'draft', title: '正文执笔', detail: '把章节卡写成完整正文', actorKey: 'model', actorLabel: '正文写手', stepId: 'draft-write' },
+  { no: 25, stage: 'draft', title: '写入正文文件', detail: '落盘 manuscript/第一卷/第NN章.md', actorKey: 'code', actorLabel: '代码' },
+  { no: 26, stage: 'draft', title: '诊断三件套与接缝检查', detail: 'POV 时序/对话形状/物件流转定位 + 章间接缝候选', actorKey: 'check', actorLabel: '机检', other: '定位非判官，信号喂给写后反省' },
+  { no: 27, stage: 'draft', title: '写后反省四问', detail: '挑阻力/重复/POV/口癖问题', actorKey: 'model', actorLabel: '正文写手', stepId: 'draft-rethink' },
+  { no: 28, stage: 'draft', title: '按反省定点微调', detail: 'needsRevise 时外科修文，禁整章重写', actorKey: 'model', actorLabel: '正文写手', stepId: 'draft-revise' },
+  { no: 29, stage: 'draft', title: 'verify_chapter 机检', detail: '字数硬边界 + 退役废名 + 回避词扫描', actorKey: 'check', actorLabel: '机检' },
+  { no: 30, stage: 'draft', title: '机检失败自动返修', detail: '带机检报错定点修硬指标，重检一次', actorKey: 'model', actorLabel: '正文写手', stepId: 'draft-verify-retry' },
 
-  // 阶段四：读审与台账沉淀（30–33）
-  {
-    no: 30,
-    stage: 'reviewLedger',
-    title: '独立读者三问盲审',
-    detail: '脱离作者视角审查顺滑度、人物活人感与章末钩子',
-    actor: 'stage-model',
-    actorLabel: '阶段四模型',
-    condition: '仅「独立模式」且开启盲审时执行',
-  },
-  {
-    no: 31,
-    stage: 'reviewLedger',
-    title: '沉淀章末事实与规划状态',
-    detail: '提炼 Fxxx 事件摘要写入 planning_state.json 与 artifacts',
-    actor: 'stage-model',
-    actorLabel: '阶段四模型',
-  },
-  {
-    no: 32,
-    stage: 'reviewLedger',
-    title: '更新物件流转台账',
-    detail: '抽取位置/持有者/损耗变更更新 ledger/objects.json',
-    actor: 'stage-model',
-    actorLabel: '阶段四模型',
-  },
-  {
-    no: 33,
-    stage: 'reviewLedger',
-    title: '同步项目状态文档',
-    detail: '更新 STATUS.md 当前章进度并标记本章完成',
-    actor: 'code',
-    actorLabel: '代码',
-  },
+  // 审校台账
+  { no: 31, stage: 'reviewLedger', title: '独立读者三问盲审', detail: '独立读者视角挑刺（判官≠写手才有效）', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'review-blind' },
+  { no: 32, stage: 'reviewLedger', title: '事实摘要落盘', detail: '概括本章硬事件入 planning_state', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'fact-summary' },
+  { no: 33, stage: 'reviewLedger', title: '物件账更新', detail: '抽取物件位置/持有/完好变化入 objects.json', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'object-ledger' },
+  { no: 34, stage: 'reviewLedger', title: 'STATUS.md 更新', detail: '刷新项目状态声明的最后更新与进度行', actorKey: 'code', actorLabel: '代码' },
 ];
+
+// 步骤表的大阶段展示顺序与名称（设置页与目录共用）
+export const PIPELINE_STAGE_ORDER: PipelineStageKey[] = ['arc', 'card', 'draft', 'reviewLedger'];
+
+export const PIPELINE_STAGE_NAMES: Record<PipelineStageKey, string> = {
+  arc: '统筹巡检',
+  card: '出卡规划',
+  draft: '正文写作',
+  reviewLedger: '审校台账',
+};
+
+// 执行台「四阶段分工」摘要：按阶段收齐方案里全部模型步骤的档案，去重（按步骤表顺序）。
+// 同阶段内换了模型时返回多项，界面用「+」连接——摘要必须与逐步骤指派一致，不说谎。
+export function stageModelSummaries(
+  config: Pick<
+    PipelineRunnerConfig,
+    'llmProfiles' | 'activeProfileId' | 'llm' | 'writingProfiles' | 'activeWritingProfileId'
+  >,
+): Record<PipelineStageKey, string[]> {
+  const out = {} as Record<PipelineStageKey, string[]>;
+  for (const stage of PIPELINE_STAGE_ORDER) out[stage] = [];
+  const seen = new Map<PipelineStageKey, Set<string>>(
+    PIPELINE_STAGE_ORDER.map((stage) => [stage, new Set<string>()]),
+  );
+  for (const row of PIPELINE_STAGE_STEPS) {
+    if (row.actorKey !== 'model' || !row.stepId) continue;
+    const modelId = resolveStepLlm(config, row.stepId)?.llm.modelId;
+    if (!modelId) continue;
+    const set = seen.get(row.stage);
+    if (!set || set.has(modelId)) continue;
+    set.add(modelId);
+    out[row.stage].push(modelId);
+  }
+  return out;
+}
+
+// 稳定序列化：对象键递归按字典序排序。用于「配置改没改」的比较（键序无关、值敏感）。
+export function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map((v) => canonicalJson(v)).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const rows = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`);
+    return `{${rows.join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+// 进度推断：已有正文的章里，从第 1 章数起第一个空缺的章＝当前该写的章。
+// 有洞就停在洞上（洞前的章视为已完成），起始章应该从这里开始。
+export function firstMissingChapter(existingDraftChapters: number[]): number {
+  const have = new Set(
+    existingDraftChapters.filter(
+      (n) => Number.isInteger(n) && n >= 1 && n <= 99,
+    ),
+  );
+  for (let n = 1; n <= 99; n += 1) {
+    if (!have.has(n)) return n;
+  }
+  return 100; // 1–99 全有正文：超出可填上限，由调用方钳到 99
+}
 

@@ -3,20 +3,11 @@
   "endChapter": 15,
   "mode": "full",
   "workMode": "standalone",
-  "thinkingLevel": "HIGH",
   "arcCheckpointPolicy": "auto-calibrate",
-  "enableCardSelfReview": true,
-  "enableRethinkRevise": true,
-  "enableStandaloneReaderReview": true,
-  "autoRetryOnVerifyFail": true,
   "backupBeforeOverwrite": true,
   "targetWordRange": "2800-3800",
   "activeProfileId": "agnes-agnes-3-0-flash",
-  "plannerProfileId": "agnes-agnes-3-0-flash",
-  "stageModels": {
-    "card": "agnes-agnes-3-0-flash",
-    "reviewLedger": "bigmodel-glm-5-4"
-  },
+  "recardChapter": 0,
   "writingProfiles": [
     {
       "id": "default-migrated",
@@ -24,7 +15,7 @@
       "workMode": "standalone",
       "steps": {
         "arc-calibrate": {
-          "profileId": "",
+          "profileId": "agnes-agnes-3-0-flash",
           "temperature": 0.6,
           "maxTokens": 8192,
           "thinking": "MEDIUM"
@@ -48,25 +39,25 @@
           "thinking": "MEDIUM"
         },
         "draft-write": {
-          "profileId": "",
+          "profileId": "agnes-agnes-3-0-flash",
           "temperature": 0.8,
           "maxTokens": 8192,
           "thinking": "HIGH"
         },
         "draft-rethink": {
-          "profileId": "",
+          "profileId": "bigmodel-glm-5-3-flash",
           "temperature": 0.3,
           "maxTokens": 4096,
           "thinking": "HIGH"
         },
         "draft-revise": {
-          "profileId": "",
+          "profileId": "agnes-agnes-3-0-flash",
           "temperature": 0.6,
           "maxTokens": 8192,
           "thinking": "MEDIUM"
         },
         "draft-verify-retry": {
-          "profileId": "",
+          "profileId": "agnes-agnes-3-0-flash",
           "temperature": 0.4,
           "maxTokens": 8192,
           "thinking": "MEDIUM"
@@ -92,12 +83,8 @@
       },
       "qa": {
         "targetWordRange": "2800-3800",
-        "cardSelfReview": true,
-        "rethinkRevise": true,
-        "standaloneReaderReview": true,
-        "autoRetryOnVerifyFail": true,
-        "backupBeforeOverwrite": true,
-        "arcCheckpointPolicy": "auto-calibrate"
+        "arcCheckpointPolicy": "auto-calibrate",
+        "backupBeforeOverwrite": true
       }
     }
   ],

@@ -167,6 +167,7 @@ export interface LlmModelConfig {
   modelId: string;
   baseUrl: string;
   apiKeyEnvVar: AllowedApiKeyEnvVar;
+  // 仅作请求传输与兼容默认值：运行时温度/上限一律以写作方案的逐步骤值为准（resolveStepLlm 覆盖）
   temperature: number;
   maxTokens: number;
 }
@@ -192,26 +193,17 @@ export interface LlmProviderConfig {
   models: LlmProviderModel[];
 }
 
-export interface StageModelAssignments {
-  arc?: string;
-  card?: string;
-  draft?: string;
-  reviewLedger?: string;
-}
-
 // 写作方案的步骤级指派：模型档案 + 手感参数。缺省字段 = 继承上一层级。
 export interface StepModelAssign {
   profileId?: string;
   temperature?: number;
   maxTokens?: number;
   thinking?: PipelineThinkingLevel;
-  // 该步骤是否执行（false = 整步跳过）
-  enabled?: boolean;
 }
 
 export interface WritingProfileQa {
   targetWordRange: TargetWordRange;
-  // 幕间闸门的执行方式（auto-calibrate / pause）；跳过与否由校准步骤的 enabled 表达
+  // 幕间闸门的执行方式（auto-calibrate / pause / skip）
   arcCheckpointPolicy: ArcCheckpointPolicy;
   backupBeforeOverwrite: boolean;
 }
@@ -242,17 +234,12 @@ export interface PipelineRunnerConfig {
   endChapter: number;
   mode: PipelineMode;
   workMode: PipelineWorkMode;
-  thinkingLevel: PipelineThinkingLevel;
   arcCheckpointPolicy: ArcCheckpointPolicy;
-  enableCardSelfReview: boolean;
-  enableRethinkRevise: boolean;
-  enableStandaloneReaderReview: boolean;
-  autoRetryOnVerifyFail: boolean;
   backupBeforeOverwrite: boolean;
   targetWordRange: TargetWordRange;
   activeProfileId: string;
-  plannerProfileId?: string;
-  stageModels: StageModelAssignments;
+  // 「重出卡章号」：按卡写正文模式下，指定章无视已有卡强制重出；0 = 不重出
+  recardChapter: number;
   writingProfiles: WritingProfile[];
   activeWritingProfileId: string;
   llmProfiles: LlmModelProfile[];
@@ -305,6 +292,14 @@ export interface EnvVarKeyStatus {
   configured: boolean;
 }
 
+export interface PipelineProgress {
+  // 已有正文的章里连续完成到第几章（0＝本卷开篇）
+  lastDoneChapter: number;
+  // 当前该写的章＝第一个空缺章；执行台把过时的起始章自动改到这里
+  suggestedStartChapter: number;
+  doneChapters: number[];
+}
+
 export interface PipelineConfigResponse {
   config: PipelineRunnerConfig;
   providerConfigured: boolean;
@@ -312,6 +307,7 @@ export interface PipelineConfigResponse {
   modelLabel: string;
   envStatuses: EnvVarKeyStatus[];
   runState: PipelineRunState;
+  progress?: PipelineProgress;
 }
 
 

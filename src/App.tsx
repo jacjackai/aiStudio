@@ -19,6 +19,8 @@ const NOTES_STORAGE_PREFIX = 'gpt_novel_note_v1_';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
+  // 系统配置有未保存改动时置真：切走页签＝丢草稿，先拦下来问一声
+  const [settingsDirty, setSettingsDirty] = useState(false);
   const [workspace, setWorkspace] = useState<WorkspaceSummary | null>(null);
   const [workspaceLoading, setWorkspaceLoading] = useState(true);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
@@ -167,7 +169,25 @@ export function App() {
     }
   };
 
+  // 从「系统配置」切往其他页签前的丢弃确认；返回 false 表示留在本页
+  const guardLeaveSettings = (tab: TabKey): boolean => {
+    if (activeTab === 'settings' && settingsDirty && tab !== 'settings') {
+      if (!window.confirm('系统配置有未保存的改动，离开将丢弃这些改动。仍要离开吗？')) {
+        return false;
+      }
+      setSettingsDirty(false);
+    }
+    return true;
+  };
+
+  const handleTab = (tab: TabKey) => {
+    if (guardLeaveSettings(tab)) {
+      setActiveTab(tab);
+    }
+  };
+
   const handleNavigate = (tab: TabKey, docPath?: string) => {
+    if (!guardLeaveSettings(tab)) return;
     setActiveTab(tab);
     if (docPath) {
       setSelectedDocPath(docPath);
@@ -178,7 +198,7 @@ export function App() {
     <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
       <TopBar
         activeTab={activeTab}
-        onSelectTab={setActiveTab}
+        onSelectTab={handleTab}
         onExportNotes={handleExportNotes}
         annotatedCount={annotatedCount}
       />
@@ -214,7 +234,7 @@ export function App() {
           <StudioPanel
             workspace={workspace}
             characters={characters}
-            onOpenSettings={() => setActiveTab('settings')}
+            onOpenSettings={() => handleTab('settings')}
             onWorkspaceRefresh={() => {
               void loadWorkspace();
               void loadChapters();
@@ -253,7 +273,9 @@ export function App() {
           />
         )}
 
-        {activeTab === 'settings' && <SettingsPanel />}
+        {activeTab === 'settings' && (
+          <SettingsPanel onDirtyChange={setSettingsDirty} />
+        )}
       </main>
     </div>
   );
