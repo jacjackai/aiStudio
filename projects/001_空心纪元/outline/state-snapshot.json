@@ -1,1 +1,21 @@
-[]
+{
+  "schema_version": 1,
+  "project_id": "projects/001_空心纪元",
+  "entries": [
+    {
+      "kind": "change",
+      "snapshot_id": "SN-6e09a893b92c32cb",
+      "chapter_id": "13",
+      "item_id": "SC-13-01",
+      "category": "place_time",
+      "description": "重卡在白水镇外盐道背风盐坎停靠抢修至清晨天亮，随后限速40以下继续沿盐道向北行进。",
+      "locator": "L101",
+      "source_record": "ledger/state_changes/chapter-13.md",
+      "prose_sha256": "a156a1f5fe84031e7280ec4184c9f5f8c26286a3ebdb46481dfcc52e73a9e5b4",
+      "record_version": 1,
+      "source_change_ids": [
+        "SC-13-01"
+      ]
+    }
+  ]
+}

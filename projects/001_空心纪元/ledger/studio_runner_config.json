@@ -79,6 +79,12 @@
           "temperature": 0.3,
           "maxTokens": 4096,
           "thinking": "LOW"
+        },
+        "state-change": {
+          "profileId": "bigmodel-glm-5-4",
+          "temperature": 0.3,
+          "maxTokens": 4096,
+          "thinking": "LOW"
         }
       },
       "qa": {

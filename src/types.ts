@@ -18,6 +18,7 @@ export interface PipelineConfig {
   card_dir?: string;
   char_min?: number;
   char_max?: number;
+  target_word_range?: TargetWordRange;
   forbid_names?: string;
   banned_words?: string;
   pov_names?: string;

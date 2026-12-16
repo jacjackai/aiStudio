@@ -824,6 +824,8 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
 
       {showPipelineRunner && (
         <PipelineRunnerPanel
+          pipelineConfig={workspace?.pipelineConfig}
+          onWorkspaceRefresh={onWorkspaceRefresh}
           onClose={() => setShowPipelineRunner(false)}
           onOpenSettings={onOpenSettings}
           onRunFinished={() => {

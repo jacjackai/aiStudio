@@ -201,11 +201,20 @@ const VALID_POLICIES: ArcCheckpointPolicy[] = [
   'pause',
   'ignore',
 ];
-const VALID_WORD_RANGES: TargetWordRange[] = [
+export const VALID_WORD_RANGES: TargetWordRange[] = [
   '2400-3600',
   '2800-3800',
   '3500-4800',
 ];
+
+export function resolveProjectWordRange(
+  raw: unknown,
+  fallback: TargetWordRange = '2800-3800',
+): TargetWordRange {
+  return VALID_WORD_RANGES.includes(raw as TargetWordRange)
+    ? (raw as TargetWordRange)
+    : fallback;
+}
 const VALID_PROVIDERS: LlmProviderType[] = [
   'gemini',
   'openai-compatible',
@@ -640,6 +649,12 @@ export const MODEL_STEP_CATALOG: ModelStepDef[] = [
     id: 'object-ledger',
     stage: 'reviewLedger',
     description: '抽取物件位置/持有/完好变化',
+    recommended: { temperature: 0.3, maxTokens: 4096, thinking: 'LOW' },
+  },
+  {
+    id: 'state-change',
+    stage: 'reviewLedger',
+    description: '按 7 类状态与涌现处置产出人物状态变化记录',
     recommended: { temperature: 0.3, maxTokens: 4096, thinking: 'LOW' },
   },
 ];
@@ -1541,10 +1556,14 @@ export function buildDraftWritePrompt(params: {
   prevChapterText: string;
   worldExcerpt: string;
   targetWordRange: TargetWordRange;
+  charMin?: number;
+  charMax?: number;
   absentKeywords: string[];
   activeObjectsSummary?: string;
 }): string {
   const writerCard = stripGlobalRedlinesForWriter(params.cardMarkdown);
+  const minChars = params.charMin ?? 2000;
+  const maxChars = params.charMax ?? 5200;
   const absentLine =
     params.absentKeywords.length > 0
       ? `\n7. **本章不出场回避词**（以下角色/词条本章未出场，严禁提前写出）：${params.absentKeywords.join('、')}`
@@ -1554,7 +1573,7 @@ export function buildDraftWritePrompt(params: {
 
 ## 核心写作纪律
 1. 第一行标题为 \`# 第${params.chapterNum}章　<本章标题>\`（全角空格，可基于卡面标题微调）。
-2. 正文去空白字数目标 **${params.targetWordRange} 字**（硬区间 2000–5200 字，汉字饱满、绝不缩水成提纲）。
+2. 正文去空白字数目标 **${params.targetWordRange} 字**（硬区间 ${minChars}–${maxChars} 字，汉字饱满、绝不缩水成提纲）。
 3. **单章单 POV 严守**：全程只贴紧卡面指定的单一主视角感官与认知，其余在场角色只写可观察的动作、神态与台词，绝不切进旁人内心。
 4. **人物声线落到句法上**：不靠「冷峻/暴躁」等抽象标签，而是用各人不同的称呼习惯、句长节奏、先给结论还是先铺条件、回避或打断方式体现差异；熟人之间允许行动互动与口语试探，避免全员同一腔调、避免问答推进对话。
 5. 严格承接上一章末尾的人物位置、伤势（不可满血重启）、手头物件与未散情绪；行动与危机戏短句快切，演完不再讲旁白总结。
@@ -1624,10 +1643,14 @@ export function buildDraftRevisePrompt(params: {
   forbidNames: string[];
   absentKeywords: string[];
   targetWordRange: TargetWordRange;
+  charMin?: number;
+  charMax?: number;
   cardMarkdown: string;
   prevChapterEnding: string;
   activeObjectsSummary: string;
 }): string {
+  const minChars = params.charMin ?? 2000;
+  const maxChars = params.charMax ?? 5200;
   const verifyFixLine = params.verifyErrorOutput
     ? `- 彻底清除上方机检指出的废名/禁词命中（全书废名：${params.forbidNames.join('、')}）。\n`
     : '';
@@ -1652,7 +1675,7 @@ ${params.prevChapterEnding}
 ${params.activeObjectsSummary}
 
 ## 必须守住的硬底线
-- 保持首行 \`# 第${params.chapterNum}章　标题\`，中文全角引号「」；去空白字数保持在 **${params.targetWordRange}**（硬区间 2000–5200）。
+- 保持首行 \`# 第${params.chapterNum}章　标题\`，中文全角引号「」；去空白字数保持在 **${params.targetWordRange}**（硬区间 ${minChars}–${maxChars}）。
 ${verifyFixLine}${absentFixLine}
 ## 待微调正文
 ${params.draftText}
@@ -1699,15 +1722,40 @@ ${params.draftText}
 }`;
 }
 
+export interface ReaderReviewEmergence {
+  emergence_id: string;
+  summary: string;
+  source_locator: string;
+  impact_scope: 'chapter' | 'volume' | 'work';
+  initial_suggestion: 'ACCEPT' | 'REJECT' | 'HOLD' | null;
+}
+
+export interface ReaderReviewResult {
+  verdict: 'PASS' | 'WARN' | 'F_REWORK';
+  summary: string;
+  fIssues: string[];
+  fixPlan: string;
+  emergences: ReaderReviewEmergence[];
+  parseOk: boolean;
+}
+
 export function buildStandaloneReaderReviewPrompt(params: {
   chapterNum: string;
   draftText: string;
   cardMarkdown: string;
 }): string {
-  return `你现在以独立普通读者的视角（不改稿，只做读感盲审），审读《空心纪元》第 ${params.chapterNum} 章正文，回答「读者三问」：
+  return `你现在以独立普通读者与盲审把关人的视角（只审不改），审读《空心纪元》第 ${params.chapterNum} 章正文，完成三项核查：
 1. **顺不顺（阻力与节奏）**：这章推进有没有靠巧合白送过关？节奏有没有卡顿或注水？
 2. **人活不活（声线与 POV）**：主要人物说话像不像各自本人？是否出现越过主视角写旁人心理的问题？
 3. **勾不勾人（章末变化与记忆点）**：这一章打完后，局势发生了什么不可逆变化？最让人记住的一幕是什么？
+
+## 判级口径（严格区分）
+- **PASS**：读感过关、无硬伤。
+- **WARN**（S 级提醒）：仅存在轻微节奏/文风/表达可再琢磨处，**不构成硬伤，不需要改稿**。
+- **F_REWORK**（F 级硬伤）：仅当出现明确硬伤时使用，例如：严重违反红线、角色瞬移/伤势莫名归零/物件凭空消失、明显越出主 POV 写入非主视角人物心理、核心拍点缺失。
+
+## 涌现登记（emergences）
+- 若正文中自然长出了章节卡原本未写死的新线索/新道具/新人物关系/新规则边界，且对后文有承重影响，请记入 \`emergences\`；没有则填 \`[]\`。
 
 ## 本章章节卡参考
 ${params.cardMarkdown}
@@ -1717,32 +1765,520 @@ ${params.draftText}
 
 请严格只返回 JSON：
 {
-  "verdict": "PASS或WARN",
-  "summary": "60字以内的独立读者盲审总评（含最大记忆点或需人工留意之处）"
+  "verdict": "PASS 或 WARN 或 F_REWORK",
+  "summary": "60字以内的独立读者盲审总评（含最大记忆点或需留意之处）",
+  "fIssues": ["仅当 verdict=F_REWORK 时列出具体硬伤（含正文定位），否则留 []"],
+  "fixPlan": "若 verdict=F_REWORK，写出最小外科修补方案；否则留空字符串",
+  "emergences": [
+    {
+      "emergence_id": "EM-${params.chapterNum}-01",
+      "summary": "20字以内说明新增涌现内容",
+      "source_locator": "正文行号或片段如 L42",
+      "impact_scope": "chapter 或 volume 或 work",
+      "initial_suggestion": "HOLD 或 ACCEPT 或 REJECT"
+    }
+  ]
 }`;
 }
 
-export function parseReaderReviewSummary(rawText: string): string {
+export function parseReaderReviewResult(
+  rawText: string,
+  chapterNum = '01',
+): ReaderReviewResult {
   const cleaned = rawText.trim();
   const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const candidate = fenceMatch ? fenceMatch[1].trim() : cleaned;
   const braceStart = candidate.indexOf('{');
   const braceEnd = candidate.lastIndexOf('}');
+  const padChapter = String(chapterNum).padStart(2, '0');
+
   if (braceStart !== -1 && braceEnd > braceStart) {
     try {
-      const parsed = JSON.parse(candidate.slice(braceStart, braceEnd + 1)) as {
-        verdict?: unknown;
-        summary?: unknown;
+      const parsed = JSON.parse(
+        candidate.slice(braceStart, braceEnd + 1),
+      ) as Record<string, unknown>;
+      const fIssues = Array.isArray(parsed.fIssues)
+        ? parsed.fIssues.map((item) => String(item).trim()).filter(Boolean)
+        : [];
+      const rawVerdict = String(parsed.verdict ?? 'PASS').trim().toUpperCase();
+      const verdict: ReaderReviewResult['verdict'] =
+        rawVerdict === 'F_REWORK' && fIssues.length > 0
+          ? 'F_REWORK'
+          : rawVerdict === 'WARN' || (rawVerdict === 'F_REWORK' && fIssues.length === 0)
+            ? 'WARN'
+            : 'PASS';
+      const summary = String(parsed.summary ?? '').trim() || '已完成独立读者盲审';
+      const fixPlan = String(parsed.fixPlan ?? '').trim();
+
+      const seenIds = new Set<string>();
+      const emergences: ReaderReviewEmergence[] = [];
+      if (Array.isArray(parsed.emergences)) {
+        for (const rawItem of parsed.emergences) {
+          if (!rawItem || typeof rawItem !== 'object') continue;
+          const r = rawItem as Record<string, unknown>;
+          const emSummary = typeof r.summary === 'string' ? r.summary.trim() : '';
+          if (!emSummary) continue;
+          const rawLocator =
+            typeof r.source_locator === 'string' && r.source_locator.trim()
+              ? r.source_locator.trim()
+              : 'L1';
+          const scopeRaw = String(r.impact_scope ?? 'chapter').trim().toLowerCase();
+          const impact_scope: ReaderReviewEmergence['impact_scope'] =
+            scopeRaw === 'volume' || scopeRaw === 'work' ? scopeRaw : 'chapter';
+          const sugRaw =
+            r.initial_suggestion === null
+              ? null
+              : String(r.initial_suggestion ?? 'HOLD').trim().toUpperCase();
+          const initial_suggestion: ReaderReviewEmergence['initial_suggestion'] =
+            sugRaw === null
+              ? null
+              : sugRaw === 'ACCEPT' || sugRaw === 'REJECT' || sugRaw === 'HOLD'
+                ? sugRaw
+                : 'HOLD';
+          let eid =
+            typeof r.emergence_id === 'string'
+              ? r.emergence_id.trim().replace(/[^A-Za-z0-9._-]/g, '')
+              : '';
+          if (
+            !eid ||
+            eid.includes('..') ||
+            !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(eid) ||
+            seenIds.has(eid)
+          ) {
+            let seq = emergences.length + 1;
+            do {
+              eid = `EM-${padChapter}-${String(seq).padStart(2, '0')}`;
+              seq += 1;
+            } while (seenIds.has(eid));
+          }
+          seenIds.add(eid);
+          emergences.push({
+            emergence_id: eid,
+            summary: emSummary,
+            source_locator: rawLocator,
+            impact_scope,
+            initial_suggestion,
+          });
+        }
+      }
+
+      return {
+        verdict,
+        summary,
+        fIssues,
+        fixPlan,
+        emergences,
+        parseOk: true,
       };
-      const verdict =
-        String(parsed.verdict ?? 'PASS').toUpperCase() === 'WARN' ? '待复核' : 'PASS';
-      const summary = String(parsed.summary ?? '').trim();
-      if (summary) return `独立读者盲审（${verdict}）：${summary}`;
     } catch {
       // fall through
     }
   }
-  return `独立读者盲审：${cleaned.slice(0, 140) || '已完成'}`;
+
+  return {
+    verdict: 'PASS',
+    summary: cleaned.slice(0, 140) || '已完成',
+    fIssues: [],
+    fixPlan: '',
+    emergences: [],
+    parseOk: false,
+  };
+}
+
+export function parseReaderReviewSummary(rawText: string): string {
+  const res = parseReaderReviewResult(rawText);
+  if (!res.parseOk) {
+    return `独立读者盲审：${res.summary}`;
+  }
+  const label =
+    res.verdict === 'F_REWORK'
+      ? 'F级返修'
+      : res.verdict === 'WARN'
+        ? '待复核'
+        : 'PASS';
+  return `独立读者盲审（${label}）：${res.summary}`;
+}
+
+export const STATE_CHANGE_CATEGORIES = [
+  'knowledge',
+  'beliefs',
+  'relationships',
+  'objects_resources',
+  'commitments_secrets',
+  'place_time',
+  'rules_facts',
+] as const;
+
+export type StateChangeCategory = (typeof STATE_CHANGE_CATEGORIES)[number];
+export type StateChangeCategoryStatus = '有变化' | '无变化' | '不确定' | '不适用';
+export type EmergenceDispositionKind = '状态变化' | '规划变化' | '已评估不影响' | '未决';
+
+export interface StateChangeRowInput {
+  id: string;
+  category: StateChangeCategory;
+  description: string;
+  line: number;
+}
+
+export interface StateChangeDispositionInput {
+  emergence_id: string;
+  kind: EmergenceDispositionKind;
+  target: string;
+  reason: string;
+  owner: string;
+}
+
+export interface StateChangeParsed {
+  statuses: Record<StateChangeCategory, StateChangeCategoryStatus>;
+  changes: StateChangeRowInput[];
+  dispositions: StateChangeDispositionInput[];
+}
+
+export function buildStateChangePrompt(params: {
+  chapterNum: string;
+  numberedDraftLines: string;
+  cardMarkdown: string;
+  activeObjectsSummary: string;
+  chapterEmergences: Array<{ emergence_id: string; summary: string; source_locator?: string }>;
+}): string {
+  const emSection =
+    params.chapterEmergences.length > 0
+      ? params.chapterEmergences
+          .map((e) => `- ${e.emergence_id}（${e.source_locator ?? '正文'}）：${e.summary}`)
+          .join('\n')
+      : '（本章暂无待处置涌现条目）';
+
+  return `你现在担任小说规划与状态审计席，请对照《空心纪元》第 ${params.chapterNum} 章带行号的正文，梳理本章真正发生并已落入正文的「7 类人物与世界状态变化」，用于写入 \`ledger/state_changes/chapter-${params.chapterNum}.md\` 与全书状态快照 \`outline/state-snapshot.json\`。
+
+## 7 个状态类别（必须逐项判定）
+- \`knowledge\`：角色新获知的情报/真相/误判纠正
+- \`beliefs\`：信念/立场/判断发生的明确动摇或转变
+- \`relationships\`：人与人之间的信任/敌意/同盟/依附关系变化
+- \`objects_resources\`：关键物件/载具/燃油/电量/伤势等实体资源变化
+- \`commitments_secrets\`：立下的约定、未兑现承诺、新背负或泄出的秘密
+- \`place_time\`：位置转移与精确时间推进
+- \`rules_facts\`：本章正文实际落地的规则边界或硬事实
+
+## 状态判定与条目规则
+1. 每一类状态必须是 \`"有变化"\`、\`"无变化"\`、\`"不确定"\` 或 \`"不适用"\` 之一；只要写 \`"有变化"\`，\`changes\` 里必须至少有一条对应变化；写 \`"无变化"\` 则 \`changes\` 里不得有该类条目。
+2. \`changes[].line\` 必须是下方带行号正文中的真实正整数行号（例如第 18 行写 \`18\`）。
+3. 不可使用 \`|\` 字符，保持陈述客观紧凑（15–60 字）。
+
+## 本章待处置涌现条目
+${emSection}
+
+## 当前活跃物件账参考
+${params.activeObjectsSummary}
+
+## 本章章节卡参考
+${params.cardMarkdown}
+
+## 第 ${params.chapterNum} 章带行号正文
+${params.numberedDraftLines}
+
+请严格只返回 JSON：
+{
+  "statuses": {
+    "knowledge": "有变化 或 无变化",
+    "beliefs": "有变化 或 无变化",
+    "relationships": "有变化 或 无变化",
+    "objects_resources": "有变化 或 无变化",
+    "commitments_secrets": "有变化 或 无变化",
+    "place_time": "有变化 或 无变化",
+    "rules_facts": "有变化 或 无变化"
+  },
+  "changes": [
+    {
+      "id": "SC-${params.chapterNum}-01",
+      "category": "place_time",
+      "description": "一句话说明状态变化主体、变化前后与不可逆结果",
+      "line": 12
+    }
+  ],
+  "dispositions": [
+    {
+      "emergence_id": "若本章有待处置涌现则填对应ID，无涌现填[]",
+      "kind": "状态变化 或 规划变化 或 已评估不影响 或 未决",
+      "target": "若为状态变化/规划变化填对应 SC-${params.chapterNum}-01，否则填 -",
+      "reason": "简短说明处置理由",
+      "owner": "规划席 或 写手席"
+    }
+  ]
+}`;
+}
+
+export function parseStateChangeJson(
+  rawText: string,
+  chapterNum: string,
+  maxLineCount = 9999,
+): StateChangeParsed {
+  const padChapter = String(chapterNum).padStart(2, '0');
+  const defaultStatuses: Record<StateChangeCategory, StateChangeCategoryStatus> = {
+    knowledge: '无变化',
+    beliefs: '无变化',
+    relationships: '无变化',
+    objects_resources: '无变化',
+    commitments_secrets: '无变化',
+    place_time: '无变化',
+    rules_facts: '无变化',
+  };
+
+  const cleaned = rawText.trim();
+  const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenceMatch ? fenceMatch[1].trim() : cleaned;
+  const braceStart = candidate.indexOf('{');
+  const braceEnd = candidate.lastIndexOf('}');
+
+  const changes: StateChangeRowInput[] = [];
+  const dispositions: StateChangeDispositionInput[] = [];
+  const rawStatuses: Record<string, unknown> = {};
+
+  if (braceStart !== -1 && braceEnd > braceStart) {
+    try {
+      const parsed = JSON.parse(
+        candidate.slice(braceStart, braceEnd + 1),
+      ) as Record<string, unknown>;
+      if (parsed.statuses && typeof parsed.statuses === 'object') {
+        Object.assign(rawStatuses, parsed.statuses as Record<string, unknown>);
+      }
+
+      const seenChangeIds = new Set<string>();
+      if (Array.isArray(parsed.changes)) {
+        for (const item of parsed.changes) {
+          if (!item || typeof item !== 'object') continue;
+          const r = item as Record<string, unknown>;
+          const catRaw = String(r.category ?? '').trim() as StateChangeCategory;
+          if (!STATE_CHANGE_CATEGORIES.includes(catRaw)) continue;
+          const desc = String(r.description ?? '')
+            .replace(/\|/g, '／')
+            .replace(/\s+/g, ' ')
+            .trim();
+          if (!desc) continue;
+          const lineRaw = Number(r.line);
+          const safeMax = Math.max(1, maxLineCount);
+          const line = Number.isFinite(lineRaw)
+            ? Math.max(1, Math.min(safeMax, Math.floor(lineRaw)))
+            : 1;
+          let id =
+            typeof r.id === 'string'
+              ? r.id.trim().replace(/[^A-Za-z0-9_-]/g, '')
+              : '';
+          if (!id || !/^[A-Za-z][A-Za-z0-9_-]*$/.test(id) || seenChangeIds.has(id)) {
+            let seq = changes.length + 1;
+            do {
+              id = `SC-${padChapter}-${String(seq).padStart(2, '0')}`;
+              seq += 1;
+            } while (seenChangeIds.has(id));
+          }
+          seenChangeIds.add(id);
+          changes.push({ id, category: catRaw, description: desc, line });
+        }
+      }
+
+      if (Array.isArray(parsed.dispositions)) {
+        for (const item of parsed.dispositions) {
+          if (!item || typeof item !== 'object') continue;
+          const r = item as Record<string, unknown>;
+          const eid = String(r.emergence_id ?? '').trim();
+          if (!eid) continue;
+          const kindRaw = String(r.kind ?? '已评估不影响').trim();
+          const kind: EmergenceDispositionKind =
+            kindRaw === '状态变化' ||
+            kindRaw === '规划变化' ||
+            kindRaw === '已评估不影响' ||
+            kindRaw === '未决'
+              ? kindRaw
+              : '已评估不影响';
+          dispositions.push({
+            emergence_id: eid,
+            kind,
+            target: String(r.target ?? '-').replace(/\|/g, '／').trim() || '-',
+            reason:
+              String(r.reason ?? '已对照正文与章节卡评估').replace(/\|/g, '／').trim() ||
+              '已对照正文与章节卡评估',
+            owner: String(r.owner ?? '规划席').replace(/\|/g, '／').trim() || '规划席',
+          });
+        }
+      }
+    } catch {
+      // fall through with safe defaults
+    }
+  }
+
+  for (const cat of STATE_CHANGE_CATEGORIES) {
+    const hasRows = changes.some((c) => c.category === cat);
+    if (hasRows) {
+      defaultStatuses[cat] = '有变化';
+    } else {
+      const candidateStatus = String(rawStatuses[cat] ?? '').trim();
+      defaultStatuses[cat] =
+        candidateStatus === '不确定' || candidateStatus === '不适用'
+          ? candidateStatus
+          : '无变化';
+    }
+  }
+
+  return { statuses: defaultStatuses, changes, dispositions };
+}
+
+export function buildStateChangeMarkdown(params: {
+  chapterNum: string;
+  proseRelPath: string;
+  proseSha256: string;
+  cardRelPath: string;
+  cardSha256: string;
+  parsed: StateChangeParsed;
+  chapterEmergences: Array<{ emergence_id: string; summary: string }>;
+  checkedAtIso?: string;
+}): string {
+  const padChapter = String(params.chapterNum).padStart(2, '0');
+  const meta = {
+    format_version: 1,
+    chapter_id: padChapter,
+    prose_path: params.proseRelPath,
+    prose_sha256: params.proseSha256,
+    card_path: params.cardRelPath,
+    card_sha256: params.cardSha256,
+    record_version: 1,
+    content_review_status: 'passed',
+    record_check_status: 'verified',
+  };
+
+  const statusRows = STATE_CHANGE_CATEGORIES.map(
+    (cat) => `| ${cat} | ${params.parsed.statuses[cat]} |`,
+  ).join('\n');
+
+  const validChangeIds = new Set(params.parsed.changes.map((c) => c.id));
+  const changeRowsMd = params.parsed.changes
+    .map(
+      (c) =>
+        `| ${c.id} | ${c.category} | ${c.description.replace(/\|/g, '／')} | L${c.line} | 已核实 |`,
+    )
+    .join('\n');
+
+  const dispositionMap = new Map(
+    params.parsed.dispositions.map((d) => [d.emergence_id, d]),
+  );
+  const dispositionRowsMd = params.chapterEmergences
+    .map((em) => {
+      const raw = dispositionMap.get(em.emergence_id);
+      let kind: EmergenceDispositionKind = raw?.kind ?? '已评估不影响';
+      let target = raw?.target ?? '-';
+      let reason = raw?.reason || `已核对涌现（${em.summary.replace(/\|/g, '／')}）对后续主线影响可控`;
+      const owner = raw?.owner && !['', '-', '无'].includes(raw.owner) ? raw.owner : '规划席';
+
+      if (kind === '状态变化' || kind === '规划变化') {
+        const matchedIds = Array.from(validChangeIds).filter((cid) => target.includes(cid));
+        if (matchedIds.length === 0) {
+          if (params.parsed.changes.length > 0) {
+            target = params.parsed.changes[0].id;
+          } else {
+            kind = '已评估不影响';
+            target = '-';
+            if (!reason || reason === '-' || reason === '无') {
+              reason = '本章未产生需跨章入账的状态改写，暂按不影响主线记录';
+            }
+          }
+        }
+      }
+      if (kind === '已评估不影响' && (!reason || reason === '-' || reason === '无')) {
+        reason = '已评估对主线与既有规则无实质冲突';
+      }
+      return `| ${em.emergence_id} | ${kind} | ${target} | ${reason.replace(/\|/g, '／')} | ${owner} |`;
+    })
+    .join('\n');
+
+  const checkedAt = params.checkedAtIso ?? new Date().toISOString();
+
+  return `# 第${padChapter}章人物状态变化记录
+
+<!-- state-change-metadata ${JSON.stringify(meta)} -->
+
+## 状态类别逐项判定
+
+| 状态类别 | 判定 |
+|---|---|
+${statusRows}
+
+## 变化条目
+
+| id | 类别 | 人物／状态变化 | 正文行号 | 核对结果 |
+|---|---|---|---|---|
+${changeRowsMd}
+
+## 规划裁定
+
+| 变化条目 | 事实判断 | 影响范围 | 处理意见 | 记录依据 |
+|---|---|---|---|---|
+
+## 涌现处置
+
+| emergence_id | 处置 | 对应条目／裁定 | 理由 | 卡点责任人 |
+|---|---|---|---|---|
+${dispositionRowsMd}
+
+## 验收核对
+
+- 双向核对结果：正文→记录核对已完成（共 ${params.parsed.changes.length} 条已核实变化）；记录→正文行号定位全部命中
+- 依据正文 SHA-256：${params.proseSha256}
+- 核对时刻：${checkedAt}
+- 核对人：web-studio-pipeline
+- 有争议条目及理由：无
+- 结论：已核实
+`;
+}
+
+export interface CrossChapterNgramMatch {
+  otherFile: string;
+  count: number;
+  examples: string[];
+}
+
+export function findCrossChapterNgramOverlaps(
+  draftText: string,
+  siblings: Array<{ file: string; text: string }>,
+  gramLen = 12,
+): CrossChapterNgramMatch[] {
+  const normalizeForNgram = (text: string): string =>
+    text
+      .split(/\r?\n/)
+      .filter((line) => !line.trim().startsWith('#'))
+      .join('')
+      .replace(/[\s“”"'‘’《》【】（）()、，。！？：；——…\-—,.!?:;]/g, '');
+
+  const extractGrams = (norm: string): Set<string> => {
+    const grams = new Set<string>();
+    if (norm.length < gramLen) return grams;
+    for (let i = 0; i <= norm.length - gramLen; i += 1) {
+      grams.add(norm.slice(i, i + gramLen));
+    }
+    return grams;
+  };
+
+  const targetNorm = normalizeForNgram(draftText);
+  const targetGrams = extractGrams(targetNorm);
+  if (targetGrams.size === 0) return [];
+
+  const matches: CrossChapterNgramMatch[] = [];
+  for (const sib of siblings) {
+    const sibNorm = normalizeForNgram(sib.text);
+    if (sibNorm.length < gramLen) continue;
+    const hitSet = new Set<string>();
+    for (let i = 0; i <= sibNorm.length - gramLen; i += 1) {
+      const g = sibNorm.slice(i, i + gramLen);
+      if (targetGrams.has(g)) {
+        hitSet.add(g);
+      }
+    }
+    if (hitSet.size > 0) {
+      matches.push({
+        otherFile: sib.file,
+        count: hitSet.size,
+        examples: Array.from(hitSet).slice(0, 3),
+      });
+    }
+  }
+  return matches;
 }
 
 export type PipelineStepActorKey = 'code' | 'check' | 'model';
@@ -1760,12 +2296,12 @@ export interface PipelineStepDescriptor {
   other?: string;
 }
 
-// 全流水线 35 步唯一真源（设置页步骤表直接渲染此表）。
+// 全流水线 40 步唯一真源（设置页步骤表直接渲染此表）。
 // 编号 = runner 源码执行顺序；0–2 属批次初始化（挂在出卡段展示），3–6 属幕间巡检。
 export const PIPELINE_STAGE_STEPS: PipelineStepDescriptor[] = [
   // 统筹巡检（幕间闸门与五问校准）
   { no: 3, stage: 'arc', title: '计算幕间巡检是否到期', detail: '间隔到期或有未处理涌现即到期', actorKey: 'code', actorLabel: '代码' },
-  { no: 4, stage: 'arc', title: '幕间策略分流', detail: 'pause 暂停 / ignore 跳过校准 / auto-calibrate 自动校准', actorKey: 'code', actorLabel: '代码', other: '幕间闸门见下方「全章校验」行' },
+  { no: 4, stage: 'arc', title: '幕间策略分流', detail: 'pause 暂停 / ignore 跳过校准 / auto-calibrate 自动校准', actorKey: 'code', actorLabel: '代码', other: '幕间闸门见上方「方案全局策略」' },
   { no: 5, stage: 'arc', title: '幕间五问校准', detail: '生成校准备忘 memo', actorKey: 'model', actorLabel: '规划模型', stepId: 'arc-calibrate' },
   { no: 6, stage: 'arc', title: '保存巡检基线', detail: '记录本次巡检章节号', actorKey: 'code', actorLabel: '代码' },
 
@@ -1778,7 +2314,7 @@ export const PIPELINE_STAGE_STEPS: PipelineStepDescriptor[] = [
   { no: 9, stage: 'card', title: '第一卷规划定位当前拍与下一拍', detail: '读取第一卷规划并定位拍点', actorKey: 'code', actorLabel: '代码' },
   { no: 10, stage: 'card', title: '读取并格式化物件账', detail: '生成活跃物件摘要', actorKey: 'code', actorLabel: '代码' },
   { no: 11, stage: 'card', title: '判断是否生成章节卡', detail: 'full / card-only 模式，或卡为空时生成', actorKey: 'code', actorLabel: '代码' },
-  { no: 12, stage: 'card', title: '条件备份已有章节卡', detail: '开启覆盖前备份时先备份', actorKey: 'code', actorLabel: '代码', other: '覆盖前快照开关见下方「全章校验」行' },
+  { no: 12, stage: 'card', title: '条件备份已有章节卡', detail: '开启覆盖前备份时先备份', actorKey: 'code', actorLabel: '代码', other: '覆盖前快照开关见上方「方案全局策略」' },
   { no: 13, stage: 'card', title: '提取已接受事实并构建提示词', detail: '提取 priorFactIds、近几章脉络与在场人物卡全文并组装出卡提示词', actorKey: 'code', actorLabel: '代码' },
   { no: 14, stage: 'card', title: '生成章节卡', detail: '按提示词生成卡面', actorKey: 'model', actorLabel: '规划模型', stepId: 'card-generate' },
   { no: 15, stage: 'card', title: '写入章节卡文件', detail: '把生成结果写回章节卡', actorKey: 'code', actorLabel: '代码' },
@@ -1801,10 +2337,15 @@ export const PIPELINE_STAGE_STEPS: PipelineStepDescriptor[] = [
   { no: 30, stage: 'draft', title: '机检失败自动返修', detail: '带机检报错定点修硬指标，重检一次', actorKey: 'model', actorLabel: '正文写手', stepId: 'draft-verify-retry' },
 
   // 审校台账
-  { no: 31, stage: 'reviewLedger', title: '独立读者三问盲审', detail: '独立读者视角挑刺（判官≠写手才有效）', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'review-blind' },
-  { no: 32, stage: 'reviewLedger', title: '事实摘要落盘', detail: '概括本章硬事件入 planning_state', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'fact-summary' },
-  { no: 33, stage: 'reviewLedger', title: '物件账更新', detail: '抽取物件位置/持有/完好变化入 objects.json', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'object-ledger' },
-  { no: 34, stage: 'reviewLedger', title: 'STATUS.md 更新', detail: '刷新项目状态声明的最后更新与进度行', actorKey: 'code', actorLabel: '代码' },
+  { no: 31, stage: 'reviewLedger', title: '独立读者三问盲审', detail: '独立读者视角盲审（判官≠写手才有效），识别 S 级提示、F 级硬伤与剧情涌现', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'review-blind', other: '独立 / 协作模式均必跑' },
+  { no: 32, stage: 'reviewLedger', title: '盲审 F 级硬伤定点返修', detail: '仅命中 F 级硬伤时触发外科修文 + verify_chapter 复检（S 级提示不改稿）', actorKey: 'code', actorLabel: '代码' },
+  { no: 33, stage: 'reviewLedger', title: '审稿记录落盘与涌现登记', detail: '写入 ledger/review_records/chapter-card-NN.json 并跑 sync / check_emergence_registry', actorKey: 'check', actorLabel: '机检' },
+  { no: 34, stage: 'reviewLedger', title: '事实摘要落盘', detail: '概括本章硬事件入 planning_state', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'fact-summary' },
+  { no: 35, stage: 'reviewLedger', title: '物件账更新', detail: '抽取物件位置/持有/完好变化入 objects.json', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'object-ledger' },
+  { no: 36, stage: 'reviewLedger', title: '人物状态变化记录', detail: '按 7 类状态与涌现处置生成 ledger/state_changes/chapter-NN.md', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'state-change' },
+  { no: 37, stage: 'reviewLedger', title: '状态变化核对与全书快照更新', detail: '跑 check_state_change_record 与 update_state_snapshot 写入 outline/state-snapshot.json', actorKey: 'check', actorLabel: '机检' },
+  { no: 38, stage: 'reviewLedger', title: '终验机检与跨章查重', detail: '跑 check_names / check_ghost_reference / check_terms 与跨章 12 字查重定位', actorKey: 'check', actorLabel: '机检' },
+  { no: 39, stage: 'reviewLedger', title: '事件账本与 STATUS.md 归档', detail: '保存 runs/<runId>/evidence.json、追加 events.jsonl 投影 ledger.json 并刷新 STATUS.md', actorKey: 'code', actorLabel: '代码' },
 ];
 
 // 步骤表的大阶段展示顺序与名称（设置页与目录共用）

@@ -9,10 +9,13 @@ import {
   buildChapterRange,
   buildDraftRethinkPrompt,
   buildDraftWritePrompt,
+  buildStateChangeMarkdown,
+  buildStateChangePrompt,
   canonicalJson,
   createProfileFromPreset,
   DEFAULT_LLM_CONFIG,
   DEFAULT_RUNNER_CONFIG,
+  findCrossChapterNgramOverlaps,
   formatLlmErrorMessage,
   firstMissingChapter,
   formatObjectLedgerForPrompt,
@@ -25,9 +28,12 @@ import {
   resolveStepLlm,
   stageModelSummaries,
   parseObjectLedgerUpdatesJson,
+  parseReaderReviewResult,
   parseReaderReviewSummary,
   parseRethinkJson,
+  parseStateChangeJson,
   resolveProfileById,
+  resolveProjectWordRange,
   stripGlobalRedlinesForWriter,
   validateLlmBaseUrl,
   type WritingProfile,
@@ -374,11 +380,15 @@ test('upgraded card, self-review, draft, and rethink prompts enforce single-POV,
     characterProfiles: '# 梅姨',
     prevChapterText: '# 第11章　红砖院绝笔',
     worldExcerpt: '2526 空而不毁',
-    targetWordRange: '2800-3800',
+    targetWordRange: '3500-4800',
+    charMin: 2600,
+    charMax: 6000,
     absentKeywords: ['罗医生'],
     activeObjectsSummary: '- [O03] 半截金属管',
   });
   assert.match(draftPrompt, /第 12 章/);
+  assert.match(draftPrompt, /3500-4800 字/);
+  assert.match(draftPrompt, /硬区间 2600–6000 字/);
   assert.match(draftPrompt, /人物声线落到句法上/);
   assert.match(draftPrompt, /\[O03\] 半截金属管/);
   assert.doesNotMatch(draftPrompt, /伊莲|梅姐|全书常驻/);
@@ -410,7 +420,9 @@ test('upgraded card, self-review, draft, and rethink prompts enforce single-POV,
     rethinkPlan: '删掉非 POV 内心描写',
     forbidNames: ['伊莲'],
     absentKeywords: ['罗医生'],
-    targetWordRange: '2800-3800',
+    targetWordRange: '2400-3600',
+    charMin: 1800,
+    charMax: 4500,
     cardMarkdown: '# 第12章　大门关死',
     prevChapterEnding: '发车！',
     activeObjectsSummary: '- [O03] 半截金属管',
@@ -418,7 +430,12 @@ test('upgraded card, self-review, draft, and rethink prompts enforce single-POV,
   assert.match(draftRevisePrompt, /# 第12章　大门关死/);
   assert.match(draftRevisePrompt, /发车！/);
   assert.match(draftRevisePrompt, /\[O03\] 半截金属管/);
+  assert.match(draftRevisePrompt, /2400-3600.*硬区间 1800–4500/);
   assert.match(draftRevisePrompt, /严禁重写整章/);
+
+  assert.equal(resolveProjectWordRange('3500-4800', '2800-3800'), '3500-4800');
+  assert.equal(resolveProjectWordRange('invalid-range', '2400-3600'), '2400-3600');
+  assert.equal(resolveProjectWordRange(undefined), '2800-3800');
 });
 
 test('formatLlmErrorMessage explains missing env var, bad URL, and auth/quota errors clearly', () => {
@@ -471,13 +488,13 @@ test('isValidApiKeyEnvVar accepts multi-account Secrets names and rejects unsafe
   assert.equal(isValidApiKeyEnvVar('BIGMODEL_API_KEY=bad'), false);
 });
 
-test('PIPELINE_STAGE_STEPS is the single 35-step source used by the settings table', async () => {
+test('PIPELINE_STAGE_STEPS is the single 40-step source used by the settings table', async () => {
   const { PIPELINE_STAGE_STEPS, PIPELINE_STAGE_ORDER, PIPELINE_STAGE_NAMES, MODEL_STEP_CATALOG } =
     await import('./pipelineLogic');
-  assert.equal(PIPELINE_STAGE_STEPS.length, 35);
-  // 编号 0..34 各出现一次（3–6 幕间巡检挂在统筹段，0–2 批次初始化挂在出卡段展示）
+  assert.equal(PIPELINE_STAGE_STEPS.length, 40);
+  // 编号 0..39 各出现一次（3–6 幕间巡检挂在统筹段，0–2 批次初始化挂在出卡段展示）
   const nos = PIPELINE_STAGE_STEPS.map((s) => s.no).sort((a, b) => a - b);
-  assert.deepEqual(nos, Array.from({ length: 35 }, (_, i) => i));
+  assert.deepEqual(nos, Array.from({ length: 40 }, (_, i) => i));
   for (const step of PIPELINE_STAGE_STEPS) {
     assert.ok(step.title.trim().length > 0);
     assert.ok(step.detail.trim().length > 0);
@@ -490,7 +507,7 @@ test('PIPELINE_STAGE_STEPS is the single 35-step source used by the settings tab
   assert.equal(counts.get('arc'), 4);
   assert.equal(counts.get('card'), 18);
   assert.equal(counts.get('draft'), 9);
-  assert.equal(counts.get('reviewLedger'), 4);
+  assert.equal(counts.get('reviewLedger'), 9);
 
   // 四个大阶段都有名称与展示顺序
   assert.deepEqual(PIPELINE_STAGE_ORDER, ['arc', 'card', 'draft', 'reviewLedger']);
@@ -508,7 +525,7 @@ test('PIPELINE_STAGE_STEPS is the single 35-step source used by the settings tab
   // 步骤名字只存总表一份：目录每个 stepId 都能在表里查到非空名字（读屏标签用表名）
   for (const id of catalogIds) {
     const row = PIPELINE_STAGE_STEPS.find((s) => s.stepId === id);
-    assert.ok(row, `目录 stepId ${id} 在 35 步表中无对应行`);
+    assert.ok(row, `目录 stepId ${id} 在 40 步表中无对应行`);
     assert.ok(row.title.trim().length > 0);
   }
 });
@@ -577,7 +594,8 @@ test('legacy config migrates into a concrete per-step profile', () => {
   // 未指派步骤物化为当时的主模型（activeProfileId = 第一个档案 agnes-1），参数用目录推荐
   assert.equal(steps['draft-write']?.profileId, 'agnes-1');
   assert.equal(steps['draft-write']?.temperature, 0.8);
-  // 全表无任何间接引用：11 步 profileId 全部非空
+  // 全表无任何间接引用：12 步 profileId 全部非空
+  assert.equal(Object.keys(steps).length, 12);
   for (const step of Object.values(steps)) {
     assert.notEqual(step?.profileId, '');
   }
@@ -748,4 +766,110 @@ test('firstMissingChapter finds the next chapter to write from existing drafts',
   assert.equal(firstMissingChapter([1, 0, -2, 3.5, 4]), 2);
   // 1–99 全满：返回 100（超出可填上限，由调用方钳到 99）
   assert.equal(firstMissingChapter(Array.from({ length: 99 }, (_, i) => i + 1)), 100);
+});
+
+test('parseReaderReviewResult handles F_REWORK, WARN downgrades, and strict emergence keys', () => {
+  const rework = parseReaderReviewResult(
+    JSON.stringify({
+      verdict: 'F_REWORK',
+      summary: '罗医生伤势与前章断链',
+      fIssues: ['L18 罗医生无伤下车，与第12章重伤昏迷矛盾'],
+      fixPlan: '改由宋也与可可搀扶下车',
+      emergences: [
+        {
+          emergence_id: 'bad id with spaces',
+          summary: '雪线外出现旧信标频率',
+          source_locator: 'L44',
+          impact_scope: 'volume',
+          initial_suggestion: 'HOLD',
+        },
+      ],
+    }),
+    '13',
+  );
+  assert.equal(rework.verdict, 'F_REWORK');
+  assert.equal(rework.fIssues.length, 1);
+  assert.equal(rework.emergences.length, 1);
+  assert.equal(rework.emergences[0].emergence_id, 'badidwithspaces');
+  assert.equal(rework.emergences[0].impact_scope, 'volume');
+  assert.equal(rework.emergences[0].initial_suggestion, 'HOLD');
+
+  // F_REWORK without any issues downgrades to WARN so writer isn't forced into empty rewrite
+  const emptyF = parseReaderReviewResult('{"verdict":"F_REWORK","summary":"略","fIssues":[]}', '13');
+  assert.equal(emptyF.verdict, 'WARN');
+});
+
+test('parseStateChangeJson and buildStateChangeMarkdown enforce consistency with check_state_change_record.py schema', () => {
+  const prompt = buildStateChangePrompt({
+    chapterNum: '13',
+    numberedDraftLines: '1: # 第13章　雪线之外\n2: 卡车熄火停在盐道边。',
+    cardMarkdown: '# 第13章　雪线之外',
+    activeObjectsSummary: '- [O01] 重卡',
+    chapterEmergences: [{ emergence_id: 'EM-13-01', summary: '旧信标残响' }],
+  });
+  assert.match(prompt, /ledger\/state_changes\/chapter-13\.md/);
+  assert.match(prompt, /EM-13-01/);
+
+  const parsed = parseStateChangeJson(
+    JSON.stringify({
+      statuses: {
+        knowledge: '无变化',
+        place_time: '无变化', // deliberately inconsistent with change below -> builder/parser fixes to 有变化
+      },
+      changes: [
+        {
+          id: 'SC-13-01',
+          category: 'place_time',
+          description: '重卡在盐道外围抛锚 | 停靠检修',
+          line: 999, // out of range -> clamped to maxLineCount=12
+        },
+      ],
+      dispositions: [
+        {
+          emergence_id: 'EM-13-01',
+          kind: '状态变化',
+          target: 'NONEXISTENT', // invalid target -> falls back to SC-13-01
+          reason: '已落入本章状态条目',
+          owner: '规划席',
+        },
+      ],
+    }),
+    '13',
+    12,
+  );
+  assert.equal(parsed.statuses.place_time, '有变化');
+  assert.equal(parsed.changes[0].line, 12);
+  assert.ok(!parsed.changes[0].description.includes('|'));
+
+  const sha = 'a'.repeat(64);
+  const md = buildStateChangeMarkdown({
+    chapterNum: '13',
+    proseRelPath: 'manuscript/第一卷/第13章.md',
+    proseSha256: sha,
+    cardRelPath: 'outline/章节卡/第13章.md',
+    cardSha256: sha,
+    parsed,
+    chapterEmergences: [{ emergence_id: 'EM-13-01', summary: '旧信标残响' }],
+    checkedAtIso: '2026-12-15T18:00:00Z',
+  });
+  assert.match(md, /<!-- state-change-metadata \{.*"chapter_id":"13".*"record_check_status":"verified"/);
+  assert.match(md, /\| place_time \| 有变化 \|/);
+  assert.match(md, /\| SC-13-01 \| place_time \| .* \| L12 \| 已核实 \|/);
+  assert.match(md, /\| EM-13-01 \| 状态变化 \| SC-13-01 \|/);
+  assert.match(md, /正文→记录.*记录→正文/);
+  assert.match(md, /结论：已核实/);
+});
+
+test('findCrossChapterNgramOverlaps detects 12-char sentence reuse across sibling chapters', () => {
+  const overlaps = findCrossChapterNgramOverlaps(
+    '# 第13章　雪线\n\n冷风顺着门缝往驾驶室里钻，像一把钝锯子来回拉扯铁皮。',
+    [
+      { file: '第11章.md', text: '# 第11章\n\n冷风顺着门缝往驾驶室里钻，她把袖口勒紧。' },
+      { file: '第12章.md', text: '# 第12章\n\n红砖院大门轰然倒塌。' },
+    ],
+    12,
+  );
+  assert.equal(overlaps.length, 1);
+  assert.equal(overlaps[0].otherFile, '第11章.md');
+  assert.ok(overlaps[0].count >= 1);
 });

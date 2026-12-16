@@ -1,1 +1,11 @@
-{}
+{
+  "13": {
+    "last_run_id": "collab-ch13",
+    "last_verdict": "PASS",
+    "body_sha256": "a156a1f5fe84031e7280ec4184c9f5f8c26286a3ebdb46481dfcc52e73a9e5b4",
+    "evidence_path": "ledger/runs/collab-ch13/evidence.json",
+    "stage": "WAIT_VERDICT",
+    "gate": "PASS",
+    "gate_run_id": "collab-ch13"
+  }
+}

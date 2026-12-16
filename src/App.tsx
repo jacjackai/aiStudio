@@ -225,6 +225,7 @@ export function App() {
               <OverviewPanel
                 workspace={workspace}
                 onNavigate={handleNavigate}
+                onWorkspaceUpdated={() => void loadWorkspace()}
               />
             )}
           </>

@@ -18,7 +18,6 @@ import type {
   PipelineConfigResponse,
   PipelineRunnerConfig,
   PipelineThinkingLevel,
-  TargetWordRange,
   StepModelAssign,
   WritingProfile,
   WritingProfileQa,
@@ -1275,6 +1274,45 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onDirtyChange }) =
             </button>
           </div>
 
+          <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs">
+            <span className="font-medium text-slate-800">方案全局策略</span>
+            <label
+              htmlFor="settings-arc-gate"
+              className="flex items-center gap-1.5 whitespace-nowrap text-slate-600"
+            >
+              <span>幕间闸门</span>
+              <CellSelect
+                ariaLabel="幕间闸门"
+                disabled={isPipelineRunning}
+                className="w-44"
+                value={
+                  activeWritingProfile?.qa.arcCheckpointPolicy ??
+                  config.arcCheckpointPolicy
+                }
+                options={[
+                  { value: 'auto-calibrate', label: '自动续推' },
+                  { value: 'pause', label: '到点暂停确认' },
+                  { value: 'ignore', label: '跳过（仅记录提醒）' },
+                ]}
+                onChange={(v) =>
+                  patchActiveProfile({ qa: { arcCheckpointPolicy: v as ArcCheckpointPolicy } })
+                }
+              />
+            </label>
+            <label className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-slate-700">
+              <input
+                type="checkbox"
+                disabled={isPipelineRunning}
+                checked={activeWritingProfile?.qa.backupBeforeOverwrite ?? true}
+                onChange={(e) =>
+                  patchActiveProfile({ qa: { backupBeforeOverwrite: e.target.checked } })
+                }
+                className="h-3.5 w-3.5 rounded border-slate-300 text-[#1E40AF]"
+              />
+              <span>覆盖前保留 .history 快照</span>
+            </label>
+          </div>
+
           <div className="mt-4 overflow-x-auto">
             <table className="w-full min-w-[64rem] border-collapse text-left text-[13px]">
               <thead>
@@ -1463,79 +1501,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onDirtyChange }) =
                   );
                 })}
 
-                <tr className="border-b border-slate-300 bg-slate-200/80">
-                  <td className="py-3 pr-3 align-top text-right text-slate-400">—</td>
-                  <td className="py-3 pr-3 font-medium whitespace-nowrap text-slate-900">
-                    全章校验
-                  </td>
-                  <td className="py-3 pr-3 leading-5 text-slate-600">
-                    机检、字数软目标、幕间闸门、覆盖前快照；软审回路（自省/反省/返修/盲审）全部必跑
-                  </td>
-                  <td className="py-3 pr-3 text-slate-500">
-                    机检 + 各步骤模型（跟随上方指派）
-                  </td>
-                  <td className="py-3 pr-3 text-slate-400">—</td>
-                  <td className="py-3 pr-3 text-slate-400">—</td>
-                  <td className="py-3">
-                    <div className="flex flex-col items-start gap-1.5">
-                      <label
-                        htmlFor="settings-word-range"
-                        className="flex items-center gap-1 whitespace-nowrap text-slate-600"
-                      >
-                        字数
-                        <CellSelect
-                            ariaLabel="字数"
-                            disabled={isPipelineRunning}
-                            className="w-28"
-                            value={activeWritingProfile?.qa.targetWordRange ?? config.targetWordRange}
-                            options={[
-                              { value: '2400-3600', label: '2400–3600' },
-                              { value: '2800-3800', label: '2800–3800' },
-                              { value: '3500-4800', label: '3500–4800' },
-                            ]}
-                            onChange={(v) =>
-                              patchActiveProfile({ qa: { targetWordRange: v as TargetWordRange } })
-                            }
-                          />
-                      </label>
-                      <label
-                        htmlFor="settings-arc-gate"
-                        className="flex items-center gap-1 whitespace-nowrap text-slate-600"
-                      >
-                        幕间闸门
-                        <CellSelect
-                          ariaLabel="幕间闸门"
-                          disabled={isPipelineRunning}
-                          className="w-44"
-                          value={
-                            activeWritingProfile?.qa.arcCheckpointPolicy ??
-                            config.arcCheckpointPolicy
-                          }
-                          options={[
-                            { value: 'auto-calibrate', label: '自动续推' },
-                            { value: 'pause', label: '到点暂停确认' },
-                            { value: 'ignore', label: '跳过（仅记录提醒）' },
-                          ]}
-                          onChange={(v) =>
-                            patchActiveProfile({ qa: { arcCheckpointPolicy: v as ArcCheckpointPolicy } })
-                          }
-                        />
-                      </label>
-                    </div>
-                    <label className="mt-1.5 flex cursor-pointer items-center gap-1.5 text-slate-700">
-                      <input
-                        type="checkbox"
-                        disabled={isPipelineRunning}
-                        checked={activeWritingProfile?.qa.backupBeforeOverwrite ?? true}
-                        onChange={(e) =>
-                          patchActiveProfile({ qa: { backupBeforeOverwrite: e.target.checked } })
-                        }
-                        className="h-3.5 w-3.5 rounded border-slate-300 text-[#1E40AF]"
-                      />
-                      <span>覆盖前自动保留 .history 对比快照</span>
-                    </label>
-                  </td>
-                </tr>
               </tbody>
             </table>
           </div>

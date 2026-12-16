@@ -1,0 +1,25 @@
+{
+  "run_id": "collab-ch13",
+  "chapter": "13",
+  "ts": "2026-12-16T02:41:00.984Z",
+  "source": "collab-assistant",
+  "verdict": "PASS",
+  "prose_path": "projects/001_空心纪元/manuscript/第一卷/第13章.md",
+  "prose_sha256": "a156a1f5fe84031e7280ec4184c9f5f8c26286a3ebdb46481dfcc52e73a9e5b4",
+  "card_path": "projects/001_空心纪元/outline/章节卡/第13章.md",
+  "card_sha256": "77d0974160dce24007231acd62611cf9790a93aca02d03d91d806b6ab2cf79b3",
+  "review_record_path": "projects/001_空心纪元/ledger/review_records/chapter-card-13.json",
+  "state_change_path": "projects/001_空心纪元/ledger/state_changes/chapter-13.md",
+  "checks": {
+    "verify_chapter_rc": 0,
+    "blind_review_verdict": "PASS",
+    "emergence_sync_rc": 0,
+    "emergence_check_rc": 0,
+    "state_change_check_rc": 0,
+    "state_snapshot_rc": 0,
+    "names_rc": 0,
+    "ghost_reference_hits": 0,
+    "terms_rc": 0,
+    "cross_chapter_12gram_hits": 0
+  }
+}

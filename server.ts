@@ -17,8 +17,11 @@ import {
   stripAsciiWs,
 } from './src/lib/studioRules.ts';
 import { ServerPipelineManager } from './src/lib/serverPipelineRunner.ts';
-import { isValidApiKeyEnvVar } from './src/lib/pipelineLogic.ts';
-import type { PipelineRunnerConfig } from './src/types.ts';
+import {
+  isValidApiKeyEnvVar,
+  VALID_WORD_RANGES,
+} from './src/lib/pipelineLogic.ts';
+import type { PipelineRunnerConfig, TargetWordRange } from './src/types.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -251,6 +254,107 @@ async function startServer() {
     } catch (error) {
       console.error('Failed to load workspace overview:', error);
       res.status(500).json({ error: '无法读取工作区概况' });
+    }
+  });
+
+  app.put('/api/workspace/pipeline-config', async (req, res) => {
+    try {
+      const safeCfgPath = resolveSafeRepoPath(REPO_ROOT, CONFIG_REL);
+      if (!safeCfgPath) {
+        res.status(400).json({ ok: false, error: '受限的项目配置路径' });
+        return;
+      }
+
+      const body =
+        req.body && typeof req.body === 'object'
+          ? (req.body as Record<string, unknown>)
+          : {};
+      const existing = await loadPipelineConfig();
+      const updated: Record<string, unknown> = { ...existing };
+
+      if (body.char_min !== undefined) {
+        const val = Number(body.char_min);
+        if (!Number.isInteger(val) || val < 500 || val > 10000) {
+          res.status(400).json({
+            ok: false,
+            error: '字数下限 (char_min) 必须为 500 到 10000 之间的整数',
+          });
+          return;
+        }
+        updated.char_min = val;
+      }
+
+      const effectiveMin =
+        typeof updated.char_min === 'number' ? updated.char_min : 2000;
+
+      if (body.char_max !== undefined) {
+        const val = Number(body.char_max);
+        if (!Number.isInteger(val) || val < effectiveMin || val > 15000) {
+          res.status(400).json({
+            ok: false,
+            error: `字数上限 (char_max) 必须为 ${effectiveMin} 到 15000 之间的整数`,
+          });
+          return;
+        }
+        updated.char_max = val;
+      } else if (
+        typeof updated.char_max === 'number' &&
+        updated.char_max < effectiveMin
+      ) {
+        res.status(400).json({
+          ok: false,
+          error: '字数下限不能高于当前字数上限',
+        });
+        return;
+      }
+
+      if (body.target_word_range !== undefined) {
+        const range = String(body.target_word_range).trim() as TargetWordRange;
+        if (!VALID_WORD_RANGES.includes(range)) {
+          res.status(400).json({
+            ok: false,
+            error: '字数软目标不在允许区间内',
+          });
+          return;
+        }
+        updated.target_word_range = range;
+      }
+
+      if (body.forbid_names !== undefined) {
+        if (typeof body.forbid_names !== 'string' || body.forbid_names.length > 2000) {
+          res.status(400).json({
+            ok: false,
+            error: '全书废名清单格式不正确或过长',
+          });
+          return;
+        }
+        updated.forbid_names = body.forbid_names.trim();
+      }
+
+      if (body.banned_words !== undefined) {
+        if (typeof body.banned_words !== 'string' || body.banned_words.length > 2000) {
+          res.status(400).json({
+            ok: false,
+            error: '全局禁词格式不正确或过长',
+          });
+          return;
+        }
+        updated.banned_words = body.banned_words.trim();
+      }
+
+      const tmpPath = `${safeCfgPath}.tmp`;
+      await fs.mkdir(path.dirname(safeCfgPath), { recursive: true });
+      await fs.writeFile(
+        tmpPath,
+        `${JSON.stringify(updated, null, 2)}\n`,
+        'utf-8',
+      );
+      await fs.rename(tmpPath, safeCfgPath);
+
+      res.json({ ok: true, pipelineConfig: updated });
+    } catch (error) {
+      console.error('Failed to update project pipeline config:', error);
+      res.status(500).json({ ok: false, error: '保存项目管线配置失败' });
     }
   });
 

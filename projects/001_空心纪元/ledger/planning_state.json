@@ -103,6 +103,13 @@
       "status": "accepted_fact",
       "claim": "魏铭率治安兵与两头失控机械犬破开红砖院前门，宋也驾驶改装重卡撞垮后墙冲进背巷；扑上尾挡板的机械犬锁定何欢时光学眼乱闪卡顿半拍，被陈好静与孙可可趁隙踹落车尾。梅姨将地下蓄电库铁门锁死并放油合闸，电池堆连锁爆燃掀翻青砖墙将追兵、机械犬与魏铭隔死镇内，梅姨生死未卜。重卡强行撞碎停电卡死的白水镇北闸栏杆冲出雪线荒原，车头右前角凹陷、散热水箱撕裂慢渗防冻液，何欢左手被碎玻璃划伤，罗医生在震荡中气息微弱垂危。",
       "source_ref": "outline/章节卡/第12章.md"
+    },
+    {
+      "fact_id": "F013",
+      "claim_type": "event",
+      "status": "accepted_fact",
+      "claim": "重卡在盐道外围背风盐坎开锅熄火，孙可可单手指导宋也用耐油胶垫、冷焊膏、退火铁丝临时堵住水箱焊缝裂口并化雪水补足循环液；清晨五点四十罗医生在车斗平稳停呼吸，众人在零下十度碱地敲开冻土掩埋老人，何欢在雪水洼洗净染血白大褂后接过黄铜扳手与《白水镇留观站七年血型暨冷链缺口备录》，重卡限速四十以下继续向北进发。",
+      "source_ref": "outline/章节卡/第13章.md"
     }
   ],
   "artifacts": [
@@ -383,6 +390,31 @@
         "end_state": true,
         "reviewed_by": "novel-chapter-planner",
         "source_ref": "outline/第一卷规划.md 拍 12"
+      }
+    },
+    {
+      "artifact_id": "chapter-card-13",
+      "chapter": "13",
+      "plan_version": 2,
+      "status": "active",
+      "dependencies_complete": true,
+      "fact_dependencies": [
+        {
+          "fact_id": "F011",
+          "relation": "requires"
+        },
+        {
+          "fact_id": "F012",
+          "relation": "requires"
+        }
+      ],
+      "dependency_audit": {
+        "start_state": true,
+        "core_events": true,
+        "redlines": true,
+        "end_state": true,
+        "reviewed_by": "novel-chapter-planner",
+        "source_ref": "outline/第一卷规划.md 拍 13"
       }
     }
   ],

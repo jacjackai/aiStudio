@@ -9,11 +9,13 @@ import {
 } from 'lucide-react';
 import type {
   EnvVarKeyStatus,
+  PipelineConfig,
   PipelineConfigResponse,
   PipelineMode,
   PipelineProgress,
   PipelineRunState,
   PipelineRunnerConfig,
+  TargetWordRange,
 } from '../types';
 import {
   ALLOWED_API_KEY_ENV_VARS,
@@ -22,12 +24,15 @@ import {
   MODEL_STEP_CATALOG,
   PIPELINE_STAGE_NAMES,
   PIPELINE_STAGE_ORDER,
+  resolveProjectWordRange,
   resolveStepLlm,
   stageModelSummaries,
 } from '../lib/pipelineLogic';
 import { CellSelect } from './CellSelect';
 
 interface PipelineRunnerPanelProps {
+  pipelineConfig?: PipelineConfig;
+  onWorkspaceRefresh?: () => void;
   onClose: () => void;
   onRunFinished: () => void;
   onOpenSettings: () => void;
@@ -61,6 +66,8 @@ const CHAPTER_STATUS_LABEL: Record<string, string> = {
 };
 
 export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
+  pipelineConfig,
+  onWorkspaceRefresh,
   onClose,
   onRunFinished,
   onOpenSettings,
@@ -68,6 +75,7 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
   const [config, setConfig] = useState<PipelineRunnerConfig>(
     DEFAULT_RUNNER_CONFIG,
   );
+  const [savingWordRange, setSavingWordRange] = useState(false);
   const [envStatuses, setEnvStatuses] = useState<EnvVarKeyStatus[]>(() =>
     ALLOWED_API_KEY_ENV_VARS.map((name) => ({ name, configured: false })),
   );
@@ -122,9 +130,7 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
   );
 
   const missingStageEnv = useMemo(() => {
-    const skipBlind = config.workMode !== 'standalone';
     for (const step of MODEL_STEP_CATALOG) {
-      if (skipBlind && step.id === 'review-blind') continue;
       const prof = resolveStepLlm(config, step.id)?.llm;
       if (prof && !(envReadyMap.get(prof.apiKeyEnvVar) ?? false)) {
         return prof.apiKeyEnvVar;
@@ -412,7 +418,7 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
             <div className="text-xs leading-5 text-slate-600">
               <span className="font-medium text-slate-900">写作方案：</span>
               {activeProfile
-                ? `${activeProfile.name} · ${activeProfile.workMode === 'standalone' ? '独立模式（自动幕间校准 · 独立读者三问盲审）' : '协同模式'}`
+                ? `${activeProfile.name} · ${activeProfile.workMode === 'standalone' ? '独立模式（自动幕间校准）' : '协同模式'}`
                 : '默认方案'}
             </div>
             <CellSelect
@@ -439,6 +445,62 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
                 label: profile.name,
               }))}
               className="w-full shrink-0 sm:w-72"
+              triggerClassName="flex w-full cursor-pointer items-center justify-between gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-sm text-slate-900 hover:bg-slate-50 focus:border-[#1E40AF] focus:outline-none disabled:bg-slate-50 disabled:text-slate-400"
+            />
+          </div>
+
+          <div className="flex flex-col justify-between gap-3 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 sm:flex-row sm:items-center">
+            <div className="text-xs leading-5 text-slate-600">
+              <span className="font-medium text-slate-900">项目字数软目标：</span>
+              硬区间 {pipelineConfig?.char_min ?? 2000}–{pipelineConfig?.char_max ?? 5200} 字（存放在当前小说项目配置中）
+            </div>
+            <CellSelect
+              ariaLabel="项目字数软目标"
+              disabled={isRunning || savingWordRange}
+              value={resolveProjectWordRange(
+                pipelineConfig?.target_word_range,
+                config.targetWordRange,
+              )}
+              onChange={(nextRange) => {
+                void (async () => {
+                  setSavingWordRange(true);
+                  setNotice(null);
+                  try {
+                    const res = await fetch('/api/workspace/pipeline-config', {
+                      method: 'PUT',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        target_word_range: nextRange as TargetWordRange,
+                      }),
+                    });
+                    const data = (await res.json()) as { ok?: boolean; error?: string };
+                    if (!res.ok || !data.ok) {
+                      throw new Error(data.error ?? '保存项目字数目标失败');
+                    }
+                    setNotice({
+                      kind: 'ok',
+                      text: `已将当前项目字数软目标更新为 ${nextRange} 字。`,
+                    });
+                    onWorkspaceRefresh?.();
+                  } catch (err) {
+                    setNotice({
+                      kind: 'error',
+                      text:
+                        err instanceof Error
+                          ? err.message
+                          : '保存项目字数目标失败',
+                    });
+                  } finally {
+                    setSavingWordRange(false);
+                  }
+                })();
+              }}
+              options={[
+                { value: '2400-3600', label: '2400–3600 字' },
+                { value: '2800-3800', label: '2800–3800 字' },
+                { value: '3500-4800', label: '3500–4800 字' },
+              ]}
+              className="w-full shrink-0 sm:w-44"
               triggerClassName="flex w-full cursor-pointer items-center justify-between gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-sm text-slate-900 hover:bg-slate-50 focus:border-[#1E40AF] focus:outline-none disabled:bg-slate-50 disabled:text-slate-400"
             />
           </div>
@@ -570,8 +632,12 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
                 四阶段分工：{stageSummaryText}
               </div>
               <div>
-                当前质检策略：字数 {config.targetWordRange} · 卡面自省 / 写后微调 / 机检返修全部必跑
-                {config.workMode === 'standalone' ? ' · 独立读者盲审开启' : ''}
+                当前质检策略：项目字数软目标{' '}
+                {resolveProjectWordRange(
+                  pipelineConfig?.target_word_range,
+                  config.targetWordRange,
+                )}
+                （硬区间 {pipelineConfig?.char_min ?? 2000}–{pipelineConfig?.char_max ?? 5200}） · 卡面自省 / 写后微调 / 机检返修 / 独立读者盲审 / 状态快照核对全部必跑
                 {draftLlm.roleNote ? ` · ${draftLlm.roleNote}` : ''}
               </div>
             </div>

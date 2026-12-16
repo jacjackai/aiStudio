@@ -14,6 +14,7 @@
   "object_ledger": "objects.json",
   "char_min": 2000,
   "char_max": 5200,
+  "target_word_range": "2800-3800",
   "forbid_names": "伊莲,伊莲·维尔,Elen,Elen Veyr,阿棠,梁秋禾,秋禾,梅姐,亚纶,阿箬,梅希尔,马尔科",
   "banned_words": "",
   "pov_names": "孙可可,何欢,宋也,陈好静,梅姨,魏铭,阿蔓,罗医生",

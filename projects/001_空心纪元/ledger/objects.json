@@ -33,11 +33,11 @@
     "id": "O04",
     "name": "改装重卡",
     "aliases": ["重卡", "军用老式重卡", "柴油重卡"],
-    "location": "白水镇外北向雪线荒原土路",
+    "location": "白水镇外北向盐道",
     "holder": "宋也（驾驶位）",
-    "condition": "右前角凹陷、散热水箱格栅撕裂慢渗防冻液，前挡风玻璃右下角碎裂",
-    "since_chapter": 12,
-    "since_line": 86
+    "condition": "右前角凹陷、下水室焊缝用耐油胶垫＋双组分冷焊膏＋退火铁丝临时封堵并注融雪水（限速40以下运行），前挡风玻璃右下角碎裂",
+    "since_chapter": 13,
+    "since_line": 101
   },
   {
     "id": "O05",
@@ -45,7 +45,7 @@
     "aliases": ["低温血清", "冷链箱"],
     "location": "重卡后斗备用电瓶组",
     "holder": "何欢",
-    "condition": "完好、稳温四度",
+    "condition": "完好、稳温四度（电瓶余电需午后倒电续航）",
     "since_chapter": 11,
     "since_line": 59
   },
@@ -63,11 +63,11 @@
     "id": "O07",
     "name": "黄铜扳手",
     "aliases": ["罗医生的黄铜扳手"],
-    "location": "重卡后斗棉被夹层（罗医生手边）",
-    "holder": "罗医生",
-    "condition": "完好",
-    "since_chapter": 11,
-    "since_line": 87
+    "location": "何欢腰带扣",
+    "holder": "何欢",
+    "condition": "完好（罗医生逝后擦净交由何欢贴身继承）",
+    "since_chapter": 13,
+    "since_line": 73
   },
   {
     "id": "O08",
@@ -88,5 +88,15 @@
     "condition": "两节满电、黑胶布缠裹",
     "since_chapter": 11,
     "since_line": 79
+  },
+  {
+    "id": "O10",
+    "name": "血型冷链旧笔记",
+    "aliases": ["白水镇留观站七年血型暨冷链缺口备录", "黑皮笔记"],
+    "location": "何欢白大褂左胸最里侧贴身口袋",
+    "holder": "何欢",
+    "condition": "完好（黑塑料布包角磨白、罗医生遗留交接）",
+    "since_chapter": 13,
+    "since_line": 91
   }
 ]

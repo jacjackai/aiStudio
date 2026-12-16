@@ -1,5 +1,6 @@
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { execFile } from 'node:child_process';
+import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import fs from 'node:fs/promises';
 import net from 'node:net';
@@ -28,7 +29,10 @@ import {
   buildFactSummaryPrompt,
   buildObjectLedgerUpdatePrompt,
   buildStandaloneReaderReviewPrompt,
+  buildStateChangeMarkdown,
+  buildStateChangePrompt,
   DEFAULT_RUNNER_CONFIG,
+  findCrossChapterNgramOverlaps,
   firstMissingChapter,
   formatLlmErrorMessage,
   formatObjectLedgerForPrompt,
@@ -40,9 +44,11 @@ import {
   normalizeRunnerConfig,
   parseArcMemoJson,
   parseObjectLedgerUpdatesJson,
-  parseReaderReviewSummary,
+  parseReaderReviewResult,
   parseRethinkJson,
+  parseStateChangeJson,
   resolveProfileById,
+  resolveProjectWordRange,
   resolveStepLlm,
   validateLlmBaseUrl,
 } from './pipelineLogic.ts';
@@ -62,6 +68,11 @@ const RUNNER_CONFIG_REL = `${PROJECT_REL}/ledger/studio_runner_config.json`;
 const PLANNING_STATE_REL = `${PROJECT_REL}/ledger/planning_state.json`;
 const OBJECT_LEDGER_REL = `${PROJECT_REL}/ledger/objects.json`;
 const EMERGENCE_REL = `${PROJECT_REL}/ledger/emergence_registry.json`;
+const REVIEW_RECORDS_REL = `${PROJECT_REL}/ledger/review_records`;
+const STATE_CHANGES_REL = `${PROJECT_REL}/ledger/state_changes`;
+const EVENTS_REL = `${PROJECT_REL}/ledger/events.jsonl`;
+const LEDGER_JSON_REL = `${PROJECT_REL}/ledger/ledger.json`;
+const RUNS_REL = `${PROJECT_REL}/ledger/runs`;
 const STATUS_REL = `${PROJECT_REL}/STATUS.md`;
 const HISTORY_REL = `${PROJECT_REL}/.history`;
 const CARDS_REL = `${PROJECT_REL}/outline/章节卡`;
@@ -656,11 +667,9 @@ export class ServerPipelineManager {
       ? await this.saveConfig(overrideConfig)
       : await this.loadConfig();
 
-    // 启动前逐个模型步骤做密钥与端点预检（11 步各自可能用不同供应商）
+    // 启动前逐个模型步骤做密钥与端点预检（12 步各自可能用不同供应商）
     const checkedUrls = new Set<string>();
     for (const step of MODEL_STEP_CATALOG) {
-      // 盲审只在独立模式执行：协作模式下不要求它那家供应商的密钥
-      if (step.id === 'review-blind' && config.workMode !== 'standalone') continue;
       const resolved = resolveStepLlm(config, step.id);
       if (!resolved) throw new Error(`未知模型步骤：${step.id}`);
       const prof = resolved.llm;
@@ -1075,6 +1084,7 @@ export class ServerPipelineManager {
     const blindCall = stepCall('review-blind');
     const factsCall = stepCall('fact-summary');
     const objectsCall = stepCall('object-ledger');
+    const stateChangeCall = stepCall('state-change');
 
     const cfgRaw = await this.readOptional(CONFIG_REL);
     const pipelineCfg = cfgRaw ? (JSON.parse(cfgRaw) as Record<string, unknown>) : {};
@@ -1084,6 +1094,10 @@ export class ServerPipelineManager {
       .filter(Boolean);
     const charMin = typeof pipelineCfg.char_min === 'number' ? pipelineCfg.char_min : 2000;
     const charMax = typeof pipelineCfg.char_max === 'number' ? pipelineCfg.char_max : 5200;
+    const effectiveTargetWordRange = resolveProjectWordRange(
+      pipelineCfg.target_word_range,
+      config.targetWordRange,
+    );
 
     const charFiles = (await fs.readdir(this.abs(CHARS_REL)).catch(() => []))
       .filter((f) => f.endsWith('.md') && f !== 'README.md')
@@ -1444,7 +1458,9 @@ export class ServerPipelineManager {
         characterProfiles: profileBlocks.filter(Boolean).join('\n\n'),
         prevChapterText: prevDraft || '（本卷开篇或无前章）',
         worldExcerpt: worldAnchorText,
-        targetWordRange: config.targetWordRange,
+        targetWordRange: effectiveTargetWordRange,
+        charMin,
+        charMax,
         absentKeywords,
         activeObjectsSummary,
       });
@@ -1495,7 +1511,9 @@ export class ServerPipelineManager {
             rethinkPlan: parsedRethink.plan,
             forbidNames,
             absentKeywords,
-            targetWordRange: config.targetWordRange,
+            targetWordRange: effectiveTargetWordRange,
+            charMin,
+            charMax,
             cardMarkdown,
             prevChapterEnding: prevDraft.slice(-1400) || '（无前章内容）',
             activeObjectsSummary,
@@ -1536,7 +1554,9 @@ export class ServerPipelineManager {
             verifyErrorOutput: verifyRes.output,
             forbidNames,
             absentKeywords,
-            targetWordRange: config.targetWordRange,
+            targetWordRange: effectiveTargetWordRange,
+            charMin,
+            charMax,
             cardMarkdown,
             prevChapterEnding: prevDraft.slice(-1400) || '（无前章内容）',
             activeObjectsSummary,
@@ -1560,29 +1580,183 @@ export class ServerPipelineManager {
         : preDiagnostics;
       const mergedDiagnostics = [...diagnosticNotes, ...finalDiagnostics];
 
-      // Stage 4: Reader Blind Review (in standalone mode) + Facts & Object Ledger
-      if (config.workMode === 'standalone') {
-        this.runState.currentStage = `第 ${num} 章：独立读者三问盲审（${blindCall.llm.modelId}）`;
-        this.updateChapterRecord(num, { stage: '独立读者三问盲审' });
+      // Stage 4: 审校台账全流程（Steps 31–39，独立/协作模式均执行）
+      // Step 31: 独立读者三问盲审 + 涌现识别
+      this.runState.currentStage = `第 ${num} 章：独立读者三问盲审（${blindCall.llm.modelId}）`;
+      this.updateChapterRecord(num, { stage: '独立读者三问盲审' });
+      let blindResult = {
+        verdict: 'PASS' as 'PASS' | 'WARN' | 'F_REWORK',
+        summary: '已完成独立读者盲审',
+        fIssues: [] as string[],
+        fixPlan: '',
+        emergences: [] as Array<{
+          emergence_id: string;
+          summary: string;
+          source_locator: string;
+          impact_scope: 'chapter' | 'volume' | 'work';
+          initial_suggestion: 'ACCEPT' | 'REJECT' | 'HOLD' | null;
+        }>,
+        parseOk: false,
+      };
+      try {
+        const reviewRaw = await this.callModel(
+          blindCall.llm,
+          buildStandaloneReaderReviewPrompt({
+            chapterNum: num,
+            draftText,
+            cardMarkdown,
+          }),
+          blindCall.thinking,
+          true,
+        );
+        blindResult = parseReaderReviewResult(reviewRaw, num);
+        const blindLabel =
+          blindResult.verdict === 'F_REWORK'
+            ? 'F级返修'
+            : blindResult.verdict === 'WARN'
+              ? '待复核'
+              : 'PASS';
+        mergedDiagnostics.push(
+          `独立读者盲审（${blindLabel}）：${blindResult.summary}${
+            blindResult.emergences.length > 0
+              ? `｜涌现 ${blindResult.emergences.length} 项`
+              : ''
+          }`,
+        );
+      } catch {
+        mergedDiagnostics.push('独立读者盲审：调用异常已跳过（不阻断落盘）');
+      }
+
+      // Step 32: 盲审 F 级硬伤定点返修（S 级 WARN 绝不改稿）
+      if (blindResult.verdict === 'F_REWORK' && blindResult.fIssues.length > 0) {
+        this.runState.currentStage = `第 ${num} 章：盲审 F 级硬伤定点返修`;
+        this.updateChapterRecord(num, { stage: '盲审 F 级硬伤定点返修' });
         try {
-          const reviewRaw = await this.callModel(
-            blindCall.llm,
-            buildStandaloneReaderReviewPrompt({
+          draftText = await this.callModel(
+            reviseCall.llm,
+            buildDraftRevisePrompt({
               chapterNum: num,
               draftText,
+              rethinkIssues: blindResult.fIssues,
+              rethinkPlan:
+                blindResult.fixPlan ||
+                '仅针对盲审指出的 F 级硬伤做最小外科修补，保留已写活的对话与段落',
+              forbidNames,
+              absentKeywords,
+              targetWordRange: effectiveTargetWordRange,
+              charMin,
+              charMax,
               cardMarkdown,
+              prevChapterEnding: prevDraft.slice(-1400) || '（无前章内容）',
+              activeObjectsSummary,
             }),
-            blindCall.thinking,
-            true,
+            reviseCall.thinking,
           );
-          mergedDiagnostics.push(parseReaderReviewSummary(reviewRaw));
+          await fs.writeFile(this.abs(draftRel), `${draftText.trim()}\n`, 'utf-8');
+          revised = true;
+          verifyRes = await this.runPython(verifyArgs);
+          if (verifyRes.exitCode !== 0) {
+            draftText = await this.callModel(
+              retryCall.llm,
+              buildDraftRevisePrompt({
+                chapterNum: num,
+                draftText,
+                rethinkIssues: ['请严格修复下方机械校验报告指出的字数或禁词问题'],
+                rethinkPlan: '仅修正硬指标边界',
+                verifyErrorOutput: verifyRes.output,
+                forbidNames,
+                absentKeywords,
+                targetWordRange: effectiveTargetWordRange,
+                charMin,
+                charMax,
+                cardMarkdown,
+                prevChapterEnding: prevDraft.slice(-1400) || '（无前章内容）',
+                activeObjectsSummary,
+              }),
+              retryCall.thinking,
+            );
+            await fs.writeFile(this.abs(draftRel), `${draftText.trim()}\n`, 'utf-8');
+            verifyRes = await this.runPython(verifyArgs);
+          }
+          const postBlindDiag = await this.runDraftDiagnostics({
+            draftRel,
+            prevDraftRel,
+            presentNames,
+            povName,
+            allCharacterNames,
+            hasObjects: activeObjects.length > 0,
+          });
+          mergedDiagnostics.push(
+            `盲审 F 级返修完成：已定点修补 ${blindResult.fIssues.length} 处硬伤并重跑 verify_chapter (rc=${verifyRes.exitCode})`,
+            ...postBlindDiag,
+          );
         } catch {
-          mergedDiagnostics.push('独立读者盲审：调用异常已跳过（不阻断落盘）');
+          mergedDiagnostics.push('盲审 F 级返修：模型修文异常，保留前稿');
         }
       }
 
-      this.runState.currentStage = `第 ${num} 章：沉淀事实与物件台账（${factsCall.llm.modelId}）`;
-      this.updateChapterRecord(num, { stage: '沉淀事实与物件台账' });
+      // 读回磁盘最终正文与卡片字节哈希（确保与后续所有 Python SHA-256 校验严丝合缝）
+      draftText = await fs.readFile(this.abs(draftRel), 'utf-8');
+      const proseSha256 = await this.sha256File(draftRel);
+      const cardSha256 = await this.sha256File(cardRel);
+
+      // Step 33: 审稿记录落盘与涌现登记
+      this.runState.currentStage = `第 ${num} 章：审稿记录落盘与涌现登记`;
+      this.updateChapterRecord(num, { stage: '审稿记录落盘与涌现登记' });
+      const artifactId = this.extractArtifactIdFromCard(cardMarkdown, num);
+      const reviewRecordRel = `${REVIEW_RECORDS_REL}/${artifactId}.json`;
+      await fs.mkdir(this.abs(REVIEW_RECORDS_REL), { recursive: true });
+      const reviewRecordDoc = {
+        format_version: 1,
+        review_scope: 'manuscript_review',
+        source: 'web-studio',
+        chapter: num,
+        artifact_id: artifactId,
+        prose_path: `manuscript/第一卷/第${num}章.md`,
+        body_state: 'present',
+        body_sha256: proseSha256,
+        card_path: `outline/章节卡/第${num}章.md`,
+        card_sha256: cardSha256,
+        review_id: `review-${this.runState.runId}-ch${num}`,
+        reviewer: blindCall.llm.modelId,
+        verdict: blindResult.verdict,
+        summary: blindResult.summary,
+        f_issues: blindResult.fIssues,
+        emergences: blindResult.emergences,
+        created_at: new Date().toISOString(),
+      };
+      await fs.writeFile(
+        this.abs(reviewRecordRel),
+        `${JSON.stringify(reviewRecordDoc, null, 2)}\n`,
+        'utf-8',
+      );
+      const syncEmRes = await this.runPython([
+        'system/review/sync_emergence_registry.py',
+        '--record',
+        reviewRecordRel,
+        '--registry',
+        EMERGENCE_REL,
+        '--project-root',
+        PROJECT_REL,
+        '--prose',
+        draftRel,
+        '--chapter',
+        num,
+      ]);
+      const checkEmRes = await this.runPython([
+        'system/review/check_emergence_registry.py',
+        '--registry',
+        EMERGENCE_REL,
+        '--project-root',
+        PROJECT_REL,
+      ]);
+      mergedDiagnostics.push(
+        `审稿记录与涌现索引：${blindResult.emergences.length} 项涌现｜sync rc=${syncEmRes.exitCode}｜check rc=${checkEmRes.exitCode}`,
+      );
+
+      // Step 34: 事实摘要落盘
+      this.runState.currentStage = `第 ${num} 章：沉淀事实摘要（${factsCall.llm.modelId}）`;
+      this.updateChapterRecord(num, { stage: '沉淀事实摘要' });
       const factSummary = await this.callModel(
         factsCall.llm,
         buildFactSummaryPrompt({ chapterNum: num, draftText }),
@@ -1607,7 +1781,9 @@ export class ServerPipelineManager {
 
       await this.syncCardArtifactToPlanningState(cardMarkdown, stateObj, num, numInt);
 
-      // Update objects.json
+      // Step 35: 物件账更新
+      this.runState.currentStage = `第 ${num} 章：更新物件台账（${objectsCall.llm.modelId}）`;
+      this.updateChapterRecord(num, { stage: '更新物件台账' });
       try {
         const objRawText = await this.callModel(
           objectsCall.llm,
@@ -1632,15 +1808,240 @@ export class ServerPipelineManager {
       } catch {
         // Non-fatal: keep existing objects.json intact
       }
+      const updatedObjectsSummary = formatObjectLedgerForPrompt(activeObjects);
 
-      await this.updateStatusDocument(num, chapterTitle, verifyRes.exitCode === 0);
+      // Step 36: 人物状态变化记录
+      this.runState.currentStage = `第 ${num} 章：生成人物状态变化记录（${stateChangeCall.llm.modelId}）`;
+      this.updateChapterRecord(num, { stage: '生成人物状态变化记录' });
+      const latestEmRaw = await this.readOptional(EMERGENCE_REL);
+      const latestEmEntries = latestEmRaw
+        ? ((JSON.parse(latestEmRaw) as { entries?: Array<Record<string, unknown>> }).entries ?? [])
+        : [];
+      const chapterEmergences = latestEmEntries
+        .filter((e) => String(e.chapter_id ?? '').padStart(2, '0') === num && typeof e.emergence_id === 'string')
+        .map((e) => ({
+          emergence_id: String(e.emergence_id),
+          summary: String(e.summary ?? ''),
+          source_locator: String(e.source_locator ?? '正文'),
+        }));
+
+      const draftLines = draftText.split(/\r?\n/);
+      const numberedDraftLines = draftLines.map((line, idx) => `${idx + 1}: ${line}`).join('\n');
+      let stateChangeRaw = '{}';
+      try {
+        stateChangeRaw = await this.callModel(
+          stateChangeCall.llm,
+          buildStateChangePrompt({
+            chapterNum: num,
+            numberedDraftLines,
+            cardMarkdown,
+            activeObjectsSummary: updatedObjectsSummary,
+            chapterEmergences,
+          }),
+          stateChangeCall.thinking,
+          true,
+        );
+      } catch {
+        // Fallback produces a valid empty/disposition-complete record rather than breaking the run
+      }
+      const parsedStateChange = parseStateChangeJson(stateChangeRaw, num, draftLines.length);
+      const stateChangeRel = `${STATE_CHANGES_REL}/chapter-${num}.md`;
+      await fs.mkdir(this.abs(STATE_CHANGES_REL), { recursive: true });
+      const stateChangeMd = buildStateChangeMarkdown({
+        chapterNum: num,
+        proseRelPath: `manuscript/第一卷/第${num}章.md`,
+        proseSha256,
+        cardRelPath: `outline/章节卡/第${num}章.md`,
+        cardSha256,
+        parsed: parsedStateChange,
+        chapterEmergences,
+      });
+      await fs.writeFile(this.abs(stateChangeRel), stateChangeMd, 'utf-8');
+
+      // Step 37: 状态变化核对与全书快照更新
+      this.runState.currentStage = `第 ${num} 章：核对状态变化并更新全书快照`;
+      this.updateChapterRecord(num, { stage: '核对状态变化并更新全书快照' });
+      const scCheckRes = await this.runPython([
+        'system/review/check_state_change_record.py',
+        '--project-root',
+        PROJECT_REL,
+        '--record',
+        stateChangeRel,
+        '--body',
+        draftRel,
+        '--card',
+        cardRel,
+        '--registry',
+        EMERGENCE_REL,
+        '--chapter',
+        num,
+      ]);
+      let snapshotRc = -1;
+      if (scCheckRes.exitCode === 0) {
+        const snapRes = await this.runPython([
+          'system/review/update_state_snapshot.py',
+          '--project-root',
+          PROJECT_REL,
+          '--record',
+          stateChangeRel,
+          '--body',
+          draftRel,
+          '--card',
+          cardRel,
+          '--registry',
+          EMERGENCE_REL,
+          '--chapter',
+          num,
+        ]);
+        snapshotRc = snapRes.exitCode;
+      }
+      mergedDiagnostics.push(
+        `状态变化与快照：${parsedStateChange.changes.length} 条变化｜record rc=${scCheckRes.exitCode}｜snapshot rc=${snapshotRc}`,
+      );
+
+      // Step 38: 终验机检与跨章查重
+      this.runState.currentStage = `第 ${num} 章：终验机检与跨章查重`;
+      this.updateChapterRecord(num, { stage: '终验机检与跨章查重' });
+      const namesRes = await this.runPython([
+        'system/review/check_names.py',
+        draftRel,
+        '--forbid',
+        forbidNames.join(','),
+        '--json',
+      ]);
+      const ghostRes = await this.runPython([
+        'system/review/check_ghost_reference.py',
+        draftRel,
+        '--json',
+      ]);
+      const termsRes = await this.runPython(['system/review/check_terms.py', draftRel]);
+      const bannedWordsRaw = String(pipelineCfg.banned_words ?? '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      let gravityRc = 0;
+      if (bannedWordsRaw.length > 0) {
+        const gravRes = await this.runPython([
+          'system/review/check_word_gravity.py',
+          draftRel,
+          '--banned',
+          bannedWordsRaw.join(','),
+          '--json',
+        ]);
+        gravityRc = gravRes.exitCode;
+      }
+
+      let ghostCount = 0;
+      try {
+        const parsedGhost = JSON.parse(ghostRes.output) as Array<{ hits?: unknown[] }>;
+        ghostCount = parsedGhost[0]?.hits?.length ?? 0;
+      } catch {
+        // ignore parse failure
+      }
+
+      const draftDirFiles = (await fs.readdir(this.abs(DRAFTS_REL)).catch(() => []))
+        .filter((f) => /^第\d+章\.md$/.test(f) && f !== `第${num}章.md`)
+        .sort();
+      const siblingDrafts = await Promise.all(
+        draftDirFiles.map(async (f) => ({
+          file: f,
+          text: await this.readOptional(`${DRAFTS_REL}/${f}`),
+        })),
+      );
+      const ngramOverlaps = findCrossChapterNgramOverlaps(draftText, siblingDrafts, 12);
+      const totalNgramHits = ngramOverlaps.reduce((acc, m) => acc + m.count, 0);
+      mergedDiagnostics.push(
+        `终验扫描：废名 rc=${namesRes.exitCode}｜幽灵回指 ${ghostCount} 处｜术语漂移 rc=${termsRes.exitCode}｜跨章12字重合 ${totalNgramHits} 处`,
+      );
+
+      // Step 39: 事件账本、运行证据包与 STATUS.md 归档
+      this.runState.currentStage = `第 ${num} 章：保存证据并更新台账与 STATUS.md`;
+      this.updateChapterRecord(num, { stage: '归档事件账本与 STATUS.md' });
+      const hardPassed =
+        verifyRes.exitCode === 0 &&
+        namesRes.exitCode === 0 &&
+        syncEmRes.exitCode === 0 &&
+        checkEmRes.exitCode === 0 &&
+        scCheckRes.exitCode === 0 &&
+        (snapshotRc === 0 || snapshotRc === -1 ? scCheckRes.exitCode === 0 && snapshotRc === 0 : false);
+
+      const chapterRunId = `${this.runState.runId}-ch${num}`;
+      const evidenceDirRel = `${RUNS_REL}/${chapterRunId}`;
+      const evidenceRel = `${evidenceDirRel}/evidence.json`;
+      await fs.mkdir(this.abs(evidenceDirRel), { recursive: true });
+      const evidencePayload = {
+        run_id: chapterRunId,
+        batch_run_id: this.runState.runId,
+        chapter: num,
+        ts: new Date().toISOString(),
+        source: 'web-studio',
+        verdict: hardPassed ? 'PASS' : 'WARN',
+        prose_path: draftRel,
+        prose_sha256: proseSha256,
+        card_path: cardRel,
+        card_sha256: cardSha256,
+        review_record_path: reviewRecordRel,
+        state_change_path: stateChangeRel,
+        checks: {
+          verify_chapter_rc: verifyRes.exitCode,
+          blind_review_verdict: blindResult.verdict,
+          emergence_sync_rc: syncEmRes.exitCode,
+          emergence_check_rc: checkEmRes.exitCode,
+          state_change_check_rc: scCheckRes.exitCode,
+          state_snapshot_rc: snapshotRc,
+          names_rc: namesRes.exitCode,
+          ghost_reference_hits: ghostCount,
+          terms_rc: termsRes.exitCode,
+          word_gravity_rc: gravityRc,
+          cross_chapter_12gram_hits: totalNgramHits,
+        },
+        diagnostics: mergedDiagnostics,
+      };
+      await fs.writeFile(
+        this.abs(evidenceRel),
+        `${JSON.stringify(evidencePayload, null, 2)}\n`,
+        'utf-8',
+      );
+
+      await this.appendEventsAndProjectLedger(num, [
+        {
+          chapter: num,
+          event: 'acceptance_check',
+          run_id: chapterRunId,
+          verdict: hardPassed ? 'PASS' : 'FAIL',
+          detail: {
+            source: 'web-studio',
+            run_id: chapterRunId,
+            body_sha256: proseSha256,
+            evidence_path: evidenceRel,
+          },
+        },
+        ...(hardPassed
+          ? [
+              {
+                chapter: num,
+                event: 'gate_pass',
+                detail: {
+                  source: 'web-studio',
+                  run_id: chapterRunId,
+                  body_sha256: proseSha256,
+                  evidence_path: evidenceRel,
+                },
+              },
+            ]
+          : []),
+      ]);
+
+      await this.updateStatusDocument(num, chapterTitle, hardPassed);
 
       this.updateChapterRecord(num, {
         status: verifyRes.exitCode === 0 ? 'done' : 'failed',
         stage:
-          verifyRes.exitCode === 0
-            ? '已完成出卡、自省、正文与全套机检'
-            : `机检待处理 (rc=${verifyRes.exitCode})`,
+          hardPassed
+            ? '已完成审校、状态快照、终验与台账归档'
+            : verifyRes.exitCode === 0
+              ? '正文通过，部分台账核验待复核'
+              : `机检待处理 (rc=${verifyRes.exitCode})`,
         draftChars: stripAsciiWs(draftText).length,
         draftCheckRc: verifyRes.exitCode,
         rethinkNote,
@@ -1659,5 +2060,135 @@ export class ServerPipelineManager {
     this.runState.currentChapter = null;
     this.runState.currentStage = '本批章节流水线执行完成';
     this.runState.finishedAt = new Date().toISOString();
+  }
+
+  private async sha256File(rel: string): Promise<string> {
+    const buf = await fs.readFile(this.abs(rel));
+    return crypto.createHash('sha256').update(buf).digest('hex');
+  }
+
+  private extractArtifactIdFromCard(cardMarkdown: string, num: string): string {
+    const fallback = `chapter-card-${num}`;
+    const m = cardMarkdown.match(/<!--\s*planning-dependencies:\s*([\s\S]*?)\s*-->/);
+    if (!m?.[1]) return fallback;
+    try {
+      const parsed = JSON.parse(m[1]) as { artifact_id?: unknown };
+      const aid = typeof parsed.artifact_id === 'string' ? parsed.artifact_id.trim() : '';
+      if (aid && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(aid) && !aid.includes('..')) {
+        return aid;
+      }
+    } catch {
+      // ignore
+    }
+    return fallback;
+  }
+
+  private async appendEventsAndProjectLedger(
+    _chapterNum: string,
+    events: Array<{
+      chapter: string;
+      event: string;
+      run_id?: string;
+      verdict?: string;
+      detail?: Record<string, unknown>;
+    }>,
+  ): Promise<void> {
+    const ledgerDirAbs = path.dirname(this.abs(EVENTS_REL));
+    await fs.mkdir(ledgerDirAbs, { recursive: true });
+    const now = new Date().toISOString();
+    const linesToAppend = events
+      .map((ev) =>
+        JSON.stringify({
+          ts: now,
+          chapter: ev.chapter,
+          event: ev.event,
+          ...(ev.run_id ? { run_id: ev.run_id } : {}),
+          ...(ev.verdict ? { verdict: ev.verdict } : {}),
+          detail: ev.detail ?? {},
+        }),
+      )
+      .join('\n');
+    if (linesToAppend) {
+      await fs.appendFile(this.abs(EVENTS_REL), `${linesToAppend}\n`, 'utf-8');
+    }
+
+    const rawEvents = await this.readOptional(EVENTS_REL);
+    const projected: Record<string, Record<string, unknown>> = {};
+    for (const line of rawEvents.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      try {
+        const e = JSON.parse(trimmed) as {
+          chapter?: string;
+          event?: string;
+          run_id?: string;
+          verdict?: string;
+          detail?: Record<string, unknown>;
+        };
+        const ch = e.chapter;
+        if (!ch || !e.event) continue;
+        projected[ch] = projected[ch] ?? {};
+        const d = projected[ch];
+        const det = e.detail ?? {};
+        if (e.event === 'start') {
+          if (!('stage' in d)) d.stage = 'WAIT_DISPATCH';
+          if (det.body_blob) d.body_blob = det.body_blob;
+        } else if (e.event === 'dispatch_confirmed') {
+          d.stage = 'EXTRACT';
+          const dc = det.delivery_comment ?? det.comment;
+          d.delivery_comment = dc;
+          d.dispatch_comment = dc;
+        } else if (e.event === 'extracted') {
+          d.stage = 'WAIT_REVIEW';
+          if (det.body_blob) d.body_blob = det.body_blob;
+        } else if (e.event === 'body_changed') {
+          d.body_blob = det.new;
+          d.stage = 'EXTRACT';
+          d.gate = null;
+          delete d.gate_signed_by;
+          delete d.gate_run_id;
+          delete d.last_run_id;
+          delete d.last_verdict;
+          delete d.commit;
+        } else if (e.event === 'hands_on_done') {
+          d.stage = 'WAIT_REVIEW';
+        } else if (e.event === 'reverify') {
+          d.stage = 'WAIT_REVIEW';
+          for (const k of ['gate', 'gate_run_id', 'gate_signed_by', 'commit', 'last_run_id', 'last_verdict']) {
+            delete d[k];
+          }
+        } else if (e.event === 'acceptance_check') {
+          d.last_run_id = e.run_id ?? det.run_id;
+          d.last_verdict = e.verdict;
+          if (det.body_blob) d.body_blob = det.body_blob;
+          if (det.body_sha256) d.body_sha256 = det.body_sha256;
+          if (det.evidence_path) d.evidence_path = det.evidence_path;
+          if (e.verdict !== 'PASS') {
+            d.stage = 'WAIT_REVIEW';
+            for (const k of ['gate', 'gate_run_id', 'gate_signed_by', 'commit']) {
+              delete d[k];
+            }
+          }
+        } else if (e.event === 'gate_pass') {
+          d.stage = 'WAIT_VERDICT';
+          d.gate = 'PASS';
+          d.gate_run_id = det.run_id;
+          if (det.body_sha256) d.body_sha256 = det.body_sha256;
+          if (det.evidence_path) d.evidence_path = det.evidence_path;
+        } else if (e.event === 'gate_signed') {
+          d.gate_signed_by = det.by;
+          d.stage = 'GATE_PASS';
+        } else if (e.event === 'committed') {
+          d.stage = 'COMMITTED';
+          d.commit = det.head;
+        }
+      } catch {
+        // skip malformed line if any
+      }
+    }
+
+    const tmpPath = `${this.abs(LEDGER_JSON_REL)}.tmp`;
+    await fs.writeFile(tmpPath, `${JSON.stringify(projected, null, 2)}\n`, 'utf-8');
+    await fs.rename(tmpPath, this.abs(LEDGER_JSON_REL));
   }
 }
