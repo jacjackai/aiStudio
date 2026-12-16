@@ -42,6 +42,7 @@ import {
   normalizeLlmConfig,
   normalizeObjectLedger,
   normalizeRunnerConfig,
+  openAiThinkingParams,
   parseArcMemoJson,
   parseObjectLedgerUpdatesJson,
   parseReaderReviewResult,
@@ -287,17 +288,34 @@ export class ServerPipelineManager {
     apiKey: string,
     prompt: string,
     jsonMode: boolean,
+    thinkingLevel?: PipelineThinkingLevel,
+    attempt = 0,
   ): Promise<string> {
     const safeBaseUrl = await assertPublicHttpsEndpoint(llm.baseUrl, 'openai-compatible');
     const endpoint = safeBaseUrl.endsWith('/chat/completions')
       ? safeBaseUrl
       : `${safeBaseUrl}/chat/completions`;
 
+    // 推理深度按供应商真实下发（探针实测清单见 openAiThinkingParams）
+    // 空内容重试时逐级降级：attempt 1 撤 JSON 模式，attempt 2 强制降到 LOW
+    // （智谱＝显式关思考，agnes＝不下发 effort——最后一级必须快而稳）
+    const degradedJsonMode = attempt >= 1 ? false : jsonMode;
+    const { params: thinkingParams, extraMaxTokens } = openAiThinkingParams(
+      llm.baseUrl,
+      attempt >= 2 ? 'LOW' : thinkingLevel,
+    );
+    // 思考令牌计入 max_tokens（实测 glm-5.3-flash 默认推理即 14k+ tokens / 33k 字）：
+    // 请求预算 = 配置的正文预算 + 思考余量，防止思考吃光预算导致正文为空
+    const requestMaxTokens = llm.maxTokens + extraMaxTokens;
+    // 推理调用耗时显著变长（实测 glm-5.3-flash 默认推理即 275–280s+）：
+    // 90/240 秒都会误杀——放宽为有余量 360 秒、无余量 90 秒
+    const requestTimeoutMs = extraMaxTokens > 0 ? 360_000 : 90_000;
+
     const doRequest = async (useJsonFormat: boolean) => {
       const res = await fetch(endpoint, {
         method: 'POST',
         redirect: 'error',
-        signal: AbortSignal.timeout(90_000),
+        signal: AbortSignal.timeout(requestTimeoutMs),
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${apiKey}`,
@@ -312,15 +330,16 @@ export class ServerPipelineManager {
             { role: 'user', content: prompt },
           ],
           temperature: llm.temperature,
-          max_tokens: llm.maxTokens,
+          max_tokens: requestMaxTokens,
+          ...thinkingParams,
           ...(useJsonFormat ? { response_format: { type: 'json_object' } } : {}),
         }),
       });
       return res;
     };
 
-    let res = await doRequest(jsonMode);
-    if (res.status === 400 && jsonMode) {
+    let res = await doRequest(degradedJsonMode);
+    if (res.status === 400 && degradedJsonMode) {
       res = await doRequest(false);
     }
 
@@ -407,7 +426,14 @@ export class ServerPipelineManager {
         } else if (llm.provider === 'anthropic') {
           text = await this.invokeAnthropic(llm, apiKey, prompt);
         } else {
-          text = await this.invokeOpenAiCompatible(llm, apiKey, prompt, jsonMode);
+          text = await this.invokeOpenAiCompatible(
+            llm,
+            apiKey,
+            prompt,
+            jsonMode,
+            thinkingLevel,
+            attempt,
+          );
         }
         if (!text) {
           throw new Error('模型返回空内容');

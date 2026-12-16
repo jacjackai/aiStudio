@@ -8,6 +8,7 @@ import {
   Square,
 } from 'lucide-react';
 import type {
+  ChapterRunRecord,
   EnvVarKeyStatus,
   PipelineConfig,
   PipelineConfigResponse,
@@ -59,11 +60,147 @@ const CHAPTER_STATUS_STYLE: Record<string, string> = {
 const CHAPTER_STATUS_LABEL: Record<string, string> = {
   pending: '等待中',
   running: '执行中',
-  done: '已完成',
-  paused: '待确认',
+  done: '已写完',
+  paused: '已暂停',
   failed: '未通过',
   skipped: '已跳过',
 };
+
+// 每章的里程碑清单：完成划掉、进行中高亮、被闸门拦下标红。
+// 状态判定＝完成标记优先，工序名匹配兜底（推进推断：走到后面一步，前面的视为已完成）。
+type ChapterStepState = 'done' | 'active' | 'pending' | 'blocked';
+
+interface ChapterStepItem {
+  key: string;
+  label: string;
+  state: ChapterStepState;
+  detail?: string;
+}
+
+function buildChapterSteps(ch: ChapterRunRecord): ChapterStepItem[] {
+  const stage = ch.stage ?? '';
+  const notes = ch.diagnosticNotes ?? [];
+  const blindDone = notes.some((n) => n.startsWith('独立读者盲审'));
+  const cardChecked = typeof ch.cardCheckRc === 'number';
+  const cardOk = ch.cardCheckRc === 0;
+  const draftChecked = typeof ch.draftCheckRc === 'number';
+  const draftOk = ch.draftCheckRc === 0;
+
+  const defs: Array<{
+    key: string;
+    label: string;
+    matched: boolean;
+    ok: boolean;
+    hasResult?: boolean;
+    detail?: string;
+  }> = [
+    {
+      key: 'arc',
+      label: '幕间五问巡检',
+      matched: stage.includes('巡检'),
+      ok: ch.arcCalibrated === true,
+    },
+    {
+      key: 'card',
+      label: '出卡（或验已有卡）',
+      matched: stage.includes('生成章节卡'),
+      ok: ch.cardSelfReviewed === true || draftCharsDone(ch),
+    },
+    {
+      key: 'card-self',
+      label: '卡面自省与修补',
+      matched: stage.includes('卡面自省') || stage.includes('修补章节卡'),
+      ok: ch.cardSelfReviewed === true,
+      detail: ch.cardRevised ? '已修补' : undefined,
+    },
+    {
+      key: 'gate',
+      label: '四道卡检（闸门）',
+      matched: stage.includes('卡检') || stage.includes('复核'),
+      ok: cardChecked && cardOk,
+      hasResult: cardChecked,
+      detail: cardChecked ? (cardOk ? 'rc=0' : `rc=${ch.cardCheckRc}`) : undefined,
+    },
+    {
+      key: 'draft',
+      label: '正文执笔',
+      matched: stage.includes('独立热写正文'),
+      ok: typeof ch.draftChars === 'number',
+      hasResult: typeof ch.draftChars === 'number',
+      detail: typeof ch.draftChars === 'number' ? `${ch.draftChars} 字` : undefined,
+    },
+    {
+      key: 'rethink',
+      label: '写后反省四问',
+      matched: stage.includes('写后反省'),
+      ok: typeof ch.rethinkNote === 'string' && ch.rethinkNote.length > 0,
+    },
+    {
+      key: 'revise',
+      label: '条件微调',
+      matched: stage.includes('按反省定点微调'),
+      ok: ch.revised === true,
+      detail: ch.revised ? '已微调' : undefined,
+    },
+    {
+      key: 'check',
+      label: '全套正文机检',
+      matched: stage.includes('正文机检') || stage.includes('机检未过'),
+      ok: draftChecked && draftOk,
+      hasResult: draftChecked,
+      detail: draftChecked ? (draftOk ? 'rc=0' : `rc=${ch.draftCheckRc}`) : undefined,
+    },
+    {
+      key: 'blind',
+      label: '读者盲审与涌现识别',
+      matched: stage.includes('盲审'),
+      ok: blindDone,
+    },
+    {
+      key: 'ledger',
+      label: '状态变化与台账归档',
+      matched:
+        stage.includes('事实摘要') ||
+        stage.includes('物件台账') ||
+        stage.includes('状态变化') ||
+        stage.includes('快照') ||
+        stage.includes('台账') ||
+        stage.includes('终验') ||
+        stage.includes('审稿记录'),
+      ok: ch.status === 'done',
+    },
+  ];
+
+  const reachedIdx = defs.reduce(
+    (acc, d, i) => (d.ok || d.matched || (d.hasResult ?? false) ? Math.max(acc, i) : acc),
+    -1,
+  );
+
+  return defs.map((d, i) => {
+    let state: ChapterStepState;
+    if (ch.status === 'done') state = 'done';
+    else if (ch.status === 'pending') state = 'pending';
+    else if (i < reachedIdx) state = 'done';
+    else if (i === reachedIdx) {
+      if (d.ok) state = 'done';
+      else if (d.hasResult && !d.ok) state = 'blocked';
+      else state = ch.status === 'running' ? 'active' : 'blocked';
+    } else state = 'pending';
+    return { key: d.key, label: d.label, state, detail: d.detail };
+  });
+}
+
+function draftCharsDone(ch: ChapterRunRecord): boolean {
+  return typeof ch.draftChars === 'number';
+}
+
+const CHAPTER_STEP_STYLE: Record<ChapterStepState, { icon: string; cls: string }> = {
+  done: { icon: '✓', cls: 'text-slate-400' },
+  active: { icon: '▶', cls: 'text-[#1E40AF] font-medium' },
+  pending: { icon: '○', cls: 'text-slate-300' },
+  blocked: { icon: '⚠', cls: 'text-red-600 font-medium' },
+};
+
 
 export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
   pipelineConfig,
@@ -97,6 +234,8 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
   // 项目进度（服务器按已有正文推断）与「起始章被自动调整」标记
   const [progress, setProgress] = useState<PipelineProgress | null>(null);
   const [startAdjusted, setStartAdjusted] = useState(false);
+  // 连写期间对 /status 的连续轮询失败计数：≥3 判定服务失联（进程停了页面不能装作还在跑）
+  const [pollFailures, setPollFailures] = useState(0);
 
   const envReadyMap = useMemo(() => {
     const m = new Map<string, boolean>();
@@ -184,7 +323,11 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
     const timer = window.setInterval(async () => {
       try {
         const res = await fetch('/api/studio/pipeline/status');
-        if (!res.ok) return;
+        if (!res.ok) {
+          setPollFailures((f) => f + 1);
+          return;
+        }
+        setPollFailures(0);
         const data = (await res.json()) as {
           envStatuses?: EnvVarKeyStatus[];
           runState: PipelineRunState;
@@ -197,7 +340,8 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
           onRunFinished();
         }
       } catch {
-        // ignore transient poll hiccup
+        // 网络异常也计数：连续失败即判定服务失联（横幅提示，见下）
+        setPollFailures((f) => f + 1);
       }
     }, 1500);
     return () => window.clearInterval(timer);
@@ -684,9 +828,20 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
       )}
 
       <div className="mt-5 border-t border-slate-200 pt-4">
+        {pollFailures >= 3 && (
+          <div
+            role="alert"
+            className="mb-3 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs leading-5 text-red-800"
+          >
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
+            <span>
+              工作台服务失联——以下为最后已知快照，可能已过期。请确认工作台服务是否仍在运行；进程重启后连写批次不会自动接续，需重新启动。
+            </span>
+          </div>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="font-medium text-slate-800">
-            队列状态：{RUN_STATUS_LABEL[runState.status]}
+            队列状态：{pollFailures >= 3 ? '未知（服务失联）' : RUN_STATUS_LABEL[runState.status]}
             {runState.currentStage ? ` · ${runState.currentStage}` : ''}
           </div>
           {runState.pauseReason && (
@@ -751,6 +906,41 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
                             : '—'}
                       </td>
                     </tr>
+                    {ch.status !== 'pending' && (
+                      <tr>
+                        <td colSpan={6} className="px-2 pb-2 pt-0.5">
+                          <div className="grid grid-cols-1 gap-x-10 gap-y-0.5 sm:grid-cols-2">
+                            {buildChapterSteps(ch).map((s) => {
+                              const st = CHAPTER_STEP_STYLE[s.state];
+                              return (
+                                <div
+                                  key={s.key}
+                                  className={`flex items-center gap-1.5 text-[11px] leading-4 ${st.cls}`}
+                                >
+                                  <span className="w-3 shrink-0 text-center">
+                                    {st.icon}
+                                  </span>
+                                  <span
+                                    className={
+                                      s.state === 'done'
+                                        ? 'line-through decoration-slate-300'
+                                        : ''
+                                    }
+                                  >
+                                    {s.label}
+                                  </span>
+                                  {s.detail ? (
+                                    <span className="text-slate-400">
+                                      {s.detail}
+                                    </span>
+                                  ) : null}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
                     {ch.diagnosticNotes && ch.diagnosticNotes.length > 0 && (
                       <tr className="bg-slate-50/70">
                         <td colSpan={6} className="px-2 py-1.5 text-[11px] leading-5 text-slate-600">

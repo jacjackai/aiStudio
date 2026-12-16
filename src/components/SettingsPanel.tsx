@@ -1224,6 +1224,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onDirtyChange }) =
           </h2>
           <p className="mt-3 leading-5 text-slate-500">
             一个方案 = 一次批量写作的完整阵容与策略。每个模型步骤都直接配置具体的模型与手感参数（是什么就是什么）。改动后点「保存全部配置」生效，执行台选择方案即按此运行。
+            推理深度按供应商真实下发：Gemini 原生、智谱 thinking、agnes reasoning_effort 均已实测生效；其余协议暂不下发（配置保留备用）。
           </p>
 
           <div className="mt-4 flex flex-wrap items-center gap-2">

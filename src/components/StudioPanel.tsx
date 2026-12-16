@@ -13,6 +13,7 @@ import {
   Users,
 } from 'lucide-react';
 import type {
+  ArcCheckpointPolicy,
   ArcCheckpointResponse,
   CardCheckResult,
   CharacterItem,
@@ -114,6 +115,23 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
   const [arcCheckpoint, setArcCheckpoint] =
     useState<ArcCheckpointResponse | null>(null);
   const [showArcQuestions, setShowArcQuestions] = useState(false);
+  // 幕间闸门策略（auto-calibrate / pause / ignore）：决定黄条是提示还是真的需要人动手
+  const [arcPolicy, setArcPolicy] = useState<ArcCheckpointPolicy | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/studio/pipeline/config')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled && d?.config?.arcCheckpointPolicy) {
+          setArcPolicy(d.config.arcCheckpointPolicy);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const cfg = workspace?.pipelineConfig;
   const charMin = cfg?.char_min ?? 2000;
@@ -796,7 +814,7 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
                 >
                   {showArcQuestions ? '收起五问' : '查看幕间五问'}
                 </button>
-                {arcCheckpoint.status.due && (
+                {arcCheckpoint.status.due && arcPolicy !== 'auto-calibrate' && (
                   <button
                     type="button"
                     disabled={runningAction !== null}
@@ -810,6 +828,16 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
                 )}
               </div>
             </div>
+
+            {arcCheckpoint.status.due && (
+              <div className="mt-1.5 text-[11px] leading-4 text-amber-700">
+                {arcPolicy === 'auto-calibrate'
+                  ? '幕间闸门为「自动续推」：批量连写会在下一章动笔前自动执行幕间五问并推进基线，无需手动操作。'
+                  : arcPolicy === 'ignore'
+                    ? '幕间闸门为「跳过校准」：连写不会自动执行幕间五问；如需核查，人工过目后点右侧按钮推进基线。'
+                    : '幕间闸门为「到点暂停确认」：连写会在此停下等你复核；人工过完五问后点右侧按钮推进基线。'}
+              </div>
+            )}
 
             {showArcQuestions && (
               <ol className="mt-2.5 list-decimal space-y-1 border-t border-current/15 pt-2.5 pl-4 text-xs leading-5">

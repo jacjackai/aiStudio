@@ -23,6 +23,7 @@ import {
   MODEL_STEP_CATALOG,
   normalizeObjectLedger,
   normalizeRunnerConfig,
+  openAiThinkingParams,
   parseArcMemoJson,
   resolveStepAssign,
   resolveStepLlm,
@@ -872,4 +873,39 @@ test('findCrossChapterNgramOverlaps detects 12-char sentence reuse across siblin
   assert.equal(overlaps.length, 1);
   assert.equal(overlaps[0].otherFile, '第11章.md');
   assert.ok(overlaps[0].count >= 1);
+});
+
+test('openAiThinkingParams maps depth to real provider params with reserved thinking budget (probe-verified 2026-12-16)', () => {
+  // 智谱：enabled/disabled 二值 + 思考余量常备（glm 默认自带深度推理，撤参数也吃预算）
+  assert.deepEqual(
+    openAiThinkingParams('https://open.bigmodel.cn/api/coding/paas/v4', 'LOW'),
+    { params: { thinking: { type: 'disabled' } }, extraMaxTokens: 12288 },
+  );
+  assert.deepEqual(
+    openAiThinkingParams('https://open.bigmodel.cn/api/coding/paas/v4', 'HIGH'),
+    { params: { thinking: { type: 'enabled' } }, extraMaxTokens: 12288 },
+  );
+  // 降级重试撤掉显式推理参数后，思考余量仍然保留
+  assert.deepEqual(
+    openAiThinkingParams('https://open.bigmodel.cn/api/coding/paas/v4'),
+    { params: { thinking: { type: 'enabled' } }, extraMaxTokens: 12288 },
+  );
+  // agnes：reasoning_effort，LOW＝不下发（默认不推理，无需余量）
+  assert.deepEqual(openAiThinkingParams('https://apihub.agnes-ai.com/v1', 'LOW'), {
+    params: {},
+    extraMaxTokens: 0,
+  });
+  assert.deepEqual(
+    openAiThinkingParams('https://apihub.agnes-ai.com/v1', 'MEDIUM'),
+    { params: { reasoning_effort: 'medium' }, extraMaxTokens: 8192 },
+  );
+  assert.deepEqual(
+    openAiThinkingParams('https://apihub.agnes-ai.com/v1', 'XHIGH'),
+    { params: { reasoning_effort: 'high' }, extraMaxTokens: 8192 },
+  );
+  // 未验证接口：不下发（宁缺勿炸）
+  assert.deepEqual(openAiThinkingParams('https://api.example.com/v1', 'HIGH'), {
+    params: {},
+    extraMaxTokens: 0,
+  });
 });

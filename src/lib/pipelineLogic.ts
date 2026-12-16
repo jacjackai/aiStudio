@@ -1406,7 +1406,7 @@ export function buildCardGenerationPrompt(params: {
    - \`## 梗概\`：严格控制在 **160—240 字**（不含空白），叙述骨头事件与生活现场感，不写死台词。
    - \`## 出场\`：每行以 \`- 人物名——身份与本章状态\` 列出；**必须明确标注唯一 POV 主视角（例如「孙可可——主角视角，…」），其余人物一律只写可观察动作与台词，严禁写进非 POV 角色的内心活动**；可选人物范围：${params.allCharacterNames.join('、')}（若有必须不出场的关键角色，单独一行写 \`- 角色名不出场\`）。
    - \`## 红线（≤4 行）\`：第 1 行**原样保留占位符** \`1. 全书常驻：〈废名旧名清单〉\`（检查脚本会按配置自动填入废名防线；严禁自行把它替换成具体名字，否则卡检必失败），第 2–4 行**只写本章专属硬红线**（如防泄底、防抢跑下章事件、伤势/载具底线；单章单一 POV 等全书通用规则无需占此处名额）。
-   - \`## 执行边界与创作自由\`：包含「必须满足 / 只规定结果 / 背景参考」三类边界声明，以及 \`**世界观锚点**\`、\`**资料指针**\`（\`人物档案集=\`、\`写破/不写破=\`、\`世界观读单=\`、\`勿引旧版=\`）。
+   - \`## 执行边界与创作自由\`：包含「必须满足 / 只规定结果 / 背景参考」三类边界声明，以及 \`**世界观锚点**\`、\`**资料指针**\`（\`人物档案集＝\`、\`写破/不写破＝\`、\`世界观读单＝\`、\`勿引旧版＝\`）。
 5. 除红线第 1 行外，**绝对不能**出现废名（${params.forbidNames.join('、')}）或占位符 \`〈\` \`〉\`。
 6. 凡涉及「当前活跃关键物件」的取用、转移或损毁，必须在卡面给出清晰的前置承接与可观察动作结果，不能留到后章凭空出现。
 
@@ -1420,7 +1420,7 @@ ${params.recentChapterBriefs || '（本卷开篇，暂无前章）'}
 - 上一章正文结尾片段（须严丝合缝承接人物位置、伤势、手中物件）：
 ${params.prevChapterEnding}
 - 在场人物档案全文（人物状态衔接的参考：伤势、持有物件、彼此处境；出场仍须唯一 POV）：
-${params.characterProfiles || '（未检出明确在场人物，请按「人物档案集=」指针自行核对人物档案）'}
+${params.characterProfiles || '（未检出明确在场人物，请按「人物档案集＝」指针自行核对人物档案）'}
 - 当前活跃关键物件账（位置/持有者/完好度必须无缝承接）：
 ${params.activeObjectsSummary || '（暂无活跃跨章物件登记）'}
 ${params.arcMemo ? `- 本轮幕间巡检纠偏备忘（务必吃入《规划依据》）：\n${params.arcMemo}\n` : ''}
@@ -2408,5 +2408,39 @@ export function firstMissingChapter(existingDraftChapters: number[]): number {
     if (!have.has(n)) return n;
   }
   return 100; // 1–99 全有正文：超出可填上限，由调用方钳到 99
+}
+
+// OpenAI 兼容接口的推理深度 → 供应商真实参数（2026-12-16 真实探针实测）：
+// - 智谱 bigmodel.cn：接受 thinking.type（enabled/disabled），disabled 思考量显著下降（60→9 tokens）
+// - agnes-ai.com：接受 reasoning_effort（low/medium/high），下发后激活推理（2→34 tokens）
+// - 未在已验证清单里的接口不下发（严格服务端可能拒收未知字段，宁缺勿炸）
+// LOW＝不思考（默认即不推理，智谱显式 disabled），MEDIUM/HIGH/XHIGH＝思考。
+const OPENAI_COMPAT_THINKING_HOSTS: Array<{
+  match: RegExp;
+  kind: 'zhipu' | 'effort';
+}> = [
+  { match: /bigmodel\.cn/i, kind: 'zhipu' },
+  { match: /agnes-ai\.com/i, kind: 'effort' },
+];
+
+export function openAiThinkingParams(
+  baseUrl: string,
+  level?: PipelineThinkingLevel,
+): { params: Record<string, unknown>; extraMaxTokens: number } {
+  const kind = OPENAI_COMPAT_THINKING_HOSTS.find((h) => h.match.test(baseUrl))
+    ?.kind;
+  if (!kind) return { params: {}, extraMaxTokens: 0 };
+  if (kind === 'zhipu') {
+    // 智谱 glm 默认自带深度推理（实测 reasoning 高达 33k 字 / 14k+ tokens），
+    // 无论是否下发 thinking 参数都计入 max_tokens——思考余量必须常备
+    const params =
+      level === 'LOW' ? { thinking: { type: 'disabled' } } : { thinking: { type: 'enabled' } };
+    return { params, extraMaxTokens: 12288 };
+  }
+  if (!level || level === 'LOW') return { params: {}, extraMaxTokens: 0 };
+  return {
+    params: { reasoning_effort: level === 'MEDIUM' ? 'medium' : 'high' },
+    extraMaxTokens: 8192,
+  };
 }
 
