@@ -1,0 +1,19 @@
+{
+  "format_version": 1,
+  "review_scope": "manuscript_review",
+  "source": "web-studio",
+  "chapter": "14",
+  "artifact_id": "chapter-card-14",
+  "prose_path": "manuscript/第一卷/第14章.md",
+  "body_state": "present",
+  "body_sha256": "c907c0cf24e322f45c27b8a0899d5b58bcc2b106ac8e7ec8c6a5fdcf614a3f2d",
+  "card_path": "outline/章节卡/第14章.md",
+  "card_sha256": "009b5efafbcc557b9f0034dde8ea97d021c64e67d150ff80903d628269ffd2d3",
+  "review_id": "review-run-1797401433173-ch14",
+  "reviewer": "glm-5.4",
+  "verdict": "PASS",
+  "summary": "四拍节奏干净，拆电瓶到甩脱的阻力真实兑现（手伤限力、借塔架地形非硬跑），字条笔迹对照克制不点破；最大记忆点为火堆旁'分毫不差'的笔迹陈述句。好静连番嘟囔略密，属可琢磨处，非硬伤。",
+  "f_issues": [],
+  "emergences": [],
+  "created_at": "2026-12-16T06:24:09.577Z"
+}

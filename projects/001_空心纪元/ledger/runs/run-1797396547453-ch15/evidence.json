@@ -1,0 +1,39 @@
+{
+  "run_id": "run-1797396547453-ch15",
+  "batch_run_id": "run-1797396547453",
+  "chapter": "15",
+  "ts": "2026-12-16T04:58:10.783Z",
+  "source": "web-studio",
+  "verdict": "PASS",
+  "prose_path": "projects/001_空心纪元/manuscript/第一卷/第15章.md",
+  "prose_sha256": "ebade48416ce3ddae0b069e3beb543564f5a7e8032fe8f2bb638ce563fcaee4c",
+  "card_path": "projects/001_空心纪元/outline/章节卡/第15章.md",
+  "card_sha256": "3369ea2f46110caa4754875ae17f606bd9bb5cac9434315cb8bb63ceb70fb6fe",
+  "review_record_path": "projects/001_空心纪元/ledger/review_records/chapter-card-15.json",
+  "state_change_path": "projects/001_空心纪元/ledger/state_changes/chapter-15.md",
+  "checks": {
+    "verify_chapter_rc": 0,
+    "blind_review_verdict": "PASS",
+    "emergence_sync_rc": 0,
+    "emergence_check_rc": 0,
+    "state_change_check_rc": 0,
+    "state_snapshot_rc": 0,
+    "names_rc": 0,
+    "ghost_reference_hits": 0,
+    "terms_rc": 0,
+    "word_gravity_rc": 0,
+    "cross_chapter_12gram_hits": 0
+  },
+  "diagnostics": [
+    "四道卡检：dispatch=0, deps=0, keywords=0",
+    "POV命名时序：无抢名候选",
+    "对话形状：16轮｜润滑1｜礼貌0",
+    "物件流转候选：1 处（黄铜扳手@L33）",
+    "章间接缝：重演候选：共享2个4字串（低于阈值）｜时间锚：上章[天黑]本章[—]",
+    "独立读者盲审（PASS）：限速四十与渗血贯穿，切入主脊由可可主动拍框下令、付暴露与伤势代价，非白送。最大记忆点：摊着的空铺位上压着半截没啃完的日块、登记册硬裁的白茬。全章无越POV、无红线违规，章末停在信息交换未决议，符合卡。｜涌现 1 项",
+    "审稿记录与涌现索引：1 项涌现｜sync rc=0｜check rc=0",
+    "物件账更新：4 项变更已入账",
+    "状态变化与快照：11 条变化｜record rc=0｜snapshot rc=0",
+    "终验扫描：废名 rc=0｜幽灵回指 0 处｜术语漂移 rc=0｜跨章12字重合 0 处"
+  ]
+}

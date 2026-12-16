@@ -16,6 +16,381 @@
       "source_change_ids": [
         "SC-13-01"
       ]
+    },
+    {
+      "kind": "change",
+      "snapshot_id": "SN-0ce5bcc31acd9c65",
+      "chapter_id": "15",
+      "item_id": "SC-15-01",
+      "category": "place_time",
+      "description": "重卡从盐道背风坡切入主脊，四十码滑至三十码，与纳迪娅三辆拖车编队刹停对峙，两车队首次面对面",
+      "locator": "L49",
+      "source_record": "ledger/state_changes/chapter-15.md",
+      "prose_sha256": "ebade48416ce3ddae0b069e3beb543564f5a7e8032fe8f2bb638ce563fcaee4c",
+      "record_version": 1,
+      "source_change_ids": [
+        "SC-15-01"
+      ]
+    },
+    {
+      "kind": "change",
+      "snapshot_id": "SN-4e084f9a33a6698d",
+      "chapter_id": "15",
+      "item_id": "SC-15-02",
+      "category": "knowledge",
+      "description": "宋也依据二五二三年短波残留编码辨认琥珀灯十七下节拍属盐道北段调度纳迪娅，并估算拖车数与登记份额差四成",
+      "locator": "L25",
+      "source_record": "ledger/state_changes/chapter-15.md",
+      "prose_sha256": "ebade48416ce3ddae0b069e3beb543564f5a7e8032fe8f2bb638ce563fcaee4c",
+      "record_version": 1,
+      "source_change_ids": [
+        "SC-15-02"
+      ]
+    },
+    {
+      "kind": "change",
+      "snapshot_id": "SN-00e41d8168835be7",
+      "chapter_id": "15",
+      "item_id": "SC-15-03",
+      "category": "knowledge",
+      "description": "纳迪娅当面报出实数：登记九十三份，车斗存活五十八，三十五人无转运病亡迁出任何记录",
+      "locator": "L85",
+      "source_record": "ledger/state_changes/chapter-15.md",
+      "prose_sha256": "ebade48416ce3ddae0b069e3beb543564f5a7e8032fe8f2bb638ce563fcaee4c",
+      "record_version": 1,
+      "source_change_ids": [
+        "SC-15-03"
+      ]
+    },
+    {
+      "kind": "change",
+      "snapshot_id": "SN-dd2a04f878a1ce48",
+      "chapter_id": "15",
+      "item_id": "SC-15-04",
+      "category": "knowledge",
+      "description": "可可目视确认登记册角上撕两道且中间数页系硬裁，裁刀压痕仍在纸边，缺页对应三十五份缺口",
+      "locator": "L81",
+      "source_record": "ledger/state_changes/chapter-15.md",
+      "prose_sha256": "ebade48416ce3ddae0b069e3beb543564f5a7e8032fe8f2bb638ce563fcaee4c",
+      "record_version": 1,
+      "source_change_ids": [
+        "SC-15-04"
+      ]
+    },
+    {
+      "kind": "change",
+      "snapshot_id": "SN-6848c5b6bccfdeed",
+      "chapter_id": "15",
+      "item_id": "SC-15-05",
+      "category": "beliefs",
+      "description": "可可确认变空非白水镇孤例，外部盐道车队同样出现份额与活人对不上的静默减员，认知扩展至全系统节拍",
+      "locator": "L89",
+      "source_record": "ledger/state_changes/chapter-15.md",
+      "prose_sha256": "ebade48416ce3ddae0b069e3beb543564f5a7e8032fe8f2bb638ce563fcaee4c",
+      "record_version": 1,
+      "source_change_ids": [
+        "SC-15-05"
+      ]
+    },
+    {
+      "kind": "change",
+      "snapshot_id": "SN-ccdec98a6a5e2481",
+      "chapter_id": "15",
+      "item_id": "SC-15-06",
+      "category": "relationships",
+      "description": "可可一方与纳迪娅由未知前车转为面对面接触，纳迪娅主动推开空铺位示人，建立初步信息交换关系",
+      "locator": "L71",
+      "source_record": "ledger/state_changes/chapter-15.md",
+      "prose_sha256": "ebade48416ce3ddae0b069e3beb543564f5a7e8032fe8f2bb638ce563fcaee4c",
+      "record_version": 1,
+      "source_change_ids": [
+        "SC-15-06"
+      ]
+    },
+    {
+      "kind": "change",
+      "snapshot_id": "SN-2fc0b2a989d3438d",
+      "chapter_id": "15",
+      "item_id": "SC-15-07",
+      "category": "objects_resources",
+      "description": "重卡切入主脊颠簸时右前角临时冷焊缝发出极轻咔声，疑似松动需复核，车身状态恶化",
+      "locator": "L49",
+      "source_record": "ledger/state_changes/chapter-15.md",
+      "prose_sha256": "ebade48416ce3ddae0b069e3beb543564f5a7e8032fe8f2bb638ce563fcaee4c",
+      "record_version": 1,
+      "source_change_ids": [
+        "SC-15-07"
+      ]
+    },
+    {
+      "kind": "change",
+      "snapshot_id": "SN-c8871376bc1b6cbd",
+      "chapter_id": "15",
+      "item_id": "SC-15-08",
+      "category": "objects_resources",
+      "description": "可可左手纱布渗血加深，冷风压渗后停止淌血但纱布湿冷贴掌，血洇进毛衣袖口，伤势维持未升级",
+      "locator": "L9",
+      "source_record": "ledger/state_changes/chapter-15.md",
+      "prose_sha256": "ebade48416ce3ddae0b069e3beb543564f5a7e8032fe8f2bb638ce563fcaee4c",
+      "record_version": 1,
+      "source_change_ids": [
+        "SC-15-08"
+      ]
+    },
+    {
+      "kind": "change",
+      "snapshot_id": "SN-719f44c4b666ea12",
+      "chapter_id": "15",
+      "item_id": "SC-15-09",
+      "category": "objects_resources",
+      "description": "硬壳笔记本被可可抽出翻至七坐标页并在碱尘中举着未合，纸面落碱尘，物件转入展示待用状态",
+      "locator": "L89",
+      "source_record": "ledger/state_changes/chapter-15.md",
+      "prose_sha256": "ebade48416ce3ddae0b069e3beb543564f5a7e8032fe8f2bb638ce563fcaee4c",
+      "record_version": 1,
+      "source_change_ids": [
+        "SC-15-09"
+      ]
+    },
+    {
+      "kind": "change",
+      "snapshot_id": "SN-2fc01d39bdc11b97",
+      "chapter_id": "15",
+      "item_id": "SC-15-10",
+      "category": "rules_facts",
+      "description": "日块配给制铁证落地：空铺位铺面摊着压半截日块，份额未撤人已不在，成为系统静默核减的可见痕迹",
+      "locator": "L79",
+      "source_record": "ledger/state_changes/chapter-15.md",
+      "prose_sha256": "ebade48416ce3ddae0b069e3beb543564f5a7e8032fe8f2bb638ce563fcaee4c",
+      "record_version": 1,
+      "source_change_ids": [
+        "SC-15-10"
+      ]
+    },
+    {
+      "kind": "change",
+      "snapshot_id": "SN-3d422377d36c3236",
+      "chapter_id": "15",
+      "item_id": "SC-15-11",
+      "category": "rules_facts",
+      "description": "迁徙车队标准求援信号为琥珀旋转灯十七下停两秒的固定节拍，属民用信号区别于军警红频闪",
+      "locator": "L19",
+      "source_record": "ledger/state_changes/chapter-15.md",
+      "prose_sha256": "ebade48416ce3ddae0b069e3beb543564f5a7e8032fe8f2bb638ce563fcaee4c",
+      "record_version": 1,
+      "source_change_ids": [
+        "SC-15-11"
+      ]
+    },
+    {
+      "kind": "change",
+      "snapshot_id": "SN-592ff728efc6e206",
+      "chapter_id": "14",
+      "item_id": "SC-14-01",
+      "category": "place_time",
+      "description": "重卡午后限速行驶后停于旧气象塔塔基背风侧，全队由盐道转移至塔基值班室生火，时间推进约一小时",
+      "locator": "L11",
+      "source_record": "ledger/state_changes/chapter-14.md",
+      "prose_sha256": "c907c0cf24e322f45c27b8a0899d5b58bcc2b106ac8e7ec8c6a5fdcf614a3f2d",
+      "record_version": 1,
+      "source_change_ids": [
+        "SC-14-01"
+      ]
+    },
+    {
+      "kind": "change",
+      "snapshot_id": "SN-1abd3e4f3e8be154",
+      "chapter_id": "14",
+      "item_id": "SC-14-02",
+      "category": "objects_resources",
+      "description": "孙可可左手三角巾被铁架毛刺刮裂两次并重缠，旧伤渗血加重，行动仍以右手为主",
+      "locator": "L17",
+      "source_record": "ledger/state_changes/chapter-14.md",
+      "prose_sha256": "c907c0cf24e322f45c27b8a0899d5b58bcc2b106ac8e7ec8c6a5fdcf614a3f2d",
+      "record_version": 1,
+      "source_change_ids": [
+        "SC-14-02"
+      ]
+    },
+    {
+      "kind": "change",
+      "snapshot_id": "SN-3f35cc9a807d40e0",
+      "chapter_id": "14",
+      "item_id": "SC-14-03",
+      "category": "objects_resources",
+      "description": "废气象车冻裂电瓶被整块磕落碱地，卡条弹开，甘油桶被可可抄走带入值班室待用",
+      "locator": "L53",
+      "source_record": "ledger/state_changes/chapter-14.md",
+      "prose_sha256": "c907c0cf24e322f45c27b8a0899d5b58bcc2b106ac8e7ec8c6a5fdcf614a3f2d",
+      "record_version": 1,
+      "source_change_ids": [
+        "SC-14-03"
+      ]
+    },
+    {
+      "kind": "change",
+      "snapshot_id": "SN-d1098b5f3ff44973",
+      "chapter_id": "14",
+      "item_id": "SC-14-04",
+      "category": "knowledge",
+      "description": "队内确认残存履带体为太阳能盲扫单位，只登记活人热信号，无生物特征识别且不主动锁定",
+      "locator": "L39",
+      "source_record": "ledger/state_changes/chapter-14.md",
+      "prose_sha256": "c907c0cf24e322f45c27b8a0899d5b58bcc2b106ac8e7ec8c6a5fdcf614a3f2d",
+      "record_version": 1,
+      "source_change_ids": [
+        "SC-14-04"
+      ]
+    },
+    {
+      "kind": "change",
+      "snapshot_id": "SN-0d80c540ab6ea98a",
+      "chapter_id": "14",
+      "item_id": "SC-14-05",
+      "category": "knowledge",
+      "description": "宋也解码存储芯读出七组盐道坐标，白水镇为第一点，标注慢缩样本点与三年一次自然核减指标",
+      "locator": "L87",
+      "source_record": "ledger/state_changes/chapter-14.md",
+      "prose_sha256": "c907c0cf24e322f45c27b8a0899d5b58bcc2b106ac8e7ec8c6a5fdcf614a3f2d",
+      "record_version": 1,
+      "source_change_ids": [
+        "SC-14-05"
+      ]
+    },
+    {
+      "kind": "change",
+      "snapshot_id": "SN-40147701ccbca29d",
+      "chapter_id": "14",
+      "item_id": "SC-14-06",
+      "category": "beliefs",
+      "description": "团队目标认知由寻找前头车队转变为赶在三年一次核减窗口前抵达水点抢时间",
+      "locator": "L95",
+      "source_record": "ledger/state_changes/chapter-14.md",
+      "prose_sha256": "c907c0cf24e322f45c27b8a0899d5b58bcc2b106ac8e7ec8c6a5fdcf614a3f2d",
+      "record_version": 1,
+      "source_change_ids": [
+        "SC-14-06"
+      ]
+    },
+    {
+      "kind": "change",
+      "snapshot_id": "SN-53a1457b3a64500c",
+      "chapter_id": "14",
+      "item_id": "SC-14-07",
+      "category": "knowledge",
+      "description": "何欢出示备录封底二五〇五年冬字条，内容为补干冰与少照面，笔迹经比对与硬壳本末页同一只手",
+      "locator": "L105",
+      "source_record": "ledger/state_changes/chapter-14.md",
+      "prose_sha256": "c907c0cf24e322f45c27b8a0899d5b58bcc2b106ac8e7ec8c6a5fdcf614a3f2d",
+      "record_version": 1,
+      "source_change_ids": [
+        "SC-14-07"
+      ]
+    },
+    {
+      "kind": "change",
+      "snapshot_id": "SN-4c9653dd36b185ce",
+      "chapter_id": "14",
+      "item_id": "SC-14-08",
+      "category": "commitments_secrets",
+      "description": "何欢收回字条不解释不确认，字条书写者身份与被连累的她成为未点破的悬置秘密",
+      "locator": "L111",
+      "source_record": "ledger/state_changes/chapter-14.md",
+      "prose_sha256": "c907c0cf24e322f45c27b8a0899d5b58bcc2b106ac8e7ec8c6a5fdcf614a3f2d",
+      "record_version": 1,
+      "source_change_ids": [
+        "SC-14-08"
+      ]
+    },
+    {
+      "kind": "change",
+      "snapshot_id": "SN-54c10401ef39cee5",
+      "chapter_id": "14",
+      "item_id": "SC-14-09",
+      "category": "knowledge",
+      "description": "好静推断二十一年前起有人为白水镇冷链连补七年干冰，线索指向罗医生遗留备录封底",
+      "locator": "L115",
+      "source_record": "ledger/state_changes/chapter-14.md",
+      "prose_sha256": "c907c0cf24e322f45c27b8a0899d5b58bcc2b106ac8e7ec8c6a5fdcf614a3f2d",
+      "record_version": 1,
+      "source_change_ids": [
+        "SC-14-09"
+      ]
+    },
+    {
+      "kind": "change",
+      "snapshot_id": "SN-3ad79f8ee149c926",
+      "chapter_id": "14",
+      "item_id": "SC-14-10",
+      "category": "rules_facts",
+      "description": "核减节拍落地为硬事实：每三年系统统一调度，沿线配给暂停、冷链断链、迁徙通道锁死",
+      "locator": "L95",
+      "source_record": "ledger/state_changes/chapter-14.md",
+      "prose_sha256": "c907c0cf24e322f45c27b8a0899d5b58bcc2b106ac8e7ec8c6a5fdcf614a3f2d",
+      "record_version": 1,
+      "source_change_ids": [
+        "SC-14-10"
+      ]
+    },
+    {
+      "kind": "change",
+      "snapshot_id": "SN-94cf70588232ca8f",
+      "chapter_id": "14",
+      "item_id": "SC-14-11",
+      "category": "objects_resources",
+      "description": "两节锂芯接入检修台为存储芯供微电完成解码，射频线圈仍熔断，锂芯余量未明",
+      "locator": "L81",
+      "source_record": "ledger/state_changes/chapter-14.md",
+      "prose_sha256": "c907c0cf24e322f45c27b8a0899d5b58bcc2b106ac8e7ec8c6a5fdcf614a3f2d",
+      "record_version": 1,
+      "source_change_ids": [
+        "SC-14-11"
+      ]
+    },
+    {
+      "kind": "change",
+      "snapshot_id": "SN-ca35190cd1ad9fc6",
+      "chapter_id": "14",
+      "item_id": "SC-14-12",
+      "category": "commitments_secrets",
+      "description": "可可分工定策：灌电瓶灌甘油倒电确认稳温，之后不走盐道主脊改贴碱壳背风侧切行",
+      "locator": "L125",
+      "source_record": "ledger/state_changes/chapter-14.md",
+      "prose_sha256": "c907c0cf24e322f45c27b8a0899d5b58bcc2b106ac8e7ec8c6a5fdcf614a3f2d",
+      "record_version": 1,
+      "source_change_ids": [
+        "SC-14-12"
+      ]
+    },
+    {
+      "kind": "change",
+      "snapshot_id": "SN-6d45f8077b2b1867",
+      "chapter_id": "14",
+      "item_id": "SC-14-13",
+      "category": "objects_resources",
+      "description": "血清箱余电由五十八经倒电确认后可稳温四度撑至下一水点，续航危机暂解",
+      "locator": "L127",
+      "source_record": "ledger/state_changes/chapter-14.md",
+      "prose_sha256": "c907c0cf24e322f45c27b8a0899d5b58bcc2b106ac8e7ec8c6a5fdcf614a3f2d",
+      "record_version": 1,
+      "source_change_ids": [
+        "SC-14-13"
+      ]
+    },
+    {
+      "kind": "change",
+      "snapshot_id": "SN-7548f8945f211258",
+      "chapter_id": "14",
+      "item_id": "SC-14-14",
+      "category": "rules_facts",
+      "description": "履带体太阳能板翻至阴面进入休眠，宋也估测至少一小时，醒后威胁仍在",
+      "locator": "L121",
+      "source_record": "ledger/state_changes/chapter-14.md",
+      "prose_sha256": "c907c0cf24e322f45c27b8a0899d5b58bcc2b106ac8e7ec8c6a5fdcf614a3f2d",
+      "record_version": 1,
+      "source_change_ids": [
+        "SC-14-14"
+      ]
     }
   ]
 }

@@ -1,7 +1,7 @@
 {
-  "startChapter": 12,
-  "endChapter": 15,
-  "mode": "full",
+  "startChapter": 14,
+  "endChapter": 14,
+  "mode": "draft-only",
   "workMode": "standalone",
   "arcCheckpointPolicy": "auto-calibrate",
   "backupBeforeOverwrite": true,

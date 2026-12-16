@@ -7,5 +7,23 @@
     "stage": "WAIT_VERDICT",
     "gate": "PASS",
     "gate_run_id": "collab-ch13"
+  },
+  "14": {
+    "last_run_id": "run-1797401433173-ch14",
+    "last_verdict": "PASS",
+    "body_sha256": "c907c0cf24e322f45c27b8a0899d5b58bcc2b106ac8e7ec8c6a5fdcf614a3f2d",
+    "evidence_path": "projects/001_空心纪元/ledger/runs/run-1797401433173-ch14/evidence.json",
+    "stage": "WAIT_VERDICT",
+    "gate": "PASS",
+    "gate_run_id": "run-1797401433173-ch14"
+  },
+  "15": {
+    "last_run_id": "run-1797396547453-ch15",
+    "last_verdict": "PASS",
+    "body_sha256": "ebade48416ce3ddae0b069e3beb543564f5a7e8032fe8f2bb638ce563fcaee4c",
+    "evidence_path": "projects/001_空心纪元/ledger/runs/run-1797396547453-ch15/evidence.json",
+    "stage": "WAIT_VERDICT",
+    "gate": "PASS",
+    "gate_run_id": "run-1797396547453-ch15"
   }
 }
