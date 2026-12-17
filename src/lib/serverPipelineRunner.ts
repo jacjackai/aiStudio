@@ -359,6 +359,8 @@ export class ServerPipelineManager {
 
     let res = await doRequest(degradedJsonMode);
     if (res.status === 400 && degradedJsonMode) {
+      // 首轮就撞 400＝接口不认 response_format，撤 JSON 重发——这也是一次实际降级，必须留痕
+      this.pendingDiagnostics.push('模型调用重试：接口拒收 JSON 模式（HTTP 400），已撤 JSON 重发');
       res = await doRequest(false);
     }
 
@@ -1693,6 +1695,9 @@ export class ServerPipelineManager {
           })
         : preDiagnostics;
       const mergedDiagnostics = [...diagnosticNotes, ...finalDiagnostics];
+      // 归档窗口切分点：此后（盲审/F 返修/台账）callStep 收割的降级标记只进 diagnosticNotes，
+      // 证据包落盘时必须把这段补进来，否则降级记录漏归档（验收 FAIL P1-3）。
+      const mergedLen = mergedDiagnostics.length;
 
       // Stage 4: 审校台账全流程（Steps 31–39，独立/协作模式均执行）
       // Step 31: 独立读者三问盲审 + 涌现识别
@@ -1937,7 +1942,7 @@ export class ServerPipelineManager {
       } catch (err) {
         objectLedgerError = err instanceof Error ? err.message : String(err ?? '');
         mergedDiagnostics.push(
-          `物件账更新失败（本章继续，账本沿用旧值，留待下章补记）：${objectLedgerError.slice(0, 160)}`,
+          `物件账更新失败（账本沿用旧值，本章不得判完整通过，待复核）：${objectLedgerError.slice(0, 160)}`,
         );
       }
       const updatedObjectsSummary = formatObjectLedgerForPrompt(activeObjects);
@@ -2112,12 +2117,14 @@ export class ServerPipelineManager {
         verifyRes.exitCode === 0 &&
         namesRes.exitCode === 0 &&
         termsRes.exitCode === 0 &&
+        ghostRes.exitCode === 0 &&
         ghostParsed &&
         ghostCount === 0 &&
         gravityRc === 0 &&
         syncEmRes.exitCode === 0 &&
         checkEmRes.exitCode === 0 &&
         !stateChangeFailed &&
+        objectLedgerError === null &&
         scCheckRes.exitCode === 0 &&
         snapshotRc === 0 &&
         blindOk;
@@ -2151,12 +2158,13 @@ export class ServerPipelineManager {
           state_snapshot_rc: snapshotRc,
           names_rc: namesRes.exitCode,
           ghost_reference_hits: ghostCount,
+          ghost_reference_rc: ghostRes.exitCode,
           ghost_reference_parsed: ghostParsed,
           terms_rc: termsRes.exitCode,
           word_gravity_rc: gravityRc,
           cross_chapter_12gram_hits: totalNgramHits,
         },
-        diagnostics: mergedDiagnostics,
+        diagnostics: [...mergedDiagnostics, ...diagnosticNotes.slice(mergedLen)],
       };
       await fs.writeFile(
         this.abs(evidenceRel),

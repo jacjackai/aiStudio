@@ -1221,12 +1221,18 @@ export function parseObjectLedgerUpdatesJson(
   const candidate = fenceMatch ? fenceMatch[1].trim() : cleaned;
   const braceStart = candidate.indexOf('{');
   const braceEnd = candidate.lastIndexOf('}');
-  if (braceStart === -1 || braceEnd <= braceStart) return [];
+  // 失败关闭（验收 FAIL P1）：找不到 JSON 或解析失败或 updates 缺失/不是数组＝抛错，
+  // 不再吞成「零变更」——调用方靠 catch 把它记成物件账失败（留痕＋不判完成）。
+  if (braceStart === -1 || braceEnd <= braceStart) {
+    throw new Error('物件账输出不含 JSON 对象');
+  }
   try {
     const parsed = JSON.parse(candidate.slice(braceStart, braceEnd + 1)) as {
       updates?: unknown;
     };
-    if (!Array.isArray(parsed.updates)) return [];
+    if (!Array.isArray(parsed.updates)) {
+      throw new Error('物件账输出缺少 updates 数组');
+    }
     const out: ObjectLedgerUpdate[] = [];
     for (const item of parsed.updates) {
       if (!item || typeof item !== 'object') continue;
@@ -1246,8 +1252,9 @@ export function parseObjectLedgerUpdatesJson(
       });
     }
     return out;
-  } catch {
-    return [];
+  } catch (err) {
+    if (err instanceof Error && err.message.startsWith('物件账输出')) throw err;
+    throw new Error(`物件账输出解析失败：${String(err instanceof Error ? err.message : err).slice(0, 120)}`);
   }
 }
 
@@ -2340,7 +2347,7 @@ export const PIPELINE_STAGE_STEPS: PipelineStepDescriptor[] = [
   { no: 13, stage: 'card', title: '提取已接受事实并构建提示词', detail: '提取 priorFactIds、近几章脉络与在场人物卡全文并组装出卡提示词', actorKey: 'code', actorLabel: '代码' },
   { no: 14, stage: 'card', title: '生成章节卡', detail: '按提示词生成卡面', actorKey: 'model', actorLabel: '规划模型', stepId: 'card-generate' },
   { no: 15, stage: 'card', title: '写入章节卡文件', detail: '把生成结果写回章节卡', actorKey: 'code', actorLabel: '代码' },
-  { no: 16, stage: 'card', title: '卡面定型与第一轮卡检', detail: '填常量、同步回避词、登记 planning_state，再跑结构/依赖卡检；未过不写正文', actorKey: 'check', actorLabel: '机检' },
+  { no: 16, stage: 'card', title: '卡面定型与第一轮卡检', detail: '填常量、同步回避词、登记 planning_state，再跑三道卡检（dispatch 结构／deps 依赖／keywords 回避词）；未过不写正文', actorKey: 'check', actorLabel: '机检' },
   { no: 17, stage: 'card', title: '卡面自省六项', detail: '五问 + 单章单 POV', actorKey: 'model', actorLabel: '规划模型', stepId: 'card-self-review', other: '仅本轮出卡时执行（按卡写正文沿用现有卡，不重跑）' },
   { no: 18, stage: 'card', title: '按自省结果修订章节卡', detail: 'needsRevise 时修订并写回', actorKey: 'model', actorLabel: '规划模型', stepId: 'card-revise', other: '仅自省判定 needsRevise 时执行' },
   { no: 19, stage: 'card', title: '第二轮卡检', detail: '修订后重跑卡检；仍未过＝卡面闸门拦停待复核', actorKey: 'check', actorLabel: '机检', other: '仅修订后执行' },
@@ -2361,12 +2368,12 @@ export const PIPELINE_STAGE_STEPS: PipelineStepDescriptor[] = [
   // 审校台账
   { no: 31, stage: 'reviewLedger', title: '独立读者三问盲审', detail: '独立读者视角盲审（判官≠写手才有效），识别 S 级提示、F 级硬伤与剧情涌现', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'review-blind', other: '独立 / 协作模式均必跑' },
   { no: 32, stage: 'reviewLedger', title: '盲审 F 级硬伤定点返修', detail: '仅命中 F 级硬伤时触发外科修文 + verify_chapter 复检 + 复盲审（S 级提示不改稿）', actorKey: 'model', actorLabel: '正文写手', other: '代码判定触发；修文复用第 28/30 行的模型指派，复检与复盲审为代码' },
-  { no: 33, stage: 'reviewLedger', title: '审稿记录落盘与涌现登记', detail: '代码写入审稿记录 JSON（ledger/review_records/chapter-card-NN.json），再跑 sync / check_emergence_registry 两道机检', actorKey: 'check', actorLabel: '机检' },
+  { no: 33, stage: 'reviewLedger', title: '审稿记录落盘与涌现登记', detail: '代码写入审稿记录 JSON（ledger/review_records/chapter-card-NN.json），再跑 sync / check_emergence_registry 两道机检', actorKey: 'check', actorLabel: '机检', other: '代码＋机检混合：记录落盘由代码完成，两道核验才是机检' },
   { no: 34, stage: 'reviewLedger', title: '事实摘要落盘', detail: '概括本章硬事件入 planning_state', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'fact-summary' },
   { no: 35, stage: 'reviewLedger', title: '物件账更新', detail: '抽取物件位置/持有/完好变化入 objects.json', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'object-ledger' },
   { no: 36, stage: 'reviewLedger', title: '人物状态变化记录', detail: '按 7 类状态与涌现处置生成 ledger/state_changes/chapter-NN.md', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'state-change' },
   { no: 37, stage: 'reviewLedger', title: '状态变化核对与全书快照更新', detail: '跑 check_state_change_record 与 update_state_snapshot 写入 outline/state-snapshot.json', actorKey: 'check', actorLabel: '机检' },
-  { no: 38, stage: 'reviewLedger', title: '终验机检与跨章查重', detail: '跑 check_names / check_ghost_reference / check_terms 与跨章 12 字查重定位', actorKey: 'check', actorLabel: '机检' },
+  { no: 38, stage: 'reviewLedger', title: '终验机检与跨章查重', detail: '跑 check_names / check_ghost_reference / check_terms（配置了禁词时加 word_gravity）进硬门槛；跨章 12 字重合为候选定位，不自动判定不阻断', actorKey: 'check', actorLabel: '机检' },
   { no: 39, stage: 'reviewLedger', title: '事件账本与 STATUS.md 归档', detail: '保存 runs/<runId>-ch<N>/evidence.json，追加 events.jsonl 投影 ledger.json 并刷新 STATUS.md', actorKey: 'code', actorLabel: '代码' },
 ];
 

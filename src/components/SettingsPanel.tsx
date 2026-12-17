@@ -1390,13 +1390,21 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onDirtyChange }) =
                           thinking: resolved?.thinking ?? 'MEDIUM',
                           allowThinkingFallback: resolved?.allowThinkingFallback ?? true,
                         };
-                        // 盲审≠写手：判官与写手指到同一份模型档案时给软提醒（不拦保存）
-                        const writerEffectiveId =
+                        // 盲审≠写手：按「有效模型身份」（provider+baseUrl+modelId）比较，与启动硬拦同口径——
+                        // 两个不同档案若实际指向同一模型，同样会跟着写手走眼（验收 FAIL C3）
+                        const identityOf = (profileId: string) => {
+                          const p = config.llmProfiles.find((x) => x.id === profileId);
+                          return p ? `${p.provider}|${p.baseUrl}|${p.modelId}` : profileId;
+                        };
+                        const writerIdentity = identityOf(
                           activeWritingProfile?.steps?.['draft-write']?.profileId ||
-                          config.activeProfileId;
+                            config.activeProfileId,
+                        );
+                        const judgeIdentity = identityOf(
+                          cur?.profileId || config.activeProfileId,
+                        );
                         const judgeEqualsWriter =
-                          step.id === 'review-blind' &&
-                          (cur?.profileId || config.activeProfileId) === writerEffectiveId;
+                          step.id === 'review-blind' && judgeIdentity === writerIdentity;
                         return (
                           <tr key={step.id} className="border-b border-slate-100">
                             <td className="py-2.5 pl-4 pr-3 text-right font-mono tabular-nums text-slate-500">
