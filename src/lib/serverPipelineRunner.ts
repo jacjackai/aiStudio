@@ -329,6 +329,7 @@ export class ServerPipelineManager {
     // 推理调用耗时显著变长（glm-5.4 开推理出卡实测最长 517s）：
     // 有思考余量（推理激活）时放宽到 900 秒；无余量 90 秒
     const requestTimeoutMs = extraMaxTokens > 0 ? 900_000 : 90_000;
+    const startedAt = Date.now();
 
     const doRequest = async (useJsonFormat: boolean) => {
       const res = await fetch(endpoint, {
@@ -375,7 +376,23 @@ export class ServerPipelineManager {
           content?: string | Array<{ text?: string }>;
         };
       }>;
+      usage?: {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+        completion_tokens_details?: { reasoning_tokens?: number };
+      };
     };
+    // 每步耗时与令牌实测（受控验证要求：额度可查）。挂进 pendingDiagnostics，随章诊断落证据包。
+    {
+      const latencyS = ((Date.now() - startedAt) / 1000).toFixed(1);
+      const usage = data.usage;
+      const reasoning = usage?.completion_tokens_details?.reasoning_tokens;
+      this.pendingDiagnostics.push(
+        `调用实测：耗时 ${latencyS}s｜输入令牌 ${usage?.prompt_tokens ?? '?'}｜输出令牌 ${usage?.completion_tokens ?? '?'}${
+          typeof reasoning === 'number' ? `（其中推理 ${reasoning}）` : ''
+        }`,
+      );
+    }
     const rawContent = data.choices?.[0]?.message?.content;
     if (typeof rawContent === 'string') {
       return rawContent.trim();
