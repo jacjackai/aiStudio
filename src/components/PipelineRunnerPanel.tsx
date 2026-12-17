@@ -53,6 +53,7 @@ const CHAPTER_STATUS_STYLE: Record<string, string> = {
   running: 'font-medium text-[#1E40AF]',
   done: 'font-medium text-emerald-700',
   paused: 'font-medium text-amber-700',
+  needs_review: 'font-medium text-amber-700',
   failed: 'font-medium text-red-700',
   skipped: 'text-slate-400',
 };
@@ -62,6 +63,7 @@ const CHAPTER_STATUS_LABEL: Record<string, string> = {
   running: '执行中',
   done: '已写完',
   paused: '已暂停',
+  needs_review: '待复核',
   failed: '未通过',
   skipped: '已跳过',
 };
@@ -115,7 +117,7 @@ function buildChapterSteps(ch: ChapterRunRecord): ChapterStepItem[] {
     },
     {
       key: 'gate',
-      label: '四道卡检（闸门）',
+      label: '卡检闸门（常量预填＋三道）',
       matched: stage.includes('卡检') || stage.includes('复核'),
       ok: cardChecked && cardOk,
       hasResult: cardChecked,

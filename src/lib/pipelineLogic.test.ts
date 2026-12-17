@@ -33,6 +33,7 @@ import {
   parseReaderReviewSummary,
   parseRethinkJson,
   parseStateChangeJson,
+  pickPreviousFacts,
   resolveProfileById,
   resolveProjectWordRange,
   stripGlobalRedlinesForWriter,
@@ -908,4 +909,57 @@ test('openAiThinkingParams maps depth to real provider params with reserved thin
     params: {},
     extraMaxTokens: 0,
   });
+});
+
+test('pickPreviousFacts picks the previous chapter by fact-id number, not array order (rework out-of-order safe)', () => {
+  // 真实事故形态：第 14 章返工补录后 F015 排在 F014 前——按数组末尾取会拿错「上一章」
+  const facts = [
+    { fact_id: 'F012', claim: '第十二章事实', status: 'accepted_fact' },
+    { fact_id: 'F013', claim: '第十三章事实', status: 'accepted_fact' },
+    { fact_id: 'F015', claim: '第十五章事实', status: 'accepted_fact' },
+    { fact_id: 'F014', claim: '第十四章事实', status: 'accepted_fact' },
+  ];
+  // 第 16 章出卡：上一章＝15（F015），prior＝[F015, F014]
+  assert.deepEqual(pickPreviousFacts(facts, 16), {
+    prevFact: '第十五章事实',
+    priorFactIds: ['F014', 'F015'], // 按章号升序的最近两条
+  });
+  // 第 15 章出卡：上一章＝14（F014），尽管它排在数组末尾之外的乱序位置
+  assert.deepEqual(pickPreviousFacts(facts, 15).prevFact, '第十四章事实');
+  // prior 只取章号 ≤ 14 的两条（F015 超界被排除——这正是按章号排序的意义）
+  assert.deepEqual(pickPreviousFacts(facts, 15).priorFactIds, ['F013', 'F014']);
+  const empty = pickPreviousFacts([], 5);
+  assert.equal(empty.prevFact, '承接上一章末尾状态');
+  assert.deepEqual(empty.priorFactIds, []);
+});
+
+test('normalizeStepAssign raises maxTokens cap to 98304 and keeps allowThinkingFallback (default true via resolveStepAssign)', () => {
+  const base = JSON.parse(JSON.stringify(DEFAULT_RUNNER_CONFIG));
+  base.writingProfiles = [
+    {
+      id: 'test-profile',
+      name: '测试方案',
+      workMode: 'standalone',
+      steps: {},
+      qa: { targetWordRange: '2800-3800', arcCheckpointPolicy: 'auto-calibrate', backupBeforeOverwrite: true },
+    },
+  ];
+  base.activeWritingProfileId = 'test-profile';
+  const wp = base.writingProfiles.find((p: WritingProfile) => p.id === base.activeWritingProfileId);
+  if (!wp) throw new Error('测试方案未物化');
+  wp.steps['draft-write'] = { profileId: base.activeProfileId, temperature: 0.8, maxTokens: 86016, thinking: 'HIGH', allowThinkingFallback: false };
+  const cfg = normalizeRunnerConfig(base);
+  const profile = cfg.writingProfiles.find((p: WritingProfile) => p.id === cfg.activeWritingProfileId);
+  if (!profile) throw new Error('归一化后方案丢失');
+  assert.equal(profile.steps['draft-write']?.maxTokens, 86016); // 32768 旧上限会静默截断质量档配置
+  assert.equal(profile.steps['draft-write']?.allowThinkingFallback, false);
+  const resolved = resolveStepAssign(profile, 'draft-write');
+  assert.equal(resolved?.allowThinkingFallback, false);
+  // 未写该字段的步骤＝默认允许（旧行为不变）
+  assert.equal(resolveStepAssign(profile, 'review-blind')?.allowThinkingFallback, true);
+  // 超接口上限仍被钳住
+  wp.steps['draft-write'].maxTokens = 200000;
+  const cfg2 = normalizeRunnerConfig(base);
+  const profile2 = cfg2.writingProfiles.find((p: WritingProfile) => p.id === cfg2.activeWritingProfileId);
+  assert.equal(profile2?.steps['draft-write']?.maxTokens, 98304);
 });

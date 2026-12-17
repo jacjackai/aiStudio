@@ -92,6 +92,92 @@
         "arcCheckpointPolicy": "auto-calibrate",
         "backupBeforeOverwrite": true
       }
+    },
+    {
+      "id": "quality-glm54",
+      "name": "质量档（5.4 执笔出卡·agnes 审稿）",
+      "workMode": "standalone",
+      "steps": {
+        "arc-calibrate": {
+          "profileId": "bigmodel-glm-5-4",
+          "temperature": 0.4,
+          "maxTokens": 8192,
+          "thinking": "LOW"
+        },
+        "card-generate": {
+          "profileId": "bigmodel-glm-5-4",
+          "temperature": 0.6,
+          "maxTokens": 86016,
+          "thinking": "HIGH",
+          "allowThinkingFallback": false
+        },
+        "card-self-review": {
+          "profileId": "agnes-agnes-3-0-flash",
+          "temperature": 0.2,
+          "maxTokens": 8192,
+          "thinking": "HIGH"
+        },
+        "card-revise": {
+          "profileId": "agnes-agnes-3-0-flash",
+          "temperature": 0.3,
+          "maxTokens": 8192,
+          "thinking": "MEDIUM"
+        },
+        "draft-write": {
+          "profileId": "bigmodel-glm-5-4",
+          "temperature": 0.8,
+          "maxTokens": 32768,
+          "thinking": "HIGH",
+          "allowThinkingFallback": false
+        },
+        "draft-rethink": {
+          "profileId": "bigmodel-glm-5-4",
+          "temperature": 0.3,
+          "maxTokens": 8192,
+          "thinking": "LOW"
+        },
+        "draft-revise": {
+          "profileId": "bigmodel-glm-5-4",
+          "temperature": 0.4,
+          "maxTokens": 8192,
+          "thinking": "LOW"
+        },
+        "draft-verify-retry": {
+          "profileId": "bigmodel-glm-5-4",
+          "temperature": 0.2,
+          "maxTokens": 8192,
+          "thinking": "LOW"
+        },
+        "review-blind": {
+          "profileId": "agnes-agnes-3-0-flash",
+          "temperature": 0.2,
+          "maxTokens": 8192,
+          "thinking": "HIGH"
+        },
+        "fact-summary": {
+          "profileId": "bigmodel-glm-5-4",
+          "temperature": 0.2,
+          "maxTokens": 8192,
+          "thinking": "LOW"
+        },
+        "object-ledger": {
+          "profileId": "bigmodel-glm-5-4",
+          "temperature": 0.2,
+          "maxTokens": 8192,
+          "thinking": "LOW"
+        },
+        "state-change": {
+          "profileId": "bigmodel-glm-5-4",
+          "temperature": 0.2,
+          "maxTokens": 8192,
+          "thinking": "LOW"
+        }
+      },
+      "qa": {
+        "targetWordRange": "2800-3800",
+        "arcCheckpointPolicy": "auto-calibrate",
+        "backupBeforeOverwrite": true
+      }
     }
   ],
   "activeWritingProfileId": "default-migrated",

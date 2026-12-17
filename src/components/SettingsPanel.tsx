@@ -1225,6 +1225,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onDirtyChange }) =
           <p className="mt-3 leading-5 text-slate-500">
             一个方案 = 一次批量写作的完整阵容与策略。每个模型步骤都直接配置具体的模型与手感参数（是什么就是什么）。改动后点「保存全部配置」生效，执行台选择方案即按此运行。
             推理深度按供应商真实下发：Gemini 原生、智谱 thinking、agnes reasoning_effort 均已实测生效；其余协议暂不下发（配置保留备用）。
+            「输出上限」＝正文可见输出预算（智谱开推理时思考余量约 +12288 由系统自动另加，保存时校验总预算不超接口上限）；「降级重试」＝空内容重试到第 3 次时是否允许降为关推理换取可用输出——质量档的出卡/执笔应设「禁止」，失败就停待复核，不让降档稿件冒充满档。
           </p>
 
           <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -1315,7 +1316,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onDirtyChange }) =
           </div>
 
           <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[64rem] border-collapse text-left text-[13px]">
+            <table className="w-full min-w-[72rem] border-collapse text-left text-[13px]">
               <thead>
                 <tr className="border-b border-slate-200 text-slate-500">
                   <th className="w-10 py-2 pr-2 text-right font-medium">序号</th>
@@ -1325,6 +1326,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onDirtyChange }) =
                   <th className="w-16 py-2 pr-2 font-medium">温度</th>
                   <th className="w-20 py-2 pr-2 font-medium">输出上限</th>
                   <th className="w-28 py-2 pr-2 font-medium">推理深度</th>
+                  <th className="w-16 py-2 pr-2 font-medium">降级重试</th>
                 </tr>
               </thead>
               <tbody className="align-top">
@@ -1338,6 +1340,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onDirtyChange }) =
                         <td className="py-3 pr-3 font-medium whitespace-nowrap text-slate-900">
                           {name}
                         </td>
+                        <td className="py-3 pr-3 align-top text-slate-300">—</td>
                         <td className="py-3 pr-3 align-top text-slate-300">—</td>
                         <td className="py-3 pr-3 align-top text-slate-300">—</td>
                         <td className="py-3 pr-3 align-top text-slate-300">—</td>
@@ -1371,6 +1374,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onDirtyChange }) =
                               </td>
                               <td className="py-2 pr-3 align-top text-slate-300">—</td>
                               <td className="py-2 pr-3 align-top text-slate-300">—</td>
+                              <td className="py-2 pr-3 align-top text-slate-300">—</td>
                               <td className="py-2 align-top text-slate-300">—</td>
                             </tr>
                           );
@@ -1384,6 +1388,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onDirtyChange }) =
                           temperature: resolved?.temperature ?? 0.7,
                           maxTokens: resolved?.maxTokens ?? 8192,
                           thinking: resolved?.thinking ?? 'MEDIUM',
+                          allowThinkingFallback: resolved?.allowThinkingFallback ?? true,
                         };
                         // 盲审≠写手：判官与写手指到同一份模型档案时给软提醒（不拦保存）
                         const writerEffectiveId =
@@ -1459,6 +1464,10 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onDirtyChange }) =
                                 { value: '8192', label: '8192' },
                                 { value: '16384', label: '16384' },
                                 { value: '24576', label: '24576' },
+                                { value: '32768', label: '32768' },
+                                { value: '45056', label: '45056' },
+                                { value: '86016', label: '86016' },
+                                { value: '98304', label: '98304' },
                               ]}
                               onChange={(v) =>
                                 patchActiveProfile({
@@ -1489,6 +1498,29 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onDirtyChange }) =
                                       ...base,
                                       ...(cur ?? {}),
                                       thinking: v as PipelineThinkingLevel,
+                                    },
+                                  },
+                                })
+                              }
+                            />
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              <CellSelect
+                              ariaLabel={`${row.title}降级重试`}
+                              disabled={isPipelineRunning}
+                              value={String(cur?.allowThinkingFallback ?? base.allowThinkingFallback ?? true)}
+                              options={[
+                                { value: 'true', label: '允许' },
+                                { value: 'false', label: '禁止' },
+                              ]}
+                              onChange={(v) =>
+                                patchActiveProfile({
+                                  steps: {
+                                    stepId: step.id,
+                                    assign: {
+                                      ...base,
+                                      ...(cur ?? {}),
+                                      allowThinkingFallback: v === 'true',
                                     },
                                   },
                                 })

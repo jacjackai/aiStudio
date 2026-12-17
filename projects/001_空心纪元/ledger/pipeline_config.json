@@ -17,6 +17,7 @@
   "target_word_range": "2800-3800",
   "forbid_names": "伊莲,伊莲·维尔,Elen,Elen Veyr,阿棠,梁秋禾,秋禾,梅姐,亚纶,阿箬,梅希尔,马尔科",
   "banned_words": "",
+  "allowed_latin_tokens": "IDENT-MATCH,ORIG-04,OVERRIDE,LETHAL,ACTION,SUSPENDED,LED,N-73,RELAY-OUT-04,RELAY-04,AUTO-CURTAIL,FLOW-DENIED,CRT,HIGHER-AUTH,LINK,TERMINATED,KEY,REVOKED,W-1104",
   "pov_names": "孙可可,何欢,宋也,陈好静,梅姨,魏铭,阿蔓,罗医生",
   "reviewer_github_logins": [
     "jacjackai"

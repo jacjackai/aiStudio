@@ -200,6 +200,9 @@ export interface StepModelAssign {
   temperature?: number;
   maxTokens?: number;
   thinking?: PipelineThinkingLevel;
+  // 空内容重试到第 3 次时是否允许把推理深度降为 LOW 换取可用输出。
+  // 默认允许（旧配置无此字段＝允许，行为不变）；禁降级＝失败就停待复核，质量档的出卡/执笔应禁。
+  allowThinkingFallback?: boolean;
 }
 
 export interface WritingProfileQa {
@@ -254,6 +257,7 @@ export type ChapterStepStatus =
   | 'done'
   | 'skipped'
   | 'paused'
+  | 'needs_review'
   | 'failed';
 
 export interface ChapterRunRecord {

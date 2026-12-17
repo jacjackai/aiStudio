@@ -673,6 +673,7 @@ export interface ResolvedStepAssign {
   temperature: number;
   maxTokens: number;
   thinking: PipelineThinkingLevel;
+  allowThinkingFallback: boolean;
   source: 'step' | 'stage' | 'recommended';
 }
 
@@ -690,6 +691,7 @@ export function resolveStepAssign(
     temperature: base.temperature ?? def.recommended.temperature,
     maxTokens: base.maxTokens ?? def.recommended.maxTokens,
     thinking: base.thinking ?? def.recommended.thinking,
+    allowThinkingFallback: base.allowThinkingFallback ?? true,
     source: profile?.steps?.[stepId] ? 'step' : 'recommended',
   };
 }
@@ -762,10 +764,16 @@ function normalizeStepAssign(raw: unknown): StepModelAssign | undefined {
   }
   const m = Number(r.maxTokens);
   if (Number.isFinite(m)) {
-    out.maxTokens = Math.floor(Math.min(32768, Math.max(1024, m)));
+    // 上限＝接口实测可接受的最大输出预算（智谱 coding-plan 探针接受到 98304）。
+    // 配置值＝可见输出预算；智谱开推理时思考余量由系统另加（openAiThinkingParams）。
+    // 超上限在这里截断并保留原值不可考——保存层有校验提示，不静默吞。
+    out.maxTokens = Math.floor(Math.min(98304, Math.max(1024, m)));
   }
   if (VALID_THINKING.includes(r.thinking as PipelineThinkingLevel)) {
     out.thinking = r.thinking as PipelineThinkingLevel;
+  }
+  if (typeof r.allowThinkingFallback === 'boolean') {
+    out.allowThinkingFallback = r.allowThinkingFallback;
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }
@@ -1404,9 +1412,22 @@ export function buildCardGenerationPrompt(params: {
 \`> 场景发动机：...\`（主视角目标、阻力、主动选择、即时代价、章末不可逆改变）
 4. 必须依次包含四个二级标题，且不得缺失或重名：
    - \`## 梗概\`：严格控制在 **160—240 字**（不含空白），叙述骨头事件与生活现场感，不写死台词。
-   - \`## 出场\`：每行以 \`- 人物名——身份与本章状态\` 列出；**必须明确标注唯一 POV 主视角（例如「孙可可——主角视角，…」），其余人物一律只写可观察动作与台词，严禁写进非 POV 角色的内心活动**；可选人物范围：${params.allCharacterNames.join('、')}（若有必须不出场的关键角色，单独一行写 \`- 角色名不出场\`）。
+   - \`## 出场\`：每行以 \`- 人物名——身份与本章状态\` 列出；**必须明确标注唯一 POV 主视角（例如「孙可可——主角视角，…」），其余人物一律只写可观察动作与台词，严禁写进非 POV 角色的内心活动**；可选人物范围：${params.allCharacterNames.join('、')}（若有必须不出场的关键角色，单独一行写 \`- 角色名不出场\`；该行只写出名字，不要加括号说明，也不得出现任何本章出场人物的名字）。
    - \`## 红线（≤4 行）\`：第 1 行**原样保留占位符** \`1. 全书常驻：〈废名旧名清单〉\`（检查脚本会按配置自动填入废名防线；严禁自行把它替换成具体名字，否则卡检必失败），第 2–4 行**只写本章专属硬红线**（如防泄底、防抢跑下章事件、伤势/载具底线；单章单一 POV 等全书通用规则无需占此处名额）。
-   - \`## 执行边界与创作自由\`：包含「必须满足 / 只规定结果 / 背景参考」三类边界声明，以及 \`**世界观锚点**\`、\`**资料指针**\`（\`人物档案集＝\`、\`写破/不写破＝\`、\`世界观读单＝\`、\`勿引旧版＝\`）。
+   - \`## 执行边界与创作自由\`：这一节必须**严格按下面的骨架书写**——加粗小标题各自单独占一行，内容另起一行且以 \`- \` 开头；「资料指针」下四个指针各占一行，字段名后用全角等号「＝」：
+     **必须满足**
+     - ……（本章必须真实落地的核心事件、伤势折旧与关键物件交接）
+     **只规定结果**
+     - ……（过程交给写手自由发挥、只验收结果的部分）
+     **背景参考**
+     - ……（时代、地理、旧基建等背景事实）
+     **世界观锚点**
+     - ……（本章必须落地体现的世界观物质质感与制度细节）
+     **资料指针**
+     - 人物档案集＝……
+     - 写破/不写破＝……
+     - 世界观读单＝……
+     - 勿引旧版＝……
 5. 除红线第 1 行外，**绝对不能**出现废名（${params.forbidNames.join('、')}）或占位符 \`〈\` \`〉\`。
 6. 凡涉及「当前活跃关键物件」的取用、转移或损毁，必须在卡面给出清晰的前置承接与可观察动作结果，不能留到后章凭空出现。
 
@@ -2297,31 +2318,32 @@ export interface PipelineStepDescriptor {
 }
 
 // 全流水线 40 步唯一真源（设置页步骤表直接渲染此表）。
-// 编号 = runner 源码执行顺序；0–2 属批次初始化（挂在出卡段展示），3–6 属幕间巡检。
+// 编号 = runner 执行顺序：0＝批次初始化（整批一次）；1–2 每章动笔前；3–6 幕间巡检（到期才触发）；
+// 7–39 按序每章执行。界面按大阶段分组展示，故展示顺序 ≠ 编号顺序（出卡段挂着 0–2）。
 export const PIPELINE_STAGE_STEPS: PipelineStepDescriptor[] = [
   // 统筹巡检（幕间闸门与五问校准）
   { no: 3, stage: 'arc', title: '计算幕间巡检是否到期', detail: '间隔到期或有未处理涌现即到期', actorKey: 'code', actorLabel: '代码' },
   { no: 4, stage: 'arc', title: '幕间策略分流', detail: 'pause 暂停 / ignore 跳过校准 / auto-calibrate 自动校准', actorKey: 'code', actorLabel: '代码', other: '幕间闸门见上方「方案全局策略」' },
-  { no: 5, stage: 'arc', title: '幕间五问校准', detail: '生成校准备忘 memo', actorKey: 'model', actorLabel: '规划模型', stepId: 'arc-calibrate' },
+  { no: 5, stage: 'arc', title: '幕间五问校准', detail: '巡检到期时生成校准备忘 memo（触发与分流见上行）', actorKey: 'model', actorLabel: '规划模型', stepId: 'arc-calibrate' },
   { no: 6, stage: 'arc', title: '保存巡检基线', detail: '记录本次巡检章节号', actorKey: 'code', actorLabel: '代码' },
 
   // 出卡规划（含批次初始化 0–2）
   { no: 0, stage: 'card', title: '批次初始化', detail: '解析模型、运行配置与人物姓名清单', actorKey: 'code', actorLabel: '代码' },
-  { no: 1, stage: 'card', title: '取消检查', detail: '收到取消请求则终止后续章节', actorKey: 'code', actorLabel: '代码' },
-  { no: 2, stage: 'card', title: '读取规划状态与涌现记录', detail: '统计未处理涌现数量', actorKey: 'code', actorLabel: '代码' },
+  { no: 1, stage: 'card', title: '取消检查', detail: '每章动笔前检查取消请求，收到即终止后续章节', actorKey: 'code', actorLabel: '代码' },
+  { no: 2, stage: 'card', title: '读取规划状态与涌现记录', detail: '每章动笔前读取规划状态与涌现记录，统计未处理涌现数量', actorKey: 'code', actorLabel: '代码' },
   { no: 7, stage: 'card', title: '读取上一章正文', detail: '取上一章正文末尾 1400 字', actorKey: 'code', actorLabel: '代码' },
   { no: 8, stage: 'card', title: '读取世界观', detail: '读世界观全文（质感锚点、口吻、季节余波一并喂给模型）', actorKey: 'code', actorLabel: '代码' },
   { no: 9, stage: 'card', title: '第一卷规划定位当前拍与下一拍', detail: '读取第一卷规划并定位拍点', actorKey: 'code', actorLabel: '代码' },
   { no: 10, stage: 'card', title: '读取并格式化物件账', detail: '生成活跃物件摘要', actorKey: 'code', actorLabel: '代码' },
-  { no: 11, stage: 'card', title: '判断是否生成章节卡', detail: 'full / card-only 模式，或卡为空时生成', actorKey: 'code', actorLabel: '代码' },
+  { no: 11, stage: 'card', title: '判断是否生成章节卡', detail: 'full / card-only 模式、卡为空、或指定章强制重出时生成', actorKey: 'code', actorLabel: '代码' },
   { no: 12, stage: 'card', title: '条件备份已有章节卡', detail: '开启覆盖前备份时先备份', actorKey: 'code', actorLabel: '代码', other: '覆盖前快照开关见上方「方案全局策略」' },
   { no: 13, stage: 'card', title: '提取已接受事实并构建提示词', detail: '提取 priorFactIds、近几章脉络与在场人物卡全文并组装出卡提示词', actorKey: 'code', actorLabel: '代码' },
   { no: 14, stage: 'card', title: '生成章节卡', detail: '按提示词生成卡面', actorKey: 'model', actorLabel: '规划模型', stepId: 'card-generate' },
   { no: 15, stage: 'card', title: '写入章节卡文件', detail: '把生成结果写回章节卡', actorKey: 'code', actorLabel: '代码' },
   { no: 16, stage: 'card', title: '卡面定型与第一轮卡检', detail: '填常量、同步回避词、登记 planning_state，再跑结构/依赖卡检；未过不写正文', actorKey: 'check', actorLabel: '机检' },
-  { no: 17, stage: 'card', title: '卡面自省六项', detail: '五问 + 单章单 POV', actorKey: 'model', actorLabel: '规划模型 plannerLlm', stepId: 'card-self-review' },
-  { no: 18, stage: 'card', title: '按自省结果修订章节卡', detail: 'needsRevise 时修订并写回', actorKey: 'model', actorLabel: '规划模型 plannerLlm', stepId: 'card-revise' },
-  { no: 19, stage: 'card', title: '第二轮卡检', detail: '修订后重跑卡检；仍未过＝卡面闸门拦停待复核', actorKey: 'check', actorLabel: '机检' },
+  { no: 17, stage: 'card', title: '卡面自省六项', detail: '五问 + 单章单 POV', actorKey: 'model', actorLabel: '规划模型', stepId: 'card-self-review', other: '仅本轮出卡时执行（按卡写正文沿用现有卡，不重跑）' },
+  { no: 18, stage: 'card', title: '按自省结果修订章节卡', detail: 'needsRevise 时修订并写回', actorKey: 'model', actorLabel: '规划模型', stepId: 'card-revise', other: '仅自省判定 needsRevise 时执行' },
+  { no: 19, stage: 'card', title: '第二轮卡检', detail: '修订后重跑卡检；仍未过＝卡面闸门拦停待复核', actorKey: 'check', actorLabel: '机检', other: '仅修订后执行' },
   { no: 20, stage: 'card', title: '提取标题并更新章节记录', detail: '从卡面提取标题并更新记录', actorKey: 'code', actorLabel: '代码' },
   { no: 21, stage: 'card', title: 'card-only 结束判定', detail: 'card-only 模式到此结束本章', actorKey: 'code', actorLabel: '代码' },
 
@@ -2330,7 +2352,7 @@ export const PIPELINE_STAGE_STEPS: PipelineStepDescriptor[] = [
   { no: 23, stage: 'draft', title: '读在场人物卡与回避词', detail: '读出场人物档案全文与不出场回避清单', actorKey: 'code', actorLabel: '代码' },
   { no: 24, stage: 'draft', title: '正文执笔', detail: '把章节卡写成完整正文', actorKey: 'model', actorLabel: '正文写手', stepId: 'draft-write' },
   { no: 25, stage: 'draft', title: '写入正文文件', detail: '落盘 manuscript/第一卷/第NN章.md', actorKey: 'code', actorLabel: '代码' },
-  { no: 26, stage: 'draft', title: '诊断三件套与接缝检查', detail: 'POV 时序/对话形状/物件流转定位 + 章间接缝候选', actorKey: 'check', actorLabel: '机检', other: '定位非判官，信号喂给写后反省' },
+  { no: 26, stage: 'draft', title: '诊断三件套与接缝检查', detail: 'POV 时序/对话形状/物件流转定位 + 章间接缝候选', actorKey: 'check', actorLabel: '机检', other: '定位非判官不阻断，信号喂给写后反省' },
   { no: 27, stage: 'draft', title: '写后反省四问', detail: '挑阻力/重复/POV/口癖问题', actorKey: 'model', actorLabel: '正文写手', stepId: 'draft-rethink' },
   { no: 28, stage: 'draft', title: '按反省定点微调', detail: 'needsRevise 时外科修文，禁整章重写', actorKey: 'model', actorLabel: '正文写手', stepId: 'draft-revise' },
   { no: 29, stage: 'draft', title: 'verify_chapter 机检', detail: '字数硬边界 + 退役废名 + 回避词扫描', actorKey: 'check', actorLabel: '机检' },
@@ -2338,14 +2360,14 @@ export const PIPELINE_STAGE_STEPS: PipelineStepDescriptor[] = [
 
   // 审校台账
   { no: 31, stage: 'reviewLedger', title: '独立读者三问盲审', detail: '独立读者视角盲审（判官≠写手才有效），识别 S 级提示、F 级硬伤与剧情涌现', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'review-blind', other: '独立 / 协作模式均必跑' },
-  { no: 32, stage: 'reviewLedger', title: '盲审 F 级硬伤定点返修', detail: '仅命中 F 级硬伤时触发外科修文 + verify_chapter 复检（S 级提示不改稿）', actorKey: 'code', actorLabel: '代码' },
-  { no: 33, stage: 'reviewLedger', title: '审稿记录落盘与涌现登记', detail: '写入 ledger/review_records/chapter-card-NN.json 并跑 sync / check_emergence_registry', actorKey: 'check', actorLabel: '机检' },
+  { no: 32, stage: 'reviewLedger', title: '盲审 F 级硬伤定点返修', detail: '仅命中 F 级硬伤时触发外科修文 + verify_chapter 复检 + 复盲审（S 级提示不改稿）', actorKey: 'model', actorLabel: '正文写手', other: '代码判定触发；修文复用第 28/30 行的模型指派，复检与复盲审为代码' },
+  { no: 33, stage: 'reviewLedger', title: '审稿记录落盘与涌现登记', detail: '代码写入审稿记录 JSON（ledger/review_records/chapter-card-NN.json），再跑 sync / check_emergence_registry 两道机检', actorKey: 'check', actorLabel: '机检' },
   { no: 34, stage: 'reviewLedger', title: '事实摘要落盘', detail: '概括本章硬事件入 planning_state', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'fact-summary' },
   { no: 35, stage: 'reviewLedger', title: '物件账更新', detail: '抽取物件位置/持有/完好变化入 objects.json', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'object-ledger' },
   { no: 36, stage: 'reviewLedger', title: '人物状态变化记录', detail: '按 7 类状态与涌现处置生成 ledger/state_changes/chapter-NN.md', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'state-change' },
   { no: 37, stage: 'reviewLedger', title: '状态变化核对与全书快照更新', detail: '跑 check_state_change_record 与 update_state_snapshot 写入 outline/state-snapshot.json', actorKey: 'check', actorLabel: '机检' },
   { no: 38, stage: 'reviewLedger', title: '终验机检与跨章查重', detail: '跑 check_names / check_ghost_reference / check_terms 与跨章 12 字查重定位', actorKey: 'check', actorLabel: '机检' },
-  { no: 39, stage: 'reviewLedger', title: '事件账本与 STATUS.md 归档', detail: '保存 runs/<runId>/evidence.json、追加 events.jsonl 投影 ledger.json 并刷新 STATUS.md', actorKey: 'code', actorLabel: '代码' },
+  { no: 39, stage: 'reviewLedger', title: '事件账本与 STATUS.md 归档', detail: '保存 runs/<runId>-ch<N>/evidence.json，追加 events.jsonl 投影 ledger.json 并刷新 STATUS.md', actorKey: 'code', actorLabel: '代码' },
 ];
 
 // 步骤表的大阶段展示顺序与名称（设置页与目录共用）
@@ -2408,6 +2430,33 @@ export function firstMissingChapter(existingDraftChapters: number[]): number {
     if (!have.has(n)) return n;
   }
   return 100; // 1–99 全有正文：超出可填上限，由调用方钳到 99
+}
+
+// 「上一章事实」取序：事实账按完成顺序追加（返工补录会乱序，如 F015 排在 F014 前），
+// 不能按数组末尾取「上一章」——必须按 fact_id 里的章号排序，严格取目标章（numInt-1）的事实。
+// 找不到目标章的事实（开篇或该章没落事实）时回退到章号最大且 ≤ numInt-1 的一条。
+export function pickPreviousFacts(
+  facts: Array<{ fact_id: string; claim: string; status?: string }>,
+  chapterNum: number,
+): { prevFact: string; priorFactIds: string[] } {
+  const FALLBACK = '承接上一章末尾状态';
+  const chapterOf = (factId: string): number =>
+    Number(factId.match(/^F(\d+)$/)?.[1] ?? NaN);
+  const prior = facts
+    .filter(
+      (f) =>
+        (f.status === 'accepted_fact' || f.status === 'accepted_interpretation') &&
+        Number.isFinite(chapterOf(f.fact_id)) &&
+        chapterOf(f.fact_id) <= chapterNum - 1,
+    )
+    .sort((a, b) => chapterOf(a.fact_id) - chapterOf(b.fact_id));
+  if (prior.length === 0) return { prevFact: FALLBACK, priorFactIds: [] };
+  const exact = prior.filter((f) => chapterOf(f.fact_id) === chapterNum - 1);
+  const latest = (exact.length > 0 ? exact : prior)[
+    (exact.length > 0 ? exact : prior).length - 1
+  ];
+  const lastTwo = prior.slice(-2).map((f) => f.fact_id);
+  return { prevFact: latest.claim || FALLBACK, priorFactIds: lastTwo };
 }
 
 // OpenAI 兼容接口的推理深度 → 供应商真实参数（2026-12-16 真实探针实测）：

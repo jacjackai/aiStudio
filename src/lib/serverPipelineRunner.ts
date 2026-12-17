@@ -48,6 +48,7 @@ import {
   parseReaderReviewResult,
   parseRethinkJson,
   parseStateChangeJson,
+  pickPreviousFacts,
   resolveProfileById,
   resolveProjectWordRange,
   resolveStepLlm,
@@ -168,6 +169,9 @@ export class ServerPipelineManager {
   private repoRoot: string;
   private cancelRequested = false;
   private activePromise: Promise<void> | null = null;
+  // 调用层降级标记（撤 JSON/降推理档）暂存区：invokeOpenAiCompatible 写入，
+  // executeBatch 的 callStep 包装器在每次调用后收割进本章 diagnosticNotes——降级必须可查，不许静默。
+  private pendingDiagnostics: string[] = [];
   private runState: PipelineRunState = {
     runId: null,
     status: 'idle',
@@ -290,26 +294,41 @@ export class ServerPipelineManager {
     jsonMode: boolean,
     thinkingLevel?: PipelineThinkingLevel,
     attempt = 0,
+    allowThinkingFallback = true,
   ): Promise<string> {
     const safeBaseUrl = await assertPublicHttpsEndpoint(llm.baseUrl, 'openai-compatible');
     const endpoint = safeBaseUrl.endsWith('/chat/completions')
       ? safeBaseUrl
       : `${safeBaseUrl}/chat/completions`;
 
-    // 推理深度按供应商真实下发（探针实测清单见 openAiThinkingParams）
-    // 空内容重试时逐级降级：attempt 1 撤 JSON 模式，attempt 2 强制降到 LOW
-    // （智谱＝显式关思考，agnes＝不下发 effort——最后一级必须快而稳）
+    // 推理深度按供应商真实下发（探针清单见 openAiThinkingParams）
+    // 空内容重试时逐级降级：attempt 1 撤 JSON 模式；attempt 2 降到 LOW——
+    // 但「禁降级」的步骤（allowThinkingFallback=false，如质量档出卡/执笔）不降推理档，
+    // 失败就停，宁可待复核也不让「关推理的稿」冒充「开推理的稿」。
+    // 每次实际发生的降级都记进 pendingDiagnostics，随章诊断落盘可查。
     const degradedJsonMode = attempt >= 1 ? false : jsonMode;
+    if (attempt >= 1 && jsonMode) {
+      this.pendingDiagnostics.push('模型调用重试：已撤 JSON 模式（第 2 次尝试）');
+    }
+    const effectiveThinking =
+      attempt >= 2 && !allowThinkingFallback ? thinkingLevel : attempt >= 2 ? 'LOW' : thinkingLevel;
+    if (attempt >= 2) {
+      this.pendingDiagnostics.push(
+        allowThinkingFallback
+          ? '模型调用重试：已降级为关推理（第 3 次尝试，步骤允许降级）'
+          : '模型调用重试：步骤禁降级，保持原推理档（第 3 次尝试）',
+      );
+    }
     const { params: thinkingParams, extraMaxTokens } = openAiThinkingParams(
       llm.baseUrl,
-      attempt >= 2 ? 'LOW' : thinkingLevel,
+      effectiveThinking,
     );
     // 思考令牌计入 max_tokens（实测 glm-5.3-flash 默认推理即 14k+ tokens / 33k 字）：
-    // 请求预算 = 配置的正文预算 + 思考余量，防止思考吃光预算导致正文为空
+    // 请求预算 = 配置的可见输出预算 + 思考余量，防止思考吃光预算导致正文为空
     const requestMaxTokens = llm.maxTokens + extraMaxTokens;
-    // 推理调用耗时显著变长（实测 glm-5.3-flash 默认推理即 275–280s+）：
-    // 90/240 秒都会误杀——放宽为有余量 360 秒、无余量 90 秒
-    const requestTimeoutMs = extraMaxTokens > 0 ? 360_000 : 90_000;
+    // 推理调用耗时显著变长（glm-5.4 开推理出卡实测最长 517s）：
+    // 有思考余量（推理激活）时放宽到 900 秒；无余量 90 秒
+    const requestTimeoutMs = extraMaxTokens > 0 ? 900_000 : 90_000;
 
     const doRequest = async (useJsonFormat: boolean) => {
       const res = await fetch(endpoint, {
@@ -415,6 +434,7 @@ export class ServerPipelineManager {
     prompt: string,
     thinkingLevel: PipelineThinkingLevel,
     jsonMode = false,
+    allowThinkingFallback = true,
   ): Promise<string> {
     const apiKey = this.getApiKeyForConfig(llm);
     let lastErr: unknown;
@@ -433,6 +453,7 @@ export class ServerPipelineManager {
             jsonMode,
             thinkingLevel,
             attempt,
+            allowThinkingFallback,
           );
         }
         if (!text) {
@@ -667,6 +688,25 @@ export class ServerPipelineManager {
       maxTokens: syncedActive.maxTokens,
     };
 
+    // 步骤预算可见校验（双席审计 #5：归一化截断不静默）。口径：配置值＝正文可见输出预算，
+    // 智谱开推理时思考余量 +12288 由系统另加；智谱接口总预算探针实测上限 98304。
+    const ZHIPU_TOTAL_LIMIT = 98304;
+    for (const wp of merged.writingProfiles) {
+      for (const [stepId, assign] of Object.entries(wp.steps ?? {})) {
+        const maxTokens = assign?.maxTokens;
+        if (!maxTokens) continue;
+        const owner = merged.llmProfiles.find(
+          (p) => p.id === (assign.profileId || merged.activeProfileId),
+        );
+        if (!owner || !/bigmodel\.cn/i.test(owner.baseUrl)) continue;
+        if (maxTokens + 12288 > ZHIPU_TOTAL_LIMIT) {
+          throw new Error(
+            `方案「${wp.name}」的步骤「${stepId}」输出上限 ${maxTokens} 过大：智谱接口总预算（可见输出 ${maxTokens} ＋思考余量 12288）不得超过 ${ZHIPU_TOTAL_LIMIT}。请把该步输出上限降到 ${ZHIPU_TOTAL_LIMIT - 12288} 及以下。`,
+          );
+        }
+      }
+    }
+
     await fs.mkdir(path.dirname(this.abs(RUNNER_CONFIG_REL)), { recursive: true });
     await fs.writeFile(
       this.abs(RUNNER_CONFIG_REL),
@@ -695,10 +735,18 @@ export class ServerPipelineManager {
 
     // 启动前逐个模型步骤做密钥与端点预检（12 步各自可能用不同供应商）
     const checkedUrls = new Set<string>();
+    let writerIdentity = '';
+    let blindIdentity = '';
     for (const step of MODEL_STEP_CATALOG) {
       const resolved = resolveStepLlm(config, step.id);
       if (!resolved) throw new Error(`未知模型步骤：${step.id}`);
       const prof = resolved.llm;
+      if (step.id === 'draft-write') {
+        writerIdentity = `${prof.provider}|${prof.baseUrl}|${prof.modelId}`;
+      }
+      if (step.id === 'review-blind') {
+        blindIdentity = `${prof.provider}|${prof.baseUrl}|${prof.modelId}`;
+      }
       if (!this.isProviderConfigured(prof)) {
         throw new Error(
           formatLlmErrorMessage(new Error(`MISSING_API_KEY:${prof.apiKeyEnvVar}`)),
@@ -708,6 +756,13 @@ export class ServerPipelineManager {
         await assertPublicHttpsEndpoint(prof.baseUrl, prof.provider);
         checkedUrls.add(prof.baseUrl);
       }
+    }
+    // 判官≠写手是硬约束（双席审计 A5）：两者指到同一份模型时启动即拦——
+    // 同一个模型自己写自己审，盲审会跟着写手走眼，文案上「独立读者」就成了谎话。
+    if (writerIdentity && writerIdentity === blindIdentity) {
+      throw new Error(
+        '独立盲审与正文执笔指向了同一个模型——判官会跟着写手走眼。请在写作方案里给「独立读者三问盲审」换一份不同供应商或不同模型的档案（如出卡执笔用 glm-5.4 时，盲审用 agnes）。',
+      );
     }
 
     // 「重出卡章号」是一次性指令：预检通过、本批确定启动即消费，清掉存量——
@@ -919,7 +974,7 @@ export class ServerPipelineManager {
     ]);
 
     const worstRc = Math.max(dispatchRes.exitCode, depsRes.exitCode, kwRes.exitCode);
-    const note = `四道卡检：dispatch=${dispatchRes.exitCode}, deps=${depsRes.exitCode}, keywords=${kwRes.exitCode}`;
+    const note = `卡检（常量预填＋三道）：dispatch=${dispatchRes.exitCode}, deps=${depsRes.exitCode}, keywords=${kwRes.exitCode}`;
     return { rc: worstRc, cardMarkdown, summaryNote: note };
   }
 
@@ -1093,11 +1148,15 @@ export class ServerPipelineManager {
   }
 
   private async executeBatch(config: PipelineRunnerConfig): Promise<void> {
-    // 逐步骤真源：每个模型步骤按写作方案里自己那行执行（模型/温度/上限/深度）
+    // 逐步骤真源：每个模型步骤按写作方案里自己那行执行（模型/温度/上限/深度/降级策略）
     const stepCall = (stepId: string) => {
       const resolved = resolveStepLlm(config, stepId);
       if (!resolved) throw new Error(`未知模型步骤：${stepId}`);
-      return { llm: resolved.llm, thinking: resolved.thinking };
+      return {
+        llm: resolved.llm,
+        thinking: resolved.thinking,
+        allowThinkingFallback: resolved.allowThinkingFallback,
+      };
     };
     const arcCall = stepCall('arc-calibrate');
     const cardGenCall = stepCall('card-generate');
@@ -1147,6 +1206,29 @@ export class ServerPipelineManager {
         startedAt: new Date().toISOString(),
         stage: '检查幕间巡检节点',
       });
+
+      // 统一模型调用入口：带步骤自己的降级策略，并把调用层的降级标记收割进本章诊断。
+      // 降级必须可查——「关推理的稿冒充开推理的稿」是质量档的大忌（双席审计 A 项）。
+      const callStep = async (
+        call: { llm: LlmModelConfig; thinking: PipelineThinkingLevel; allowThinkingFallback: boolean },
+        prompt: string,
+        jsonMode = false,
+      ): Promise<string> => {
+        try {
+          return await this.callModel(
+            call.llm,
+            prompt,
+            call.thinking,
+            jsonMode,
+            call.allowThinkingFallback,
+          );
+        } finally {
+          // 成功与失败都要收割：降级标记不许滞留到下一章的诊断里
+          if (this.pendingDiagnostics.length > 0) {
+            diagnosticNotes.push(...this.pendingDiagnostics.splice(0));
+          }
+        }
+      };
 
       const stateRaw = await this.readOptional(PLANNING_STATE_REL);
       const stateObj = (stateRaw ? JSON.parse(stateRaw) : {}) as {
@@ -1208,7 +1290,7 @@ export class ServerPipelineManager {
           volumePlanText: planText.slice(0, 4500),
           lastCheckpointChapter: cpCheck.lastCheckpointChapter,
         });
-        const arcResText = await this.callModel(arcCall.llm, arcPrompt, arcCall.thinking, true);
+        const arcResText = await callStep(arcCall, arcPrompt, true);
         const parsedArc = parseArcMemoJson(arcResText);
         if (parsedArc.memo) {
           cachedArcMemo = parsedArc.memo;
@@ -1264,11 +1346,9 @@ export class ServerPipelineManager {
         }
         this.runState.currentStage = `第 ${num} 章：生成章节卡（${cardGenCall.llm.modelId}）`;
         this.updateChapterRecord(num, { stage: '生成章节卡' });
-        const recentFacts = (stateObj.facts ?? []).filter(
-          (f) => f.status === 'accepted_fact' || f.status === 'accepted_interpretation',
-        );
-        const prevFact = recentFacts[recentFacts.length - 1]?.claim ?? '承接上一章末尾状态';
-        const priorFactIds = recentFacts.slice(-2).map((f) => f.fact_id);
+        // 「上一章事实」按 fact_id 章号取（账本按完成顺序追加，返工补录会乱序——按数组末尾取
+        // 会把补录章当成上一章）。priorFactIds＝章号最近的最多两条。
+        const { prevFact, priorFactIds } = pickPreviousFacts(stateObj.facts ?? [], numInt);
         // 出卡时卡还没生成：在场人物从上一章正文与本章拍点推（与写正文同款提取器），推不出则喂全量人物卡
         const cardTimePresent = extractPresentCharacters(
           `${prevDraft}\n${beatHint}`,
@@ -1313,7 +1393,7 @@ export class ServerPipelineManager {
           priorFactIds,
           activeObjectsSummary,
         });
-        cardMarkdown = await this.callModel(cardGenCall.llm, cardPrompt, cardGenCall.thinking);
+        cardMarkdown = await callStep(cardGenCall, cardPrompt);
         await fs.mkdir(path.dirname(this.abs(cardRel)), { recursive: true });
         await fs.writeFile(this.abs(cardRel), `${cardMarkdown.trim()}\n`, 'utf-8');
 
@@ -1331,18 +1411,15 @@ export class ServerPipelineManager {
         diagnosticNotes.push(firstCheck.summaryNote);
 
         // 卡面自省六项（永远执行）
-        this.runState.currentStage = `第 ${num} 章：卡面自省五问（${cardSelfCall.llm.modelId}）`;
-        this.updateChapterRecord(num, { stage: '卡面自省五问' });
-        const selfRevRaw = await this.callModel(
-          cardSelfCall.llm,
-          buildCardSelfReviewPrompt({
+        this.runState.currentStage = `第 ${num} 章：卡面自省六项（${cardSelfCall.llm.modelId}）`;
+        this.updateChapterRecord(num, { stage: '卡面自省六项' });
+        const selfRevRaw = await callStep(cardSelfCall, buildCardSelfReviewPrompt({
             chapterNum: num,
             cardMarkdown,
             prevChapterEnding: prevDraft.slice(-1400) || '（无前章内容）',
             nextBeatHint,
             activeObjectsSummary,
           }),
-          cardSelfCall.thinking,
           true,
         );
         const parsedCardRev = parseRethinkJson(selfRevRaw);
@@ -1352,9 +1429,7 @@ export class ServerPipelineManager {
         if (parsedCardRev.needsRevise) {
           this.runState.currentStage = `第 ${num} 章：按自省修补章节卡`;
           this.updateChapterRecord(num, { stage: '修补章节卡并复检' });
-          cardMarkdown = await this.callModel(
-            cardFixCall.llm,
-            buildCardRevisePrompt({
+          cardMarkdown = await callStep(cardFixCall, buildCardRevisePrompt({
               chapterNum: num,
               cardMarkdown,
               issues: parsedCardRev.issues,
@@ -1364,7 +1439,6 @@ export class ServerPipelineManager {
               activeObjectsSummary,
               nextBeatHint,
             }),
-            cardFixCall.thinking,
           );
           await fs.writeFile(this.abs(cardRel), `${cardMarkdown.trim()}\n`, 'utf-8');
           const secondCheck = await this.runFourCardChecks({
@@ -1379,7 +1453,7 @@ export class ServerPipelineManager {
           cardMarkdown = secondCheck.cardMarkdown;
           cardCheckRc = secondCheck.rc;
           cardRevised = true;
-          const checkIdx = diagnosticNotes.findIndex((d) => d.startsWith('四道卡检：'));
+          const checkIdx = diagnosticNotes.findIndex((d) => d.startsWith('卡检（常量预填＋三道）：'));
           if (checkIdx !== -1) {
             diagnosticNotes[checkIdx] = secondCheck.summaryNote;
           }
@@ -1405,7 +1479,7 @@ export class ServerPipelineManager {
       // 卡面闸门：卡检未过＝把问题拦住，不带着坏卡写正文（新出的卡与已有的卡一视同仁）
       if (cardCheckRc !== undefined && cardCheckRc !== 0 && config.mode !== 'card-only') {
         const checkNote =
-          diagnosticNotes.find((d) => d.startsWith('四道卡检：'))?.replace('四道卡检：', '') ?? '';
+          diagnosticNotes.find((d) => d.startsWith('卡检（常量预填＋三道）：'))?.replace('卡检（常量预填＋三道）：', '') ?? '';
         const rework = config.mode === 'draft-only'
           ? '请先修正卡面，再点启动＝重新验卡后继续写；或切到「全闭环」让模型重新出卡返工。'
           : '复核修正卡面后：执行模式切到「按卡写正文」再点启动＝重新验卡通过后继续写；保持全闭环重新启动＝让模型重新出卡返工。';
@@ -1491,7 +1565,7 @@ export class ServerPipelineManager {
         activeObjectsSummary,
       });
 
-      let draftText = await this.callModel(writeCall.llm, writePrompt, writeCall.thinking);
+      let draftText = await callStep(writeCall, writePrompt);
       await fs.mkdir(path.dirname(this.abs(draftRel)), { recursive: true });
       await fs.writeFile(this.abs(draftRel), `${draftText.trim()}\n`, 'utf-8');
 
@@ -1510,16 +1584,13 @@ export class ServerPipelineManager {
       // 写后反省四问与 POV 核对（永远执行）
       this.runState.currentStage = `第 ${num} 章：写后反省四问与POV核对（${rethinkCall.llm.modelId}）`;
       this.updateChapterRecord(num, { stage: '写后反省四问与POV核对' });
-      const rethinkRaw = await this.callModel(
-        rethinkCall.llm,
-        buildDraftRethinkPrompt({
+      const rethinkRaw = await callStep(rethinkCall, buildDraftRethinkPrompt({
           chapterNum: num,
           draftText,
           prevChapterEnding: prevDraft.slice(-1200) || '（无前章内容）',
           cardMarkdown,
           diagnosticSignals: preDiagnostics,
         }),
-        rethinkCall.thinking,
         true,
       );
       const parsedRethink = parseRethinkJson(rethinkRaw);
@@ -1528,9 +1599,7 @@ export class ServerPipelineManager {
       if (parsedRethink.needsRevise) {
         this.runState.currentStage = `第 ${num} 章：按反省定点微调`;
         this.updateChapterRecord(num, { stage: '按反省定点微调' });
-        draftText = await this.callModel(
-          reviseCall.llm,
-          buildDraftRevisePrompt({
+        draftText = await callStep(reviseCall, buildDraftRevisePrompt({
             chapterNum: num,
             draftText,
             rethinkIssues: parsedRethink.issues,
@@ -1544,7 +1613,6 @@ export class ServerPipelineManager {
             prevChapterEnding: prevDraft.slice(-1400) || '（无前章内容）',
             activeObjectsSummary,
           }),
-          reviseCall.thinking,
         );
         await fs.writeFile(this.abs(draftRel), `${draftText.trim()}\n`, 'utf-8');
         revised = true;
@@ -1564,15 +1632,36 @@ export class ServerPipelineManager {
         forbidNames.join(','),
         ...(absentKeywords.length > 0 ? ['--keywords-file', kwRel] : []),
       ];
-      let verifyRes = await this.runPython(verifyArgs);
+      // verify_chapter（字数/废名/回避词）＋文本完整性（乱码人名/被写坏的人名/异常拉丁串）
+      // 合成一道闸：任一不过＝机检未过，走同一条自动定点返修链，报错一并喂给修文模型。
+      const runVerifyWithIntegrity = async (): Promise<{ exitCode: number; output: string }> => {
+        const v = await this.runPython(verifyArgs);
+        const integ = await this.runPython([
+          'system/review/check_text_integrity.py',
+          draftRel,
+          '--names',
+          allCharacterNames.join(','),
+          '--config',
+          CONFIG_REL,
+        ]);
+        const ok = v.exitCode === 0 && integ.exitCode === 0;
+        const output =
+          v.exitCode !== 0 && integ.exitCode !== 0
+            ? `${v.output}\n${integ.output}`
+            : v.exitCode !== 0
+              ? v.output
+              : integ.exitCode !== 0
+                ? integ.output
+                : v.output;
+        return { exitCode: ok ? 0 : Math.max(v.exitCode || 1, integ.exitCode || 1), output };
+      };
+      let verifyRes = await runVerifyWithIntegrity();
 
       // 机检未过 → 自动定点返修一次后重检（永远开启）
       if (verifyRes.exitCode !== 0) {
         this.runState.currentStage = `第 ${num} 章：机检未过，自动定点返修`;
         this.updateChapterRecord(num, { stage: '机检未过自动返修' });
-        draftText = await this.callModel(
-          retryCall.llm,
-          buildDraftRevisePrompt({
+        draftText = await callStep(retryCall, buildDraftRevisePrompt({
             chapterNum: num,
             draftText,
             rethinkIssues: ['请严格修复下方机械校验报告指出的字数或禁词问题'],
@@ -1587,11 +1676,10 @@ export class ServerPipelineManager {
             prevChapterEnding: prevDraft.slice(-1400) || '（无前章内容）',
             activeObjectsSummary,
           }),
-          retryCall.thinking,
         );
         await fs.writeFile(this.abs(draftRel), `${draftText.trim()}\n`, 'utf-8');
         revised = true;
-        verifyRes = await this.runPython(verifyArgs);
+        verifyRes = await runVerifyWithIntegrity();
       }
 
       const finalDiagnostics = revised
@@ -1608,11 +1696,14 @@ export class ServerPipelineManager {
 
       // Stage 4: 审校台账全流程（Steps 31–39，独立/协作模式均执行）
       // Step 31: 独立读者三问盲审 + 涌现识别
+      // 失败关闭：调用异常或输出不可解析＝NOT_REVIEWED（非 PASS），不再伪装成「已通过」——
+      // 盲审没跑成，本章不许以「完整通过」落账（双席审计 A9）。
       this.runState.currentStage = `第 ${num} 章：独立读者三问盲审（${blindCall.llm.modelId}）`;
       this.updateChapterRecord(num, { stage: '独立读者三问盲审' });
+      type BlindVerdict = 'PASS' | 'WARN' | 'F_REWORK' | 'NOT_REVIEWED';
       let blindResult = {
-        verdict: 'PASS' as 'PASS' | 'WARN' | 'F_REWORK',
-        summary: '已完成独立读者盲审',
+        verdict: 'NOT_REVIEWED' as BlindVerdict,
+        summary: '盲审尚未完成（调用异常或输出不可解析时保持未审状态）',
         fIssues: [] as string[],
         fixPlan: '',
         emergences: [] as Array<{
@@ -1624,43 +1715,52 @@ export class ServerPipelineManager {
         }>,
         parseOk: false,
       };
-      try {
-        const reviewRaw = await this.callModel(
-          blindCall.llm,
-          buildStandaloneReaderReviewPrompt({
-            chapterNum: num,
-            draftText,
-            cardMarkdown,
-          }),
-          blindCall.thinking,
-          true,
-        );
-        blindResult = parseReaderReviewResult(reviewRaw, num);
-        const blindLabel =
-          blindResult.verdict === 'F_REWORK'
-            ? 'F级返修'
-            : blindResult.verdict === 'WARN'
-              ? '待复核'
-              : 'PASS';
-        mergedDiagnostics.push(
-          `独立读者盲审（${blindLabel}）：${blindResult.summary}${
-            blindResult.emergences.length > 0
-              ? `｜涌现 ${blindResult.emergences.length} 项`
-              : ''
-          }`,
-        );
-      } catch {
-        mergedDiagnostics.push('独立读者盲审：调用异常已跳过（不阻断落盘）');
-      }
+      const reviewBlindOnce = async (): Promise<void> => {
+        try {
+          const reviewRaw = await callStep(blindCall, buildStandaloneReaderReviewPrompt({
+              chapterNum: num,
+              draftText,
+              cardMarkdown,
+            }),
+            true,
+          );
+          const parsed = parseReaderReviewResult(reviewRaw, num);
+          if (!parsed.parseOk) {
+            // 没解析出 JSON＝输出不可用：按未审处理，而不是吃下兜底 PASS
+            blindResult = { ...parsed, verdict: 'NOT_REVIEWED', parseOk: false };
+            mergedDiagnostics.push('独立读者盲审：输出不可解析，按「未审」处理（fail-closed）');
+            return;
+          }
+          blindResult = parsed;
+          const blindLabel =
+            blindResult.verdict === 'F_REWORK'
+              ? 'F级返修'
+              : blindResult.verdict === 'WARN'
+                ? '待复核'
+                : 'PASS';
+          mergedDiagnostics.push(
+            `独立读者盲审（${blindLabel}）：${blindResult.summary}${
+              blindResult.emergences.length > 0
+                ? `｜涌现 ${blindResult.emergences.length} 项`
+                : ''
+            }`,
+          );
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err ?? '');
+          blindResult = { ...blindResult, verdict: 'NOT_REVIEWED', parseOk: false };
+          mergedDiagnostics.push(`独立读者盲审：调用异常，按「未审」处理（fail-closed）：${msg.slice(0, 120)}`);
+        }
+      };
+      await reviewBlindOnce();
 
-      // Step 32: 盲审 F 级硬伤定点返修（S 级 WARN 绝不改稿）
+      // Step 32: 盲审 F 级硬伤定点返修（S 级 WARN 绝不改稿）→ 修文后复盲审一次：
+      // 修完不再审＝改完没人看（双席审计 A9）；复盲审仍 F 或失败＝本章待复核。
       if (blindResult.verdict === 'F_REWORK' && blindResult.fIssues.length > 0) {
         this.runState.currentStage = `第 ${num} 章：盲审 F 级硬伤定点返修`;
         this.updateChapterRecord(num, { stage: '盲审 F 级硬伤定点返修' });
+        let reworkOk = false;
         try {
-          draftText = await this.callModel(
-            reviseCall.llm,
-            buildDraftRevisePrompt({
+          draftText = await callStep(reviseCall, buildDraftRevisePrompt({
               chapterNum: num,
               draftText,
               rethinkIssues: blindResult.fIssues,
@@ -1676,15 +1776,12 @@ export class ServerPipelineManager {
               prevChapterEnding: prevDraft.slice(-1400) || '（无前章内容）',
               activeObjectsSummary,
             }),
-            reviseCall.thinking,
           );
           await fs.writeFile(this.abs(draftRel), `${draftText.trim()}\n`, 'utf-8');
           revised = true;
-          verifyRes = await this.runPython(verifyArgs);
+          verifyRes = await runVerifyWithIntegrity();
           if (verifyRes.exitCode !== 0) {
-            draftText = await this.callModel(
-              retryCall.llm,
-              buildDraftRevisePrompt({
+            draftText = await callStep(retryCall, buildDraftRevisePrompt({
                 chapterNum: num,
                 draftText,
                 rethinkIssues: ['请严格修复下方机械校验报告指出的字数或禁词问题'],
@@ -1699,10 +1796,9 @@ export class ServerPipelineManager {
                 prevChapterEnding: prevDraft.slice(-1400) || '（无前章内容）',
                 activeObjectsSummary,
               }),
-              retryCall.thinking,
             );
             await fs.writeFile(this.abs(draftRel), `${draftText.trim()}\n`, 'utf-8');
-            verifyRes = await this.runPython(verifyArgs);
+            verifyRes = await runVerifyWithIntegrity();
           }
           const postBlindDiag = await this.runDraftDiagnostics({
             draftRel,
@@ -1716,8 +1812,20 @@ export class ServerPipelineManager {
             `盲审 F 级返修完成：已定点修补 ${blindResult.fIssues.length} 处硬伤并重跑 verify_chapter (rc=${verifyRes.exitCode})`,
             ...postBlindDiag,
           );
-        } catch {
-          mergedDiagnostics.push('盲审 F 级返修：模型修文异常，保留前稿');
+          reworkOk = verifyRes.exitCode === 0;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err ?? '');
+          mergedDiagnostics.push(`盲审 F 级返修：模型修文异常，保留前稿：${msg.slice(0, 120)}`);
+        }
+        if (reworkOk) {
+          // 修文成功且机检复跑通过：对修后稿复盲审一次，最终 verdict 以复盲审为准
+          this.runState.currentStage = `第 ${num} 章：盲审 F 级返修后复盲审`;
+          this.updateChapterRecord(num, { stage: '盲审 F 级返修后复盲审' });
+          mergedDiagnostics.push('盲审 F 级返修后复盲审（修后稿必须再看一次）');
+          await reviewBlindOnce();
+        } else {
+          // 修文或复检失败：保持 F_REWORK，让本章落到「待复核」，不得静默放行
+          mergedDiagnostics.push('盲审 F 级返修未完成（修文或机检复检失败），本章按待复核处理');
         }
       }
 
@@ -1783,10 +1891,7 @@ export class ServerPipelineManager {
       // Step 34: 事实摘要落盘
       this.runState.currentStage = `第 ${num} 章：沉淀事实摘要（${factsCall.llm.modelId}）`;
       this.updateChapterRecord(num, { stage: '沉淀事实摘要' });
-      const factSummary = await this.callModel(
-        factsCall.llm,
-        buildFactSummaryPrompt({ chapterNum: num, draftText }),
-        factsCall.thinking,
+      const factSummary = await callStep(factsCall, buildFactSummaryPrompt({ chapterNum: num, draftText }),
       );
       const factId = `F${String(numInt).padStart(3, '0')}`;
       const facts = Array.isArray(stateObj.facts) ? stateObj.facts : [];
@@ -1796,7 +1901,7 @@ export class ServerPipelineManager {
         claim_type: 'event',
         status: 'accepted_fact',
         claim: factSummary.trim(),
-        source_ref: cardRel,
+        source_ref: draftRel,
       };
       if (existingFactIdx !== -1) {
         facts[existingFactIdx] = factEntry;
@@ -1807,18 +1912,16 @@ export class ServerPipelineManager {
 
       await this.syncCardArtifactToPlanningState(cardMarkdown, stateObj, num, numInt);
 
-      // Step 35: 物件账更新
+      // Step 35: 物件账更新（失败不阻断本章，但必须留痕——静默沿用旧账是审计 A8/A15 点名的问题）
       this.runState.currentStage = `第 ${num} 章：更新物件台账（${objectsCall.llm.modelId}）`;
       this.updateChapterRecord(num, { stage: '更新物件台账' });
+      let objectLedgerError: string | null = null;
       try {
-        const objRawText = await this.callModel(
-          objectsCall.llm,
-          buildObjectLedgerUpdatePrompt({
+        const objRawText = await callStep(objectsCall, buildObjectLedgerUpdatePrompt({
             chapterNum: num,
             currentObjectsSummary: activeObjectsSummary,
             draftText,
           }),
-          objectsCall.thinking,
           true,
         );
         const objUpdates = parseObjectLedgerUpdatesJson(objRawText);
@@ -1831,8 +1934,11 @@ export class ServerPipelineManager {
           );
           mergedDiagnostics.push(`物件账更新：${objUpdates.length} 项变更已入账`);
         }
-      } catch {
-        // Non-fatal: keep existing objects.json intact
+      } catch (err) {
+        objectLedgerError = err instanceof Error ? err.message : String(err ?? '');
+        mergedDiagnostics.push(
+          `物件账更新失败（本章继续，账本沿用旧值，留待下章补记）：${objectLedgerError.slice(0, 160)}`,
+        );
       }
       const updatedObjectsSummary = formatObjectLedgerForPrompt(activeObjects);
 
@@ -1853,59 +1959,55 @@ export class ServerPipelineManager {
 
       const draftLines = draftText.split(/\r?\n/);
       const numberedDraftLines = draftLines.map((line, idx) => `${idx + 1}: ${line}`).join('\n');
-      let stateChangeRaw = '{}';
+      // 失败关闭（审计 A8）：调用异常或输出不可解析＝本章状态账没生成——
+      // 不得落「全部无变化」的空记录冒充完成，核对与快照一并跳过，本章按待复核收口。
+      let stateChangeFailed: string | null = null;
+      let stateChangeRaw = '';
       try {
-        stateChangeRaw = await this.callModel(
-          stateChangeCall.llm,
-          buildStateChangePrompt({
+        stateChangeRaw = await callStep(stateChangeCall, buildStateChangePrompt({
             chapterNum: num,
             numberedDraftLines,
             cardMarkdown,
             activeObjectsSummary: updatedObjectsSummary,
             chapterEmergences,
           }),
-          stateChangeCall.thinking,
           true,
         );
-      } catch {
-        // Fallback produces a valid empty/disposition-complete record rather than breaking the run
+        try {
+          JSON.parse(stateChangeRaw);
+        } catch {
+          stateChangeFailed = '模型输出不是合法 JSON（状态账无法采信）';
+        }
+      } catch (err) {
+        stateChangeFailed = `模型调用失败：${(err instanceof Error ? err.message : String(err ?? '')).slice(0, 160)}`;
       }
-      const parsedStateChange = parseStateChangeJson(stateChangeRaw, num, draftLines.length);
-      const stateChangeRel = `${STATE_CHANGES_REL}/chapter-${num}.md`;
-      await fs.mkdir(this.abs(STATE_CHANGES_REL), { recursive: true });
-      const stateChangeMd = buildStateChangeMarkdown({
-        chapterNum: num,
-        proseRelPath: `manuscript/第一卷/第${num}章.md`,
-        proseSha256,
-        cardRelPath: `outline/章节卡/第${num}章.md`,
-        cardSha256,
-        parsed: parsedStateChange,
-        chapterEmergences,
-      });
-      await fs.writeFile(this.abs(stateChangeRel), stateChangeMd, 'utf-8');
-
-      // Step 37: 状态变化核对与全书快照更新
-      this.runState.currentStage = `第 ${num} 章：核对状态变化并更新全书快照`;
-      this.updateChapterRecord(num, { stage: '核对状态变化并更新全书快照' });
-      const scCheckRes = await this.runPython([
-        'system/review/check_state_change_record.py',
-        '--project-root',
-        PROJECT_REL,
-        '--record',
-        stateChangeRel,
-        '--body',
-        draftRel,
-        '--card',
-        cardRel,
-        '--registry',
-        EMERGENCE_REL,
-        '--chapter',
-        num,
-      ]);
+      let scCheckRes = { exitCode: -1, output: '' };
       let snapshotRc = -1;
-      if (scCheckRes.exitCode === 0) {
-        const snapRes = await this.runPython([
-          'system/review/update_state_snapshot.py',
+      let parsedStateChange: ReturnType<typeof parseStateChangeJson> | null = null;
+      const stateChangeRel = `${STATE_CHANGES_REL}/chapter-${num}.md`;
+      if (stateChangeFailed) {
+        mergedDiagnostics.push(`状态变化生成失败（fail-closed，本章待复核）：${stateChangeFailed}`);
+        this.runState.currentStage = `第 ${num} 章：状态变化生成失败，待复核`;
+        this.updateChapterRecord(num, { stage: '状态变化生成失败，待复核' });
+      } else {
+        parsedStateChange = parseStateChangeJson(stateChangeRaw, num, draftLines.length);
+        await fs.mkdir(this.abs(STATE_CHANGES_REL), { recursive: true });
+        const stateChangeMd = buildStateChangeMarkdown({
+          chapterNum: num,
+          proseRelPath: `manuscript/第一卷/第${num}章.md`,
+          proseSha256,
+          cardRelPath: `outline/章节卡/第${num}章.md`,
+          cardSha256,
+          parsed: parsedStateChange,
+          chapterEmergences,
+        });
+        await fs.writeFile(this.abs(stateChangeRel), stateChangeMd, 'utf-8');
+
+        // Step 37: 状态变化核对与全书快照更新
+        this.runState.currentStage = `第 ${num} 章：核对状态变化并更新全书快照`;
+        this.updateChapterRecord(num, { stage: '核对状态变化并更新全书快照' });
+        scCheckRes = await this.runPython([
+          'system/review/check_state_change_record.py',
           '--project-root',
           PROJECT_REL,
           '--record',
@@ -1919,11 +2021,28 @@ export class ServerPipelineManager {
           '--chapter',
           num,
         ]);
-        snapshotRc = snapRes.exitCode;
+        if (scCheckRes.exitCode === 0) {
+          const snapRes = await this.runPython([
+            'system/review/update_state_snapshot.py',
+            '--project-root',
+            PROJECT_REL,
+            '--record',
+            stateChangeRel,
+            '--body',
+            draftRel,
+            '--card',
+            cardRel,
+            '--registry',
+            EMERGENCE_REL,
+            '--chapter',
+            num,
+          ]);
+          snapshotRc = snapRes.exitCode;
+        }
+        mergedDiagnostics.push(
+          `状态变化与快照：${parsedStateChange.changes.length} 条变化｜record rc=${scCheckRes.exitCode}｜snapshot rc=${snapshotRc}`,
+        );
       }
-      mergedDiagnostics.push(
-        `状态变化与快照：${parsedStateChange.changes.length} 条变化｜record rc=${scCheckRes.exitCode}｜snapshot rc=${snapshotRc}`,
-      );
 
       // Step 38: 终验机检与跨章查重
       this.runState.currentStage = `第 ${num} 章：终验机检与跨章查重`;
@@ -1958,11 +2077,13 @@ export class ServerPipelineManager {
       }
 
       let ghostCount = 0;
+      let ghostParsed = false; // 解析失败按「未过」处理（fail-closed），不当作 0 命中
       try {
         const parsedGhost = JSON.parse(ghostRes.output) as Array<{ hits?: unknown[] }>;
         ghostCount = parsedGhost[0]?.hits?.length ?? 0;
+        ghostParsed = true;
       } catch {
-        // ignore parse failure
+        // 输出不可解析＝终验的幽灵回指项不可采信
       }
 
       const draftDirFiles = (await fs.readdir(this.abs(DRAFTS_REL)).catch(() => []))
@@ -1977,19 +2098,29 @@ export class ServerPipelineManager {
       const ngramOverlaps = findCrossChapterNgramOverlaps(draftText, siblingDrafts, 12);
       const totalNgramHits = ngramOverlaps.reduce((acc, m) => acc + m.count, 0);
       mergedDiagnostics.push(
-        `终验扫描：废名 rc=${namesRes.exitCode}｜幽灵回指 ${ghostCount} 处｜术语漂移 rc=${termsRes.exitCode}｜跨章12字重合 ${totalNgramHits} 处`,
+        `终验扫描：废名 rc=${namesRes.exitCode}｜幽灵回指 ${ghostCount} 处（解析${ghostParsed ? '成功' : '失败'}）｜术语漂移 rc=${termsRes.exitCode}｜跨章12字重合 ${totalNgramHits} 处（候选定位，不自动判定）`,
       );
 
       // Step 39: 事件账本、运行证据包与 STATUS.md 归档
       this.runState.currentStage = `第 ${num} 章：保存证据并更新台账与 STATUS.md`;
       this.updateChapterRecord(num, { stage: '归档事件账本与 STATUS.md' });
+      // 硬门槛口径（双席审计 A9/A10/A11）：verify(含文本完整性)＋废名＋术语漂移＋幽灵回指＋
+      // 涌现两道＋状态账核对＋快照＋盲审（PASS/WARN 才算数；F 修后复盲审、异常＝未审）。
+      // 跨章 12 字重合是候选定位，不进闸门；word_gravity 仅在配置了 banned_words 时运行。
+      const blindOk = blindResult.verdict === 'PASS' || blindResult.verdict === 'WARN';
       const hardPassed =
         verifyRes.exitCode === 0 &&
         namesRes.exitCode === 0 &&
+        termsRes.exitCode === 0 &&
+        ghostParsed &&
+        ghostCount === 0 &&
+        gravityRc === 0 &&
         syncEmRes.exitCode === 0 &&
         checkEmRes.exitCode === 0 &&
+        !stateChangeFailed &&
         scCheckRes.exitCode === 0 &&
-        (snapshotRc === 0 || snapshotRc === -1 ? scCheckRes.exitCode === 0 && snapshotRc === 0 : false);
+        snapshotRc === 0 &&
+        blindOk;
 
       const chapterRunId = `${this.runState.runId}-ch${num}`;
       const evidenceDirRel = `${RUNS_REL}/${chapterRunId}`;
@@ -2011,12 +2142,16 @@ export class ServerPipelineManager {
         checks: {
           verify_chapter_rc: verifyRes.exitCode,
           blind_review_verdict: blindResult.verdict,
+          blind_review_parse_ok: blindResult.parseOk,
           emergence_sync_rc: syncEmRes.exitCode,
           emergence_check_rc: checkEmRes.exitCode,
           state_change_check_rc: scCheckRes.exitCode,
+          state_change_error: stateChangeFailed,
+          object_ledger_error: objectLedgerError,
           state_snapshot_rc: snapshotRc,
           names_rc: namesRes.exitCode,
           ghost_reference_hits: ghostCount,
+          ghost_reference_parsed: ghostParsed,
           terms_rc: termsRes.exitCode,
           word_gravity_rc: gravityRc,
           cross_chapter_12gram_hits: totalNgramHits,
@@ -2061,12 +2196,14 @@ export class ServerPipelineManager {
       await this.updateStatusDocument(num, chapterTitle, hardPassed);
 
       this.updateChapterRecord(num, {
-        status: verifyRes.exitCode === 0 ? 'done' : 'failed',
+        // 章节状态与证据包判定一致（审计 A11）：全部硬门槛过＝done；
+        // 正文过但盲审/台账核验没全过＝needs_review（不得再标 done）；正文机检挂＝failed。
+        status: hardPassed ? 'done' : verifyRes.exitCode === 0 ? 'needs_review' : 'failed',
         stage:
           hardPassed
             ? '已完成审校、状态快照、终验与台账归档'
             : verifyRes.exitCode === 0
-              ? '正文通过，部分台账核验待复核'
+              ? '正文通过，盲审/台账核验未全过——待复核'
               : `机检待处理 (rc=${verifyRes.exitCode})`,
         draftChars: stripAsciiWs(draftText).length,
         draftCheckRc: verifyRes.exitCode,
