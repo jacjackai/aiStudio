@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "updated": "2026-12-18T00:00:00Z",
+  "maintainers": ["zcode", "gpt"],
+  "note": "写作系统未决问题与已知边界单一真源：每轮验收由经手席位更新，开发面板只渲染本文件。",
+  "issues": [
+    {
+      "id": "I-001",
+      "title": "第 16 章双版定稿",
+      "detail": "质量档 5.4 开推理版（3424 字，作者评「不怎么样」）与 agnes 重写版（2534 字，全闸 PASS）并存于 .history 与 manuscript，作者对读后定稿；agnes 版低于软目标带 2800–3800，若方向对可做定点扩写。",
+      "status": "open",
+      "severity": "high",
+      "owner": "作者",
+      "source": "受控验证 run-1797525692606 / run-1797526820001"
+    },
+    {
+      "id": "I-002",
+      "title": "写手默认档决策",
+      "detail": "质量档执笔（glm-5.4 开推理）被作者亲读否决，速度档恢复默认；是否长期固定速度档、或另行试验（如百度千帆 deepseek-v4）待作者定。",
+      "status": "open",
+      "severity": "high",
+      "owner": "作者",
+      "source": "受控验证"
+    },
+    {
+      "id": "I-003",
+      "title": "修卡模型补测定型",
+      "detail": "card-revise 用 agnes MEDIUM 仅 1 次实测样本；需补测格式边界、人物/物件归属、节拍承接等不同类型卡及修后复检，并对比 glm-5.4 关推理修卡后再定型。",
+      "status": "open",
+      "severity": "medium",
+      "owner": "zcode",
+      "source": "issue #5 / #6 双席共识"
+    },
+    {
+      "id": "I-004",
+      "title": "state-change 开 MEDIUM 受控对照",
+      "detail": "写手席独立建议状态变化步骤开 MEDIUM 推理（七类归因跨四源），现行 LOW；需一次受控对照后定。",
+      "status": "open",
+      "severity": "medium",
+      "owner": "zcode",
+      "source": "issue #6 任务 B 分歧项"
+    },
+    {
+      "id": "I-005",
+      "title": "文本完整性机检边界收紧",
+      "detail": "已知边界：R1 插入串限 1–20 字符；R4 拉丁词限 2–25 字符（单字母按设计不报）；R2 姓氏×名字片段笛卡尔匹配，负样本语料仅「何医生」；R5 只认 U+FFFD。真实语料若暴露误报/漏报再立项。",
+      "status": "open",
+      "severity": "low",
+      "owner": "zcode",
+      "source": "issue #6 验收附注"
+    },
+    {
+      "id": "I-006",
+      "title": "gh51_watch 标记判据对 GPT 判词无效（工具债）",
+      "detail": "票面看门狗按评论首行席位标记（[chatgpt]/[gpt]/[LEAD…]）判新，而写手席判词是中文标题不带标记，导致判词只能靠线程等待器与手查发现。需给判据加「非本席标记即报新」或与写手席约定发帖首行带标记。",
+      "status": "open",
+      "severity": "medium",
+      "owner": "zcode",
+      "source": "验收轮看门狗三连坑"
+    },
+    {
+      "id": "I-007",
+      "title": "千帆写手候选未试",
+      "detail": "百度千帆供应商已接入（连通验证 27 模型），deepseek-v4-pro/flash 等尚未作为写手实测；作为第三写手候选待作者定。",
+      "status": "open",
+      "severity": "low",
+      "owner": "作者",
+      "source": "供应商接入 42ea806"
+    }
+  ]
+}

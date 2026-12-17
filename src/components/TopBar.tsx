@@ -11,6 +11,7 @@ interface TopBarProps {
 
 const NAV_ITEMS: Array<{ key: TabKey; label: string }> = [
   { key: 'overview', label: '项目总览' },
+  { key: 'dev', label: '开发面板' },
   { key: 'studio', label: '创作工作台' },
   { key: 'characters', label: '人物档案' },
   { key: 'reader', label: '逐章审阅' },

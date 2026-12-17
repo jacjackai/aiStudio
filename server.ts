@@ -19,6 +19,8 @@ import {
 import { ServerPipelineManager } from './src/lib/serverPipelineRunner.ts';
 import {
   isValidApiKeyEnvVar,
+  MODEL_STEP_CATALOG,
+  resolveStepLlm,
   VALID_WORD_RANGES,
 } from './src/lib/pipelineLogic.ts';
 import type { PipelineRunnerConfig, TargetWordRange } from './src/types.ts';
@@ -673,6 +675,92 @@ async function startServer() {
       envStatuses: pipelineManager.getEnvStatuses(),
       runState: pipelineManager.getRunState(),
     });
+  });
+
+  // 开发面板：系统状态＋问题所在＋未决问题一次取齐（活数据；未决问题真源＝ledger/dev_issues.json）
+  app.get('/api/studio/dev-board', async (_req, res) => {
+    try {
+      const config = await pipelineManager.loadConfig();
+      const profile = config.writingProfiles.find((w) => w.id === config.activeWritingProfileId) ?? null;
+      const steps = MODEL_STEP_CATALOG.map((step) => {
+        const resolved = resolveStepLlm(config, step.id);
+        return resolved
+          ? {
+              stepId: step.id,
+              modelId: resolved.llm.modelId,
+              provider: resolved.llm.provider,
+              temperature: resolved.temperature,
+              maxTokens: resolved.maxTokens,
+              thinking: resolved.thinking,
+              allowThinkingFallback: resolved.allowThinkingFallback,
+            }
+          : null;
+      }).filter(Boolean);
+      const runState = pipelineManager.getRunState();
+      const runsDir = path.join(REPO_ROOT, PROJECT_REL, 'ledger', 'runs');
+      const runEntries = (await fs.readdir(runsDir).catch(() => [] as string[])).sort().reverse().slice(0, 8);
+      const evidences = [];
+      for (const name of runEntries) {
+        try {
+          const e = JSON.parse(await fs.readFile(path.join(runsDir, name, 'evidence.json'), 'utf-8')) as {
+            run_id?: string; chapter?: string; verdict?: string; ts?: string;
+            checks?: Record<string, unknown>; diagnostics?: string[];
+          };
+          evidences.push(e);
+        } catch { /* 证据包缺失的旧 run 跳过 */ }
+      }
+      let pendingEmergences = 0;
+      try {
+        const em = JSON.parse(await fs.readFile(path.join(REPO_ROOT, PROJECT_REL, 'ledger', 'emergence_registry.json'), 'utf-8')) as {
+          entries?: Array<{ status?: string }>;
+        };
+        pendingEmergences = (em.entries ?? []).filter((e2) =>
+          !['accepted', 'rejected', 'resolved', 'closed'].includes(String(e2.status ?? 'pending').toLowerCase()),
+        ).length;
+      } catch { /* 无登记文件＝0 */ }
+      const issuesRaw = await fs.readFile(path.join(REPO_ROOT, PROJECT_REL, 'ledger', 'dev_issues.json'), 'utf-8').catch(() => 'null');
+      const issues = JSON.parse(issuesRaw) as { schema?: number; issues?: Array<Record<string, unknown>> } | null;
+      const openIssues = (issues?.issues ?? []).filter((i) => String(i.status ?? 'open') === 'open');
+      // 问题所在：章节非正常态＋最近证据包里的告警/失败/降级
+      const problems: Array<{ kind: string; text: string; ref?: string }> = [];
+      for (const ch of runState.chapters ?? []) {
+        if (ch.status === 'needs_review') problems.push({ kind: '待复核', text: `第 ${ch.chapterNum} 章：${ch.stage}`, ref: '运行状态' });
+        if (ch.status === 'failed') problems.push({ kind: '机检失败', text: `第 ${ch.chapterNum} 章：rc=${ch.draftCheckRc ?? '?'}`, ref: '运行状态' });
+        if (ch.status === 'paused') problems.push({ kind: '已暂停', text: `第 ${ch.chapterNum} 章：${ch.stage}`, ref: '运行状态' });
+      }
+      // 只扫最近一次运行的证据包：更早的证据属已被取代的历史，翻出来全是噪音
+      for (const ev of evidences.slice(0, 1)) {
+        for (const d of ev.diagnostics ?? []) {
+          if (d.startsWith('调用实测')) continue;
+          if (/失败|降级|未审|WARN|待复核|拦停/.test(d)) {
+            problems.push({ kind: '运行告警', text: d.slice(0, 180), ref: ev.run_id ?? '' });
+          }
+        }
+      }
+      res.json({
+        config: {
+          activeWritingProfileId: config.activeWritingProfileId,
+          profileName: profile?.name ?? '',
+          mode: config.mode,
+          workMode: config.workMode,
+          startChapter: config.startChapter,
+          endChapter: config.endChapter,
+          steps,
+        },
+        lastRun: runState
+          ? { runId: runState.runId, status: runState.status, currentStage: runState.currentStage, finishedAt: runState.finishedAt ?? null }
+          : null,
+        recentRuns: evidences.map((e) => ({
+          run_id: e.run_id, chapter: e.chapter, verdict: e.verdict, ts: e.ts, checks: e.checks,
+        })),
+        pendingEmergences,
+        problems,
+        issues: issues?.issues ?? [],
+        openIssueCount: openIssues.length,
+      });
+    } catch (error) {
+      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : '开发面板聚合失败' });
+    }
   });
 
   app.post('/api/studio/pipeline/test-connection', async (req, res) => {

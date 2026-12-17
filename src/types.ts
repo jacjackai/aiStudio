@@ -1,5 +1,6 @@
 export type TabKey =
   | 'overview'
+  | 'dev'
   | 'studio'
   | 'characters'
   | 'reader'
