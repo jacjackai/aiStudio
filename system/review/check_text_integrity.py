@@ -41,6 +41,8 @@ def load_allowed(config_path: str) -> tuple[set[str], str | None]:
         return set(), f"配置读取失败：{exc}"
     except json.JSONDecodeError as exc:
         return set(), f"配置 JSON 损坏：{exc}"
+    if not isinstance(cfg, dict):
+        return set(), "配置顶层不是 JSON 对象"
     raw = cfg.get("allowed_latin_tokens", "")
     if isinstance(raw, list):
         return {str(t).strip() for t in raw if str(t).strip()}, None

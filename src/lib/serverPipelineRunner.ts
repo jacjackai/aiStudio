@@ -1694,10 +1694,10 @@ export class ServerPipelineManager {
             hasObjects: activeObjects.length > 0,
           })
         : preDiagnostics;
+      // 归档窗口切分点＝合并前的 diagnosticNotes 长度（复审判词 P1-3：mergedLen 误用合并后
+      // 长度会把 finalDiagnostics 的条数算进切片基准，漏掉此后收割的降级标记）。
+      const diagLenAtMerge = diagnosticNotes.length;
       const mergedDiagnostics = [...diagnosticNotes, ...finalDiagnostics];
-      // 归档窗口切分点：此后（盲审/F 返修/台账）callStep 收割的降级标记只进 diagnosticNotes，
-      // 证据包落盘时必须把这段补进来，否则降级记录漏归档（验收 FAIL P1-3）。
-      const mergedLen = mergedDiagnostics.length;
 
       // Stage 4: 审校台账全流程（Steps 31–39，独立/协作模式均执行）
       // Step 31: 独立读者三问盲审 + 涌现识别
@@ -2082,11 +2082,26 @@ export class ServerPipelineManager {
       }
 
       let ghostCount = 0;
-      let ghostParsed = false; // 解析失败按「未过」处理（fail-closed），不当作 0 命中
+      let ghostParsed = false; // 解析失败或结构不对按「未过」处理（fail-closed），不当作 0 命中
       try {
-        const parsedGhost = JSON.parse(ghostRes.output) as Array<{ hits?: unknown[] }>;
-        ghostCount = parsedGhost[0]?.hits?.length ?? 0;
-        ghostParsed = true;
+        const parsedGhost = JSON.parse(ghostRes.output) as Array<{
+          file?: unknown;
+          hits?: unknown;
+          error?: unknown;
+        }>;
+        const entry = Array.isArray(parsedGhost) ? parsedGhost[0] : undefined;
+        // 结构校验（复审判词 P1-2）：只认「单元素数组＋file 字符串＋hits 数组＋无 error 键」，
+        // 读文件失败的 {file,error} 形状不再被当成零命中放行
+        if (
+          parsedGhost.length === 1 &&
+          entry &&
+          typeof entry.file === 'string' &&
+          Array.isArray(entry.hits) &&
+          entry.error === undefined
+        ) {
+          ghostCount = entry.hits.length;
+          ghostParsed = true;
+        }
       } catch {
         // 输出不可解析＝终验的幽灵回指项不可采信
       }
@@ -2164,7 +2179,7 @@ export class ServerPipelineManager {
           word_gravity_rc: gravityRc,
           cross_chapter_12gram_hits: totalNgramHits,
         },
-        diagnostics: [...mergedDiagnostics, ...diagnosticNotes.slice(mergedLen)],
+        diagnostics: [...mergedDiagnostics, ...diagnosticNotes.slice(diagLenAtMerge)],
       };
       await fs.writeFile(
         this.abs(evidenceRel),

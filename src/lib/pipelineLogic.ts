@@ -1235,10 +1235,16 @@ export function parseObjectLedgerUpdatesJson(
     }
     const out: ObjectLedgerUpdate[] = [];
     for (const item of parsed.updates) {
-      if (!item || typeof item !== 'object') continue;
+      // 元素级失败关闭（复审判词 P1-1）：null/非对象/缺 name 的元素不再静默过滤——
+      // {"updates":[null]} 这类输出必须抛错，不能吞成「零变更」
+      if (!item || typeof item !== 'object') {
+        throw new Error('物件账 updates 含非法元素（null/非对象）');
+      }
       const r = item as Record<string, unknown>;
       const name = typeof r.name === 'string' ? r.name.trim() : '';
-      if (!name) continue;
+      if (!name) {
+        throw new Error('物件账 updates 含缺 name 的非法元素');
+      }
       out.push({
         ...(typeof r.id === 'string' && r.id.trim() ? { id: r.id.trim() } : {}),
         name,

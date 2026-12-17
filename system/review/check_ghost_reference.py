@@ -44,11 +44,13 @@ def main():
     a = ap.parse_args()
     words = [w.strip() for w in a.words.split(',') if w.strip()]
     total = 0
+    file_errors = 0
     report = []
     for p in a.paths:
         hits, err = scan(p, words)
         if err:
             report.append({'file': p, 'error': err})
+            file_errors += 1
             continue
         report.append({'file': p, 'hits': hits})
         total += len(hits)
@@ -62,6 +64,8 @@ def main():
             print(f"== {r['file']}：{len(r['hits'])} 处回指词命中（人工回原文核查）")
             for h in r['hits']:
                 print(f"  L{h['line']} [{h['word']}] {h['text']}")
+    if file_errors:
+        return 3
     return 1 if total else 0
 
 
