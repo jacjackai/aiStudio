@@ -2374,7 +2374,7 @@ export const PIPELINE_STAGE_STEPS: PipelineStepDescriptor[] = [
   // 审校台账
   { no: 31, stage: 'reviewLedger', title: '独立读者三问盲审', detail: '独立读者视角盲审（判官≠写手才有效），识别 S 级提示、F 级硬伤与剧情涌现', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'review-blind', other: '独立 / 协作模式均必跑' },
   { no: 32, stage: 'reviewLedger', title: '盲审 F 级硬伤定点返修', detail: '仅命中 F 级硬伤时触发外科修文 + verify_chapter 复检 + 复盲审（S 级提示不改稿）', actorKey: 'model', actorLabel: '正文写手', other: '代码判定触发；修文复用第 28/30 行的模型指派，复检与复盲审为代码' },
-  { no: 33, stage: 'reviewLedger', title: '审稿记录落盘与涌现登记', detail: '代码写入审稿记录 JSON（ledger/review_records/chapter-card-NN.json），再跑 sync / check_emergence_registry 两道机检', actorKey: 'check', actorLabel: '机检', other: '代码＋机检混合：记录落盘由代码完成，两道核验才是机检' },
+  { no: 33, stage: 'reviewLedger', title: '审稿记录落盘与涌现登记', detail: '代码写入审稿记录 JSON（ledger/review_records/chapter-card-NN.json），再跑 sync / check_emergence_registry 两道机检', actorKey: 'check', actorLabel: '代码＋机检', other: '记录落盘由代码完成，两道核验才是机检（作者 2026-12-18 授权两席自决采用混合标签）' },
   { no: 34, stage: 'reviewLedger', title: '事实摘要落盘', detail: '概括本章硬事件入 planning_state', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'fact-summary' },
   { no: 35, stage: 'reviewLedger', title: '物件账更新', detail: '抽取物件位置/持有/完好变化入 objects.json', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'object-ledger' },
   { no: 36, stage: 'reviewLedger', title: '人物状态变化记录', detail: '按 7 类状态与涌现处置生成 ledger/state_changes/chapter-NN.md', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'state-change' },
