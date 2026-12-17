@@ -1,6 +1,6 @@
 {
-  "startChapter": 14,
-  "endChapter": 14,
+  "startChapter": 16,
+  "endChapter": 16,
   "mode": "draft-only",
   "workMode": "standalone",
   "arcCheckpointPolicy": "auto-calibrate",
@@ -241,6 +241,35 @@
       "models": [
         {
           "id": "agnes-3.0-flash"
+        }
+      ]
+    },
+    "baidu-qianfan": {
+      "api": "openai-compatible",
+      "apiKeyEnv": "BAIDU_API_KEY",
+      "baseURL": "https://qianfan.baidubce.com/v2",
+      "displayName": "百度千帆",
+      "models": [
+        {
+          "id": "deepseek-v4-pro"
+        },
+        {
+          "id": "deepseek-v4-flash"
+        },
+        {
+          "id": "glm-5.2"
+        },
+        {
+          "id": "glm-5.1"
+        },
+        {
+          "id": "kimi-k2.6"
+        },
+        {
+          "id": "qwen3.5-397b-a17b"
+        },
+        {
+          "id": "qwen3.5-27b"
         }
       ]
     }
