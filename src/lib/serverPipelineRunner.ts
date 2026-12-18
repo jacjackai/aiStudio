@@ -811,6 +811,26 @@ export class ServerPipelineManager {
     await fs.rename(tmp, target);
   }
 
+  // 等待网页交稿时的停止收口：等待循环开头与读稿前各查一次，收口逻辑只此一份。
+  // 这一章此前已经写过正文（停在执笔之后的网页步骤上：反省／微调／盲审／台账）＝写完了但没审完，标「待复核」；
+  // 还没写到正文（停在执笔步或更早）＝这一章没产出，标「已跳过」。按步骤目录的先后判——
+  // 不看章节记录里的字数，那个要到收尾才写。
+  private throwIfWebWaitCancelled(chapterNum: string, stepId: string): void {
+    if (!this.cancelRequested) return;
+    this.runState.webWait = null;
+    this.webWaitCancelled = true;
+    const stepOrder = MODEL_STEP_CATALOG.map((s) => s.id);
+    const drafted = stepOrder.indexOf(stepId) > stepOrder.indexOf('draft-write');
+    this.updateChapterRecord(chapterNum, {
+      status: drafted ? 'needs_review' : 'skipped',
+      stage: drafted
+        ? '等待网页交稿时已按请求停止（正文已写，审校与台账未完成）'
+        : '等待网页交稿时已按请求停止',
+      finishedAt: new Date().toISOString(),
+    });
+    throw new WebWaitCancelledError();
+  }
+
   // 网页写手步骤：把该步原本要发给模型的提示词原样落成料包文件，停在「等待网页交稿」；
   // 稿件文件到了，就以它作为该步的模型输出。服务端不碰浏览器——交稿由外部完成
   // （本地代理席经 deliverWebWriterResponse，或作者在执行台等待卡上手工贴入）。
@@ -864,32 +884,20 @@ export class ServerPipelineManager {
     this.updateChapterRecord(chapterNum, { stage: stageText });
 
     // 等稿件文件。协议要求稿件原子出现（见 meta.responseProtocol）；下面的「连续两次轮询大小相同」
-    // 只是协议外的兜底，不是通用的「写完」证明。无超时；每轮看一眼是否被停止。
+    // 只是协议外的兜底，不是通用的「写完」证明。无超时。
     let lastSize = -1;
     for (;;) {
-      if (this.cancelRequested) {
-        this.runState.webWait = null;
-        this.webWaitCancelled = true;
-        // 这一章此前已经写过正文（停在执笔之后的网页步骤上：反省／微调／盲审／台账）＝写完了但没审完，标「待复核」；
-        // 还没写到正文（停在执笔步或更早）＝这一章没产出，标「已跳过」。按步骤目录的先后判——
-        // 不看章节记录里的字数，那个要到收尾才写。
-        const stepOrder = MODEL_STEP_CATALOG.map((s) => s.id);
-        const drafted = stepOrder.indexOf(call.stepId) > stepOrder.indexOf('draft-write');
-        this.updateChapterRecord(chapterNum, {
-          status: drafted ? 'needs_review' : 'skipped',
-          stage: drafted
-            ? '等待网页交稿时已按请求停止（正文已写，审校与台账未完成）'
-            : '等待网页交稿时已按请求停止',
-          finishedAt: new Date().toISOString(),
-        });
-        throw new WebWaitCancelledError();
-      }
+      this.throwIfWebWaitCancelled(chapterNum, call.stepId);
       const stat = await fs.stat(this.abs(responsePath)).catch(() => null);
       const size = stat?.isFile() ? stat.size : -1;
       if (size > 0 && size === lastSize) break;
       lastSize = size;
       await new Promise((r) => setTimeout(r, 2000));
     }
+    // 稳定判定之后、读稿之前再查一次停止：停止请求可能恰好落在上一轮取消检查之后、stat 返回之前。
+    // 这是「停止优先于交稿」的最后一道闸——稿件一经读入就算本章交了稿，之后才到的停止按既有规矩办：
+    // 本章跑完、下一章不再开始（与 API 路径同粒度）。
+    this.throwIfWebWaitCancelled(chapterNum, call.stepId);
 
     const raw = await fs.readFile(this.abs(responsePath), 'utf-8');
     // 交稿方可附一份元数据（页面显示的模型名、交稿途径）；读不到不影响收稿
