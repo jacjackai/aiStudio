@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { formatLocalDateTime } from '../lib/devBoardLogic';
 
 // 开发面板：横移看板（皮骨均对标元枢企划书页）。
 // 骨＝七区块（Overview/Tasks/Principles/Framework/QC/Plan/Risks）＋两级任务树＋状态图例＋页上改状态；
@@ -87,6 +88,10 @@ function StatusPill({ status }: { status: string }) {
     PASS: 'background:#e7f0e7;color:#2e6b3a;',
     WARN: 'background:#fdf0e7;color:#a35418;',
     FAIL: 'background:#fbe9e7;color:#a83a2a;',
+    待复核: 'background:#fdf0e7;color:#a35418;',
+    机检失败: 'background:#fbe9e7;color:#a83a2a;',
+    已暂停: 'background:#f1f1ee;color:#5d5e63;',
+    运行告警: 'background:#fdf0e7;color:#a35418;',
   };
   return (
     <span
@@ -262,8 +267,12 @@ export const DevBoardPanel: React.FC = () => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ id, status }),
         });
-        const d = (await res.json()) as { ok?: boolean; error?: string };
+        const d = (await res.json()) as { ok?: boolean; error?: string; updatedAt?: string };
         if (!res.ok || !d.ok) throw new Error(d.error ?? `HTTP ${res.status}`);
+        const updatedAt = d.updatedAt;
+        if (updatedAt) {
+          setData((prev) => (prev?.plan ? { ...prev, plan: { ...prev.plan, updatedAt } } : prev));
+        }
       } catch (err) {
         setWriteErr(err instanceof Error ? err.message : '状态写回失败');
         void load(); // 失败回滚到真源
@@ -321,13 +330,14 @@ export const DevBoardPanel: React.FC = () => {
         .ydb-board { display: flex; gap: 24px; overflow-x: auto; padding: 24px 17.5vw 40px; align-items: flex-start; scroll-snap-type: x mandatory; }
         .ydb-col { flex: 0 0 65vw; display: flex; flex-direction: column; gap: 24px; scroll-snap-align: center; }
         .ydb-list { background: #fff; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.08); padding: 24px; }
+        .ydb-counters { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
         .ydb-list h4 { margin: 0 0 10px; font-size: 14px; font-weight: 700; color: #17181b; }
         .ydb-list p { margin: 0 0 8px; font-size: 13px; line-height: 1.7; color: #2c2d31; }
         .ydb-table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
         .ydb-table th { border-bottom: 1px solid #e1e1dd; padding: 6px 8px; color: #5d5e63; font-weight: 600; white-space: nowrap; }
         .ydb-table td { border-bottom: 1px solid #ebebe8; padding: 8px; vertical-align: top; color: #2c2d31; line-height: 1.6; }
         .ydb-hint { position: fixed; top: 60px; left: 50%; transform: translateX(-50%); z-index: 40; background: #17181b; color: #f5f5f3; padding: 6px 14px; border-radius: 999px; font-size: 12px; }
-        @media (max-width: 900px) { .ydb-col { flex-basis: 88vw; } .ydb-board { padding: 24px 5vw 40px; } }
+        @media (max-width: 900px) { .ydb-counters { grid-template-columns: repeat(3, minmax(0, 1fr)); } .ydb-col { flex-basis: 88vw; } .ydb-board { padding: 24px 5vw 40px; } }
       `}</style>
       <div className="ydb-hint">左右滑动或按 ← → 翻看板 · 任务状态可直接改（写回 ledger/dev_plan.json）</div>
 
@@ -349,7 +359,7 @@ export const DevBoardPanel: React.FC = () => {
               {plan.overview.currentStatus}
             </p>
             <p style={{ color: '#5d5e63', fontSize: 12 }}>
-              更新时间：{plan.updatedAt.replace('T', ' ').slice(0, 19)} · 内部决策参考 · 以机检与作者验收为准
+              更新时间：{formatLocalDateTime(plan.updatedAt)} · 内部决策参考 · 以机检与作者验收为准
             </p>
           </ColumnCard>
           <ColumnCard>
@@ -373,7 +383,11 @@ export const DevBoardPanel: React.FC = () => {
             <h4>运行监控（活数据）</h4>
             <p style={{ color: '#5d5e63', fontSize: 12 }}>
               当前阵容：{live.profileName}（{MODE_LABEL[live.mode] ?? live.mode}·{live.workMode === 'standalone' ? '独立' : '协作'}）｜上次运行：
-              {live.lastRun?.runId ?? '无记录'}（{live.lastRun?.status ?? '—'}）
+              {live.lastRun?.runId
+                ? `${live.lastRun.runId}（${live.lastRun.status}）`
+                : live.recentRuns[0]?.run_id
+                  ? `${live.recentRuns[0].run_id}（${live.recentRuns[0].verdict ?? '—'}，最近证据包）`
+                  : '无记录'}
             </p>
             {live.problems.length === 0 ? (
               <p style={{ color: '#2e6b3a' }}>当前无告警：最近运行无失败、无降级、无待复核。</p>

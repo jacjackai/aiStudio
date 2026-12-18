@@ -23,6 +23,7 @@ import {
   resolveStepLlm,
   VALID_WORD_RANGES,
 } from './src/lib/pipelineLogic.ts';
+import { evidenceProblem, latestEvidencePerChapter } from './src/lib/devBoardLogic.ts';
 import type { PipelineRunnerConfig, TargetWordRange } from './src/types.ts';
 
 const execFileAsync = promisify(execFile);
@@ -717,9 +718,25 @@ async function startServer() {
       try {
         plan = JSON.parse(await fs.readFile(path.join(REPO_ROOT, PROJECT_REL, 'ledger', 'dev_plan.json'), 'utf-8'));
       } catch { /* 真源缺失时面板显示空态 */ }
-      // 问题所在：章节非正常态＋最近一次证据包告警（更早的证据属历史，不翻）
+      // 问题所在：章节非正常态＋证据包结论（更早的证据属历史，不翻）。
+      // 证据包是落盘真源——服务重启后 runState.chapters 归零，仍要看得到上次 WARN
+      // （2026-12-18：最新第 16 章证据 ghost_reference_hits=2，而原页面显示「当前无告警」）。
       const problems: Array<{ kind: string; text: string; ref?: string }> = [];
+      const durableChapters = new Set<string>();
+      for (const ev of latestEvidencePerChapter(evidences)) {
+        const problem = evidenceProblem(ev);
+        if (!problem) continue;
+        durableChapters.add(String(ev.chapter));
+        problems.push(problem);
+      }
       for (const ch of runState.chapters ?? []) {
+        // 同一章已有证据包结论时不重复列（不重复计入「待复核章」计数）
+        if (
+          (ch.status === 'needs_review' || ch.status === 'failed') &&
+          durableChapters.has(String(ch.chapterNum))
+        ) {
+          continue;
+        }
         if (ch.status === 'needs_review') problems.push({ kind: '待复核', text: `第 ${ch.chapterNum} 章：${ch.stage}`, ref: '运行状态' });
         if (ch.status === 'failed') problems.push({ kind: '机检失败', text: `第 ${ch.chapterNum} 章：rc=${ch.draftCheckRc ?? '?'}`, ref: '运行状态' });
         if (ch.status === 'paused') problems.push({ kind: '已暂停', text: `第 ${ch.chapterNum} 章：${ch.stage}`, ref: '运行状态' });
