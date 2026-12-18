@@ -10,7 +10,7 @@
     {
       "id": "I-001",
       "title": "第 16 章三版定稿",
-      "detail": "三版并存于 .history 可对照：①5.4 开推理版 3424 字（作者评「不怎么样」）②agnes 版 2534 字（全 PASS 但低于软目标带）③千帆 deepseek-v4.1-flash-1214 版 3717 字（全机检过、盲审 PASS、待复核仅 2 处良性回指命中）。作者亲读定稿后，未选版本可清理。",
+      "detail": "三版并存于 .history 可对照：①5.4 开推理版 3424 字（作者评「不怎么样」）②agnes 版 2534 字（全 PASS 但低于软目标带）③deepseek-v4.1-flash-1214 版 3717 字（全机检过、盲审 PASS、待复核仅 2 处良性回指命中）。作者亲读定稿后，未选版本可清理。",
       "status": "open",
       "severity": "high",
       "owner": "作者",
@@ -63,8 +63,8 @@
     },
     {
       "id": "I-007",
-      "title": "千帆写手候选已试（待作者定稿）",
-      "detail": "deepseek-v4.1-flash-1214 首稿完成：3717 字达标带内、盲审 PASS、总耗时 444s／约 12.6 万令牌。路由要点：dsh 千帆密钥为 Token 计划密钥，必须走 /v2/tokenplan/team（标准 /v2 会 401）。",
+      "title": "deepseek-v4.1-flash-1214 写手候选已试（待作者定稿）",
+      "detail": "deepseek-v4.1-flash-1214 首稿完成（模型身份称呼，千帆仅为其服务线路）：3717 字达标带内、盲审 PASS、总耗时 444s／约 12.6 万令牌。路由要点：dsh 千帆密钥为 Token 计划密钥，必须走 /v2/tokenplan/team（标准 /v2 会 401）。",
       "status": "open",
       "severity": "low",
       "owner": "作者",
