@@ -150,6 +150,51 @@ test('summarizeCardCast 抓「既列在场又声明不出场」的卡面自相�
   assert.deepEqual(summarized.present, ['孙可可', '阿蔓']);
 });
 
+test('出场解析与 parse_cast 同口径：等值匹配＋只认列表项＋多名声明＋修饰尾注过滤', () => {
+  // P1（#7 验收）：名册短名是长名子串时，子串匹配会误命中——等值匹配下「阿」不得被「阿蔓」带出
+  const substringCard = [
+    '## 出场',
+    '- 阿蔓——同行向导',
+  ].join('\n');
+  assert.deepEqual(extractPresentCharacters(substringCard, ['阿', '阿蔓']), ['阿蔓']);
+
+  // parse_cast 同款：一行声明多人（、，, 切分）；修饰尾注「不命名」不入名单
+  const multiAbsent = [
+    '## 出场',
+    '- 张三、李四不出场',
+    '- 头目不出场，不命名',
+    '- 王五——马夫',
+  ].join('\n');
+  const multiRoster = ['张三', '李四', '王五', '头目'];
+  assert.deepEqual(extractPresentCharacters(multiAbsent, multiRoster), ['王五']);
+  assert.deepEqual(extractAbsentCharacters(multiAbsent, multiRoster), [
+    '张三',
+    '李四',
+    '头目',
+  ]);
+
+  // 出场段之外的「不出场」字样（含执行边界段）一律不入名单
+  const leaked = [
+    '## 出场',
+    '- 阿蔓——向导',
+    '',
+    '## 执行边界与创作自由',
+    '罗医生本章不出场的设定不改写；自由。',
+  ].join('\n');
+  const leakRoster = ['阿蔓', '罗医生'];
+  assert.deepEqual(extractPresentCharacters(leaked, leakRoster), ['阿蔓']);
+  assert.deepEqual(extractAbsentCharacters(leaked, leakRoster), []);
+
+  // 无「## 出场」标题时回退全文（行14 出卡喂上一章正文＋拍点依赖此路径），仍只认列表项
+  const noHeading = [
+    '上一章正文……',
+    '- 阿蔓——向导',
+    '罗医生只是被顺嘴提起。',
+  ].join('\n');
+  assert.deepEqual(extractPresentCharacters(noHeading, ['阿蔓', '罗医生']), ['阿蔓']);
+  assert.deepEqual(extractAbsentCharacters(noHeading, ['阿蔓', '罗医生']), []);
+});
+
 test('evaluateArcCheckpoint triggers on interval or pending emergences without blocking early chapters', () => {
   const quiet = evaluateArcCheckpoint({
     latestChapter: 10,

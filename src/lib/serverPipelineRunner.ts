@@ -952,6 +952,19 @@ export class ServerPipelineManager {
     ]);
     const cardMarkdown = await fs.readFile(this.abs(cardRel), 'utf-8');
 
+    // 第四道（纯代码）先算：出场点名自洽——声明不出场的人被同时提取为在场＝卡面自相矛盾。
+    // 冲突时在此拦下返回：kw 文件与 planning_state 登记都不发生（拒绝路径零副作用，#7 验收 P1）。
+    // prefill_card_constants 是卡面定型的本步动作、先于全部卡检执行，不算落账。
+    const cast = summarizeCardCast(cardMarkdown, allCharacterNames);
+    if (cast.conflicts.length > 0) {
+      const note = `卡检（常量预填＋四道）：dispatch=未执行, deps=未执行, keywords=未执行, cast=2（出场点名冲突：${cast.conflicts.join('、')}（既列在场行又声明不出场））`;
+      return { rc: 2, cardMarkdown, summaryNote: note };
+    }
+    const castNote =
+      cast.present.length === 0
+        ? '出场段未点名任何在册人物（写手档案将走兜底，只记不拦）'
+        : `在场 ${cast.present.length} 人／回避 ${cast.absent.length} 人`;
+
     // Sync absent keywords file from ## 出场（扫全部「不出场」点名行——此前只认第一行，多行声明会漏禁）
     const absentMatches = extractAbsentCharacters(cardMarkdown, allCharacterNames);
     await fs.mkdir(path.dirname(this.abs(kwRel)), { recursive: true });
@@ -986,23 +999,9 @@ export class ServerPipelineManager {
       kwRel,
     ]);
 
-    // 第四道（纯代码）：出场点名自洽——声明不出场的人被同时提取为在场＝卡面自相矛盾，拦下不写
-    const cast = summarizeCardCast(cardMarkdown, allCharacterNames);
-    const castRc = cast.conflicts.length > 0 ? 2 : 0;
-    const castNote =
-      cast.conflicts.length > 0
-        ? `出场点名冲突：${cast.conflicts.join('、')}（既列在场行又声明不出场）`
-        : cast.present.length === 0
-          ? '出场段未点名任何在册人物（写手档案将走兜底，只记不拦）'
-          : `在场 ${cast.present.length} 人／回避 ${cast.absent.length} 人`;
-
-    const worstRc = Math.max(
-      dispatchRes.exitCode,
-      depsRes.exitCode,
-      kwRes.exitCode,
-      castRc,
-    );
-    const note = `卡检（常量预填＋四道）：dispatch=${dispatchRes.exitCode}, deps=${depsRes.exitCode}, keywords=${kwRes.exitCode}, cast=${castRc}（${castNote}）`;
+    // 第四道已在最前算过（冲突＝提前返回）；此处只汇总其余三道＋出cast 结论
+    const worstRc = Math.max(dispatchRes.exitCode, depsRes.exitCode, kwRes.exitCode);
+    const note = `卡检（常量预填＋四道）：dispatch=${dispatchRes.exitCode}, deps=${depsRes.exitCode}, keywords=${kwRes.exitCode}, cast=0（${castNote}）`;
     return { rc: worstRc, cardMarkdown, summaryNote: note };
   }
 

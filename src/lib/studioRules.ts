@@ -210,49 +210,68 @@ export function lintChapterCard(
   };
 }
 
-// 「某某不出场」点名行（出卡模板规范行式，与 check_keywords_vs_card.py 口径一致）
-const CARD_ABSENCE_RE = /不出场/;
+// 出场段解析与 system/review/check_keywords_vs_card.py 的 parse_cast 同口径：
+// 只认「- 」列表项；出场名＝名字头（截断于破折号/（）；不出场声明＝整项去掉「不出场」后按 、，, 切名。
+// 名字匹配一律等值比较——子串包含会把短名误命中长名（GPT 验收 #7 P1：名册同时有「阿」「阿蔓」时
+// 「- 阿蔓」会把「阿」也当成在场）。
+const CAST_ABSENT_MODIFIER_RE = /^(不命名|不命名者|无名|待定)$/;
+const CAST_DASH_SPLIT_RE = /[—–-]{1,2}|（/;
 
-function cardCastLines(cardMarkdown: string): string[] {
+function cardCastSection(cardMarkdown: string): string {
   const m = cardMarkdown.match(/##\s+出场[\s\S]*?(?=\n##\s+|$)/);
-  const sectionText = m ? m[0] : cardMarkdown;
-  return sectionText.split(/\r?\n/);
+  return m ? m[0] : cardMarkdown;
 }
 
-function castLineMentions(line: string, name: string): boolean {
-  const clean = name.replace(/[“”「」]/g, '');
-  return line.includes(name) || (clean !== '' && line.includes(clean));
+function parseCastSection(sectionText: string): { cast: string[]; absent: string[] } {
+  const cast: string[] = [];
+  const absent: string[] = [];
+
+  for (const rawLine of sectionText.split(/\r?\n/)) {
+    const s = rawLine.trim();
+    if (!s.startsWith('-')) continue;
+    const item = s.replace(/^-+/, '').trim();
+    if (item.includes('不出场')) {
+      for (const part of item.replace('不出场', '').split(/[、，,]/)) {
+        const name = part.trim();
+        // 过滤修饰性尾注（如「头目不出场，不命名」切出的「不命名」），与 parse_cast 一致
+        if (name && !CAST_ABSENT_MODIFIER_RE.test(name)) absent.push(name);
+      }
+      continue;
+    }
+    const name = item
+      .split(CAST_DASH_SPLIT_RE)[0]
+      .trim()
+      .replace(/[（(][\s\S]*$/, '')
+      .trim();
+    if (name) cast.push(name);
+  }
+  return { cast, absent };
+}
+
+function rosterMatchesExtracted(
+  characterNames: string[],
+  extracted: string[],
+): string[] {
+  return characterNames.filter((name) => {
+    const clean = name.replace(/[“”「」]/g, '');
+    return extracted.some((n) => n === name || (clean !== '' && n === clean));
+  });
 }
 
 export function extractPresentCharacters(
   cardMarkdown: string,
   characterNames: string[],
 ): string[] {
-  const lines = cardCastLines(cardMarkdown);
-  const matched: string[] = [];
-
-  for (const name of characterNames) {
-    // 只有出现在普通出场行才算在场；「某某不出场」点名行不算（此前子串匹配会把不出场声明也当成在场）
-    if (lines.some((l) => castLineMentions(l, name) && !CARD_ABSENCE_RE.test(l))) {
-      matched.push(name);
-    }
-  }
-  return matched;
+  const { cast } = parseCastSection(cardCastSection(cardMarkdown));
+  return rosterMatchesExtracted(characterNames, cast);
 }
 
 export function extractAbsentCharacters(
   cardMarkdown: string,
   characterNames: string[],
 ): string[] {
-  const lines = cardCastLines(cardMarkdown);
-  const matched: string[] = [];
-
-  for (const name of characterNames) {
-    if (lines.some((l) => castLineMentions(l, name) && CARD_ABSENCE_RE.test(l))) {
-      matched.push(name);
-    }
-  }
-  return matched;
+  const { absent } = parseCastSection(cardCastSection(cardMarkdown));
+  return rosterMatchesExtracted(characterNames, absent);
 }
 
 // 卡检第四道（出场点名自洽）：声明不出场的人不得同时被提取为在场——
