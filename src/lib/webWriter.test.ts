@@ -144,12 +144,17 @@ test('stripWebWrapper 保留纯正文、章节标题、对白首行与结尾内�
   assert.equal(stripWebWrapper(dialogue), dialogue);
 });
 
-test('stripWebWrapper 规范 CRLF，并保留超长引导行', () => {
+test('stripWebWrapper 规范 CRLF，保留超长引导行并剥除 56 字短引导语', () => {
   assert.equal(stripWebWrapper('  正文第一行\r\n正文第二行  '), '正文第一行\n正文第二行');
-  const longLead = `${'很长的说明'.repeat(11)}：\n正文`;
+  const longLead = `${'很长的说明'.repeat(13)}：\n正文`;
+  assert.equal(longLead.split('\n')[0].length, 66);
   assert.equal(stripWebWrapper(longLead), longLead);
+
+  const boundaryLead = `${'很长的说明'.repeat(11)}：\n正文`;
+  assert.equal(boundaryLead.split('\n')[0].length, 56);
+  assert.equal(stripWebWrapper(boundaryLead), '正文');
 });
 
-test('stripWebWrapper 不删除引导语后的空行', () => {
-  assert.equal(stripWebWrapper('以下是正文：\n\n正文第一段'), '\n正文第一段');
+test('stripWebWrapper 删除引导语后紧随的空行，确保正文首行位于第 1 行', () => {
+  assert.equal(stripWebWrapper('以下是正文：\n\n正文第一段'), '正文第一段');
 });
