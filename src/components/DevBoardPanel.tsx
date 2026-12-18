@@ -93,6 +93,7 @@ const THINKING_LABEL: Record<string, string> = {
 };
 
 const BOARD_LAYOUT_KEY = 'aiStudio.devBoard.groups.v1';
+const DROP_SNAP_PX = 64;
 const SECTION_TITLES: Record<BoardSectionId, string> = {
   overview: 'Overview',
   tasks: 'Tasks',
@@ -303,6 +304,7 @@ export const DevBoardPanel: React.FC = () => {
   const pendingCenterRef = useRef<BoardSectionId | null>(null);
   const scrollBeforeOverviewRef = useRef(0);
   const editCancelRef = useRef(false);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -328,6 +330,14 @@ export const DevBoardPanel: React.FC = () => {
       /* localStorage 不可用就只在本次会话里生效 */
     }
   }, [boardGroups]);
+
+  // 拖拽中切走页签会 unmount：把 window 上的 pointer 监听和 body 的 userSelect 收干净。
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (!toast) return;
@@ -645,11 +655,13 @@ export const DevBoardPanel: React.FC = () => {
     let targetEl: HTMLElement | null = null;
     let targetRect: DOMRect | null = null;
     let best = Infinity;
+    let insideFound = false;
     for (const el of candidates) {
       const r = el.getBoundingClientRect();
       if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
         targetEl = el;
         targetRect = r;
+        insideFound = true;
         break;
       }
       const dx = Math.max(r.left - clientX, 0, clientX - r.right);
@@ -662,6 +674,8 @@ export const DevBoardPanel: React.FC = () => {
       }
     }
     if (!targetEl || !targetRect) return null;
+    // 不在任何区块矩形里：只在贴近边缘时吸附（列间 24px 空隙也接得住），远处松手＝取消。
+    if (!insideFound && best > DROP_SNAP_PX) return null;
 
     const targetId = targetEl.dataset.boardSection as BoardSectionId;
     const mode = computeBoardDropMode(
@@ -698,6 +712,8 @@ export const DevBoardPanel: React.FC = () => {
     const startX = e.clientX;
     const startY = e.clientY;
     let started = false;
+    // 上一次拖拽若还挂着监听（例如抬手事件丢了），先把它清掉。
+    dragCleanupRef.current?.();
 
     const cleanup = () => {
       window.removeEventListener('pointermove', onMove);
@@ -706,6 +722,7 @@ export const DevBoardPanel: React.FC = () => {
       document.body.style.userSelect = '';
       setDragId(null);
       setDropFeedback(null);
+      if (dragCleanupRef.current === cleanup) dragCleanupRef.current = null;
     };
     const onMove = (ev: PointerEvent) => {
       if (!started) {
@@ -720,7 +737,10 @@ export const DevBoardPanel: React.FC = () => {
     const onUp = (ev: PointerEvent) => {
       const fb = started ? computeDropFeedback(ev.clientX, ev.clientY, id) : null;
       cleanup();
-      if (!fb) return;
+      if (!fb) {
+        if (started) setToast('已取消：没有拖到区块上');
+        return;
+      }
       setBoardGroups((prev) => moveBoardSection(prev, id, fb.targetId, fb.mode));
       setToast(`已移动：${labelFor(id)} ${describeBoardDrop(
         `${sectionNumbers[fb.targetId] ?? ''} ${SECTION_TITLES[fb.targetId]}`.trim(),
@@ -732,6 +752,7 @@ export const DevBoardPanel: React.FC = () => {
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onCancel);
+    dragCleanupRef.current = cleanup;
   };
 
   const handleBoardDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
