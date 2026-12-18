@@ -78,31 +78,37 @@ export function webWriterThinkingOn(thinking: PipelineThinkingLevel): boolean {
 // 只识别明确的整段包装，避免误删正文中的标题、对白或尾注。
 export function stripWebWrapper(text: string): string {
   let result = text.trim().replace(/\r\n/g, '\n');
-  const lines = result.split('\n');
 
-  if (
-    lines.length >= 2 &&
-    /^\`\`\`[^\n]*$/.test(lines[0]) &&
-    lines[lines.length - 1].trim() === '\`\`\`'
-  ) {
-    result = lines.slice(1, -1).join('\n').trim();
-  }
+  // 围栏与引导语可能嵌套（引导语后才出现围栏），最多处理三轮并在稳定时提前停止。
+  for (let pass = 0; pass < 3; pass += 1) {
+    const before = result;
+    const lines = result.split('\n');
 
-  const bodyLines = result.split('\n');
-  const firstLine = bodyLines[0] ?? '';
-  const hasFollowingContent = bodyLines.slice(1).some((line) => line.trim().length > 0);
-  const isShortLeadIn =
-    firstLine.length <= 60 &&
-    /^[^「」『』“”]*[：:]$/.test(firstLine) &&
-    hasFollowingContent;
-
-  if (isShortLeadIn) {
-    const remainingLines = bodyLines.slice(1);
-    // 引导语后的空行也必须剥掉，确保章节标题或正文首行位于第 1 行。
-    while (remainingLines.length > 0 && remainingLines[0].trim().length === 0) {
-      remainingLines.shift();
+    // 仅剥除包住全文的单一围栏。
+    if (
+      lines.length >= 2 &&
+      /^```[^\n]*$/.test(lines[0]) &&
+      lines[lines.length - 1].trim() === '```'
+    ) {
+      result = lines.slice(1, -1).join('\n').trim();
     }
-    result = remainingLines.join('\n');
+
+    const bodyLines = result.split('\n');
+    const firstLine = bodyLines[0] ?? '';
+    const isShortLeadIn =
+      firstLine.length <= 60 &&
+      /^[^「」『』“”]*[：:]$/.test(firstLine);
+
+    if (isShortLeadIn) {
+      const remainingLines = bodyLines.slice(1);
+      // 无正文时也必须剥掉引导语；有正文时同时清除其后的空行。
+      while (remainingLines.length > 0 && remainingLines[0].trim().length === 0) {
+        remainingLines.shift();
+      }
+      result = remainingLines.join('\n');
+    }
+
+    if (result === before) break;
   }
 
   return result;
