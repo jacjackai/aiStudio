@@ -29,6 +29,7 @@ import {
   resolveStepLlm,
   stageModelSummaries,
 } from '../lib/pipelineLogic';
+import { isWebWriterProfile } from '../lib/webWriter';
 import { CellSelect } from './CellSelect';
 
 interface PipelineRunnerPanelProps {
@@ -203,6 +204,14 @@ const CHAPTER_STEP_STYLE: Record<ChapterStepState, { icon: string; cls: string }
   blocked: { icon: '⚠', cls: 'text-red-600 font-medium' },
 };
 
+// 「等待网页交稿」已等多久（随 1.5 秒轮询刷新）
+const formatWaited = (since: string): string => {
+  const ms = Date.now() - Date.parse(since);
+  if (!Number.isFinite(ms) || ms < 0) return '—';
+  const total = Math.floor(ms / 1000);
+  return `${Math.floor(total / 60)} 分 ${total % 60} 秒`;
+};
+
 
 export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
   pipelineConfig,
@@ -238,6 +247,15 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
   const [startAdjusted, setStartAdjusted] = useState(false);
   // 连写期间对 /status 的连续轮询失败计数：≥3 判定服务失联（进程停了页面不能装作还在跑）
   const [pollFailures, setPollFailures] = useState(0);
+  // 「等待网页交稿」卡：复制料包 / 手工贴入稿件
+  const [webBusy, setWebBusy] = useState<'copy' | 'deliver' | null>(null);
+  const [webPasteOpen, setWebPasteOpen] = useState(false);
+  const [webPasteText, setWebPasteText] = useState('');
+  const [webCopyNotice, setWebCopyNotice] = useState<{
+    kind: 'ok' | 'error';
+    text: string;
+  } | null>(null);
+  const [webDeliverError, setWebDeliverError] = useState<string | null>(null);
 
   const envReadyMap = useMemo(() => {
     const m = new Map<string, boolean>();
@@ -252,6 +270,8 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
     () => resolveStepLlm(config, 'draft-write')?.llm ?? config.llmProfiles[0],
     [config],
   );
+  // 执笔步选了网页写手：没有接口可测，连通性测试按钮不出现
+  const draftIsWeb = isWebWriterProfile(draftLlm);
   const activeProfile = useMemo(
     () =>
       config.writingProfiles?.find(
@@ -273,7 +293,12 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
   const missingStageEnv = useMemo(() => {
     for (const step of MODEL_STEP_CATALOG) {
       const prof = resolveStepLlm(config, step.id)?.llm;
-      if (prof && !(envReadyMap.get(prof.apiKeyEnvVar) ?? false)) {
+      // 网页写手步骤不经 API，不查密钥（与启动预检同口径）
+      if (
+        prof &&
+        !isWebWriterProfile(prof) &&
+        !(envReadyMap.get(prof.apiKeyEnvVar) ?? false)
+      ) {
         return prof.apiKeyEnvVar;
       }
     }
@@ -383,6 +408,7 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
   };
 
   const handleTestWriter = async () => {
+    if (draftIsWeb) return;
     setBusyAction('test');
     setNotice(null);
     try {
@@ -472,6 +498,81 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
       if (data.runState) setRunState(data.runState);
     } finally {
       setBusyAction(null);
+    }
+  };
+
+  // 换到另一个等待中的步骤（或等稿结束）时清掉上一稿的输入与提示
+  const webWaitKey = runState.webWait?.requestPath ?? null;
+  useEffect(() => {
+    setWebPasteOpen(false);
+    setWebPasteText('');
+    setWebCopyNotice(null);
+    setWebDeliverError(null);
+  }, [webWaitKey]);
+
+  const handleCopyWebRequest = async () => {
+    const wait = runState.webWait;
+    if (!wait || !runState.runId) return;
+    setWebBusy('copy');
+    setWebCopyNotice(null);
+    try {
+      const query = new URLSearchParams({
+        runId: runState.runId,
+        chapter: wait.chapter,
+        stepId: wait.stepId,
+      });
+      const res = await fetch(`/api/studio/pipeline/web/request?${query.toString()}`);
+      const data = (await res.json()) as { ok?: boolean; error?: string; text?: string };
+      if (!res.ok || !data.ok || typeof data.text !== 'string') {
+        throw new Error(data.error || '读取料包失败');
+      }
+      try {
+        await navigator.clipboard.writeText(data.text);
+        setWebCopyNotice({
+          kind: 'ok',
+          text: `料包已复制（${data.text.length} 字），贴进网页写手的对话框即可`,
+        });
+      } catch {
+        // 剪贴板接口不可用（非安全上下文／权限被拒）：把料包放进下方文本框，全选复制即可
+        setWebPasteText(data.text);
+        setWebPasteOpen(true);
+        setWebCopyNotice({
+          kind: 'error',
+          text: '自动复制没成功——料包已放进下方文本框，请在框内全选复制',
+        });
+      }
+    } catch (err) {
+      setWebCopyNotice({ kind: 'error', text: err instanceof Error ? err.message : '读取料包失败' });
+    } finally {
+      setWebBusy(null);
+    }
+  };
+
+  const handleDeliverWebResponse = async () => {
+    const wait = runState.webWait;
+    if (!wait || !runState.runId) return;
+    setWebBusy('deliver');
+    setWebDeliverError(null);
+    try {
+      const res = await fetch('/api/studio/pipeline/web/deliver', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          runId: runState.runId,
+          chapter: wait.chapter,
+          stepId: wait.stepId,
+          text: webPasteText,
+          via: 'manual',
+        }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) throw new Error(data.error || '交稿失败');
+      setWebPasteText('');
+      setWebPasteOpen(false);
+    } catch (err) {
+      setWebDeliverError(err instanceof Error ? err.message : '交稿失败');
+    } finally {
+      setWebBusy(null);
     }
   };
 
@@ -789,15 +890,17 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => void handleTestWriter()}
-                disabled={isRunning || busyAction !== null}
-                className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-              >
-                <PlugZap className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{busyAction === 'test' ? '测试中…' : '测试正文写手'}</span>
-              </button>
+              {!draftIsWeb && (
+                <button
+                  type="button"
+                  onClick={() => void handleTestWriter()}
+                  disabled={isRunning || busyAction !== null}
+                  className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <PlugZap className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{busyAction === 'test' ? '测试中…' : '测试正文写手'}</span>
+                </button>
+              )}
 
               {isRunning ? (
                 <button
@@ -839,6 +942,74 @@ export const PipelineRunnerPanel: React.FC<PipelineRunnerPanelProps> = ({
             <span>
               工作台服务失联——以下为最后已知快照，可能已过期。请确认工作台服务是否仍在运行；进程重启后连写批次不会自动接续，需重新启动。
             </span>
+          </div>
+        )}
+        {runState.webWait && (
+          <div
+            role="status"
+            className="mb-3 rounded-lg border border-[#1E40AF]/30 bg-[#1E40AF]/5 px-3.5 py-3 text-xs leading-5 text-slate-800"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-medium text-[#1E40AF]">
+                等待网页交稿：第 {runState.webWait.chapter} 章 · {runState.webWait.stepTitle} ·{' '}
+                {runState.webWait.writerName}
+              </div>
+              <div className="font-mono tabular-nums text-slate-500">
+                已等待 {formatWaited(runState.webWait.since)}
+              </div>
+            </div>
+            <div className="mt-1 text-slate-600">
+              料包已落盘，交回稿件即自动续跑。平时由本地代理席自动送稿收稿；要手工来：点「复制料包」贴进网页写手，写完点「贴入稿件」交回。
+            </div>
+            <div className="mt-1 truncate font-mono text-[11px] text-slate-500" title={runState.webWait.requestPath}>
+              {runState.webWait.requestPath}
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCopyWebRequest()}
+                disabled={webBusy !== null}
+                className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                <span>{webBusy === 'copy' ? '复制中…' : '复制料包'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setWebPasteOpen((v) => !v)}
+                disabled={webBusy !== null}
+                className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                <span>{webPasteOpen ? '收起' : '贴入稿件'}</span>
+              </button>
+              {webCopyNotice ? (
+                <span className={webCopyNotice.kind === 'ok' ? 'text-emerald-700' : 'text-amber-700'}>
+                  {webCopyNotice.text}
+                </span>
+              ) : null}
+            </div>
+            {webPasteOpen && (
+              <div className="mt-2 space-y-2">
+                <textarea
+                  aria-label="网页写手稿件"
+                  rows={8}
+                  value={webPasteText}
+                  onChange={(e) => setWebPasteText(e.target.value)}
+                  placeholder="把网页写手给出的内容整段粘贴到这里（「以下是正文」之类的引导语和代码框会自动去掉）"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs leading-5 text-slate-900 focus:border-[#1E40AF] focus:outline-none"
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleDeliverWebResponse()}
+                    disabled={webBusy !== null || !webPasteText.trim()}
+                    className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#1E40AF] px-4 py-2 text-xs font-medium text-white hover:bg-[#1E3A8A] disabled:opacity-50"
+                  >
+                    <span>{webBusy === 'deliver' ? '交稿中…' : '交稿'}</span>
+                  </button>
+                  {webDeliverError && <span className="text-red-700">{webDeliverError}</span>}
+                </div>
+              </div>
+            )}
           </div>
         )}
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
