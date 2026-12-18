@@ -1061,3 +1061,27 @@ test('执行台四阶段分工：网页写手显示登记名称，而不是 mode
   assert.ok(summary.draft.includes('网页 ChatGPT'));
   assert.equal(summary.draft.includes('chatgpt'), false);
 });
+
+test('网页写手自动上架不占 20 条 API 档案额度，且不会与已有档案撞 id', () => {
+  const many = JSON.parse(JSON.stringify(DEFAULT_RUNNER_CONFIG));
+  many.llmProfiles = Array.from({ length: 22 }, (_, i) => ({
+    ...DEFAULT_RUNNER_CONFIG.llmProfiles[0],
+    id: `api-${i + 1}`,
+    name: `API ${i + 1}`,
+    modelId: `m${i + 1}`,
+  }));
+  const cfg = normalizeRunnerConfig(many);
+  // API 档案仍只留 20 条；网页写手照常上架，不占这个额度
+  assert.equal(cfg.llmProfiles.filter((p) => p.provider !== 'web').length, 20);
+  assert.equal(cfg.llmProfiles.filter(isWebWriterProfile).length, 1);
+  // 已有 API 档案占了 web-chatgpt 这个 id：自动上架的网页档案换 id，全库 id 不重复
+  const clash = JSON.parse(JSON.stringify(DEFAULT_RUNNER_CONFIG));
+  clash.llmProfiles = [{ ...DEFAULT_RUNNER_CONFIG.llmProfiles[0], id: 'web-chatgpt', name: '冒名的 API 档案' }];
+  const cfg2 = normalizeRunnerConfig(clash);
+  const ids = cfg2.llmProfiles.map((p) => p.id);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.equal(cfg2.llmProfiles.filter(isWebWriterProfile).length, 1);
+  assert.notEqual(cfg2.llmProfiles.find(isWebWriterProfile)?.id, 'web-chatgpt');
+  // 再归一化一次结果不变
+  assert.deepEqual(normalizeRunnerConfig(JSON.parse(JSON.stringify(cfg2))).llmProfiles, cfg2.llmProfiles);
+});

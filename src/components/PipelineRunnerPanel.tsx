@@ -127,7 +127,10 @@ function buildChapterSteps(ch: ChapterRunRecord): ChapterStepItem[] {
     {
       key: 'draft',
       label: '正文执笔',
-      matched: stage.includes('独立热写正文'),
+      // 执笔步选了网页写手时工序文案是「等待网页交稿：第 N 章 · 正文执笔」——同样算进行到这一步
+      matched:
+        stage.includes('独立热写正文') ||
+        (stage.includes('等待网页交稿') && stage.includes('正文执笔')),
       ok: typeof ch.draftChars === 'number',
       hasResult: typeof ch.draftChars === 'number',
       detail: typeof ch.draftChars === 'number' ? `${ch.draftChars} 字` : undefined,

@@ -87,6 +87,12 @@ class WebWaitCancelledError extends Error {
 const stepTitleOf = (stepId: string): string =>
   PIPELINE_STAGE_STEPS.find((row) => row.stepId === stepId)?.title ?? stepId;
 
+// 「等待网页交稿时被停止」必须一路传到 startRun（按取消收尾）。步骤级的「失败关闭」catch
+// 只处理模型故障——不许把这个信号降级成「未审／返修失败／账本失败」之后继续往下跑。
+function rethrowIfWebWaitCancelled(err: unknown): void {
+  if (err instanceof WebWaitCancelledError) throw err;
+}
+
 // 交稿／取料包的定位参数：runId 与步骤原样比对，章号补足两位（界面传 '16'，外部传 16 也认）
 function normalizeWebWriterTarget(input: { runId?: unknown; chapter?: unknown; stepId?: unknown }): {
   runId: string;
@@ -205,6 +211,9 @@ async function assertPublicHttpsEndpoint(
 export class ServerPipelineManager {
   private repoRoot: string;
   private cancelRequested = false;
+  // 等待网页交稿时被停止后置位：此后任何模型步骤一经调用立即重新抛出停止信号（双保险，
+  // 即使某个步骤级 catch 漏了转抛，批次也不可能再发出模型调用）
+  private webWaitCancelled = false;
   private activePromise: Promise<void> | null = null;
   // 调用层降级标记（撤 JSON/降推理档）暂存区：invokeOpenAiCompatible 写入，
   // executeBatch 的 callStep 包装器在每次调用后收割进本章 diagnosticNotes——降级必须可查，不许静默。
@@ -832,6 +841,9 @@ export class ServerPipelineManager {
       jsonMode,
       createdAt: new Date().toISOString(),
       responseFile: `${call.stepId}.response.md`,
+      // 交稿协议：稿件文件必须「一次性出现」——经交稿接口（内部走 .tmp＋rename），
+      // 或自行写 <stepId>.response.md.tmp 后原子改名。直接往目标文件里慢慢写不属于协议内行为。
+      responseProtocol: 'atomic',
     };
     // 先写元数据再写料包：外部看到料包时元数据一定已就位
     await this.writeAtomic(`${dirRel}/${call.stepId}.request.json`, `${JSON.stringify(meta, null, 2)}\n`);
@@ -851,14 +863,23 @@ export class ServerPipelineManager {
     this.runState.currentStage = stageText;
     this.updateChapterRecord(chapterNum, { stage: stageText });
 
-    // 等稿件文件：存在、非空、且连续两次轮询大小相同才算写完。无超时；每轮看一眼是否被停止。
+    // 等稿件文件。协议要求稿件原子出现（见 meta.responseProtocol）；下面的「连续两次轮询大小相同」
+    // 只是协议外的兜底，不是通用的「写完」证明。无超时；每轮看一眼是否被停止。
     let lastSize = -1;
     for (;;) {
       if (this.cancelRequested) {
         this.runState.webWait = null;
+        this.webWaitCancelled = true;
+        // 这一章此前已经写过正文（停在执笔之后的网页步骤上：反省／微调／盲审／台账）＝写完了但没审完，标「待复核」；
+        // 还没写到正文（停在执笔步或更早）＝这一章没产出，标「已跳过」。按步骤目录的先后判——
+        // 不看章节记录里的字数，那个要到收尾才写。
+        const stepOrder = MODEL_STEP_CATALOG.map((s) => s.id);
+        const drafted = stepOrder.indexOf(call.stepId) > stepOrder.indexOf('draft-write');
         this.updateChapterRecord(chapterNum, {
-          status: 'skipped',
-          stage: '等待网页交稿时已按请求停止',
+          status: drafted ? 'needs_review' : 'skipped',
+          stage: drafted
+            ? '等待网页交稿时已按请求停止（正文已写，审校与台账未完成）'
+            : '等待网页交稿时已按请求停止',
           finishedAt: new Date().toISOString(),
         });
         throw new WebWaitCancelledError();
@@ -1023,6 +1044,7 @@ export class ServerPipelineManager {
 
     const chapterNums = buildChapterRange(config.startChapter, config.endChapter);
     this.cancelRequested = false;
+    this.webWaitCancelled = false;
     this.runState = {
       runId: `run-${Date.now()}`,
       status: 'running',
@@ -1492,6 +1514,7 @@ export class ServerPipelineManager {
         jsonMode = false,
       ): Promise<string> => {
         try {
+          if (this.webWaitCancelled) throw new WebWaitCancelledError();
           // 网页写手步骤：不调 API，落料包、等稿件文件（外部交稿），到了就当该步的模型输出
           if (call.llm.provider === 'web') {
             return await this.runWebWriterStep(call, prompt, jsonMode, num);
@@ -2030,6 +2053,7 @@ export class ServerPipelineManager {
             }`,
           );
         } catch (err) {
+          rethrowIfWebWaitCancelled(err);
           const msg = err instanceof Error ? err.message : String(err ?? '');
           blindResult = { ...blindResult, verdict: 'NOT_REVIEWED', parseOk: false };
           mergedDiagnostics.push(`独立读者盲审：调用异常，按「未审」处理（fail-closed）：${msg.slice(0, 120)}`);
@@ -2098,6 +2122,7 @@ export class ServerPipelineManager {
           );
           reworkOk = verifyRes.exitCode === 0;
         } catch (err) {
+          rethrowIfWebWaitCancelled(err);
           const msg = err instanceof Error ? err.message : String(err ?? '');
           mergedDiagnostics.push(`盲审 F 级返修：模型修文异常，保留前稿：${msg.slice(0, 120)}`);
         }
@@ -2219,6 +2244,7 @@ export class ServerPipelineManager {
           mergedDiagnostics.push(`物件账更新：${objUpdates.length} 项变更已入账`);
         }
       } catch (err) {
+        rethrowIfWebWaitCancelled(err);
         objectLedgerError = err instanceof Error ? err.message : String(err ?? '');
         mergedDiagnostics.push(
           `物件账更新失败（账本沿用旧值，本章不得判完整通过，待复核）：${objectLedgerError.slice(0, 160)}`,
@@ -2263,6 +2289,7 @@ export class ServerPipelineManager {
           stateChangeFailed = '模型输出不是合法 JSON（状态账无法采信）';
         }
       } catch (err) {
+        rethrowIfWebWaitCancelled(err);
         stateChangeFailed = `模型调用失败：${(err instanceof Error ? err.message : String(err ?? '')).slice(0, 160)}`;
       }
       let scCheckRes = { exitCode: -1, output: '' };

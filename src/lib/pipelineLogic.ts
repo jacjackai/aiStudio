@@ -971,11 +971,12 @@ export function normalizeRunnerConfig(
   const rawProfiles = (r as { llmProfiles?: unknown }).llmProfiles;
   let llmProfiles: LlmModelProfile[];
   if (Array.isArray(rawProfiles) && rawProfiles.length > 0) {
-    llmProfiles = rawProfiles
-      .slice(0, 20)
-      .map((item, idx) =>
-        normalizeLlmProfile(item as Partial<LlmModelProfile>, idx, usedIds),
-      );
+    // 20 条上限只管 API 档案；网页写手档案由登记表自动上架，不占这个额度（排在 API 档案之后）
+    const typed = rawProfiles as Partial<LlmModelProfile>[];
+    const isWeb = (item: Partial<LlmModelProfile>) => item.provider === 'web';
+    llmProfiles = [...typed.filter((item) => !isWeb(item)).slice(0, 20), ...typed.filter(isWeb)].map(
+      (item, idx) => normalizeLlmProfile(item, idx, usedIds),
+    );
   } else {
     const legacyLlm = normalizeLlmConfig(
       (r as { llm?: Partial<LlmModelConfig> }).llm,
@@ -992,10 +993,12 @@ export function normalizeRunnerConfig(
       ),
     ];
   }
-  // 网页写手自动上架（只增不改）：已验证可用的写手缺档案就补一条，已有档案原样保留。
-  // 补进来的网页档案同样过一遍归一化（地址去结尾斜杠等）——否则第一次保存与第二次保存的结果不同。
+  // 网页写手自动上架（只增不改）：已验证可用的写手缺档案就补一条，已有档案原样保留（同一对象、不动）。
+  // 新补进来的档案同样过一遍归一化（地址去结尾斜杠等）——否则第一次保存与第二次保存的结果不同；
+  // 并与上面的档案共用 usedIds：即便已有 API 档案占了同名 id，也不会出现重复 id。
+  const existingProfiles = new Set(llmProfiles);
   llmProfiles = ensureWebWriterProfiles(llmProfiles).map((p) =>
-    isWebWriterProfile(p) ? normalizeLlmProfile(p) : p,
+    existingProfiles.has(p) ? p : normalizeLlmProfile(p, llmProfiles.length, usedIds),
   );
 
   const rawActiveId =
