@@ -8,13 +8,13 @@
 
 | 项 | 现行文件 | 状态说明 |
 |---|---|---|
-| 世界观 | \`worldbuilding/世界观.md\` | 待写 |
-| 全书结构 | \`outline/全书结构.md\` | 待写 |
-| 第一卷规划 | \`outline/第一卷规划.md\` | 待写 |
-| 人物卡集 | \`characters/\` | 待建 |
-| 章节卡 | \`outline/章节卡/第NN章.md\` | 尚无 |
-| 正文 | \`manuscript/第一卷/第NN章.md\` | 尚无 |
-| 规则配置 | \`ledger/pipeline_config.json\` | 新项目默认值 |
+| 世界观 | `worldbuilding/世界观.md` | 待写 |
+| 全书结构 | `outline/全书结构.md` | 待写 |
+| 第一卷规划 | `outline/第一卷规划.md` | 待写 |
+| 人物卡集 | `characters/` | 待建 |
+| 章节卡 | `outline/章节卡/第NN章.md` | 尚无 |
+| 正文 | `manuscript/第一卷/第NN章.md` | 尚无 |
+| 规则配置 | `ledger/pipeline_config.json` | 新项目默认值 |
 
 ## 2. 当前进度
 
