@@ -1,0 +1,7 @@
+scenario=cancel-race code=/tmp/aiStudio-wt-prefix work=/tmp/web-writer-verify/prefix
+PASS  R1 停止请求确实落在间隙里（第 2 次 stat 返回前触发）  |  触发=第 2 次 stat（返回前） stat 命中 2 次
+FAIL  R2 间隙里到达的停止仍然生效：批次「已停止」收尾  |  终态=completed error=— stage=本批章节流水线执行完成
+FAIL  R3 没有读稿续跑：后续步骤零模型调用、正文未改写  |  后续 5 次；正文 sha 相等=false
+FAIL  R4 等待状态已清空、章节记录＝已跳过  |  webWait=null 章节=done
+CHAPTER {"status":"done","stage":"已完成审校、状态快照、终验与台账归档"}
+SUMMARY cancel-race: 3 FAIL
