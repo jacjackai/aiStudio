@@ -157,4 +157,9 @@ test('stripWebWrapper 规范 CRLF，保留超长引导行并剥除 56 字短引�
 
 test('stripWebWrapper 删除引导语后紧随的空行，确保正文首行位于第 1 行', () => {
   assert.equal(stripWebWrapper('以下是正文：\n\n正文第一段'), '正文第一段');
+  assert.equal(stripWebWrapper('以下是正文：'), '');
+  assert.equal(stripWebWrapper('以下是正文：\n'), '');
+  assert.equal(stripWebWrapper('以下是正文：\n\n'), '');
+  assert.equal(stripWebWrapper('好的，以下是正文：\n```\n正文\n```'), '正文');
+  assert.equal(stripWebWrapper('Here is the chapter:\n```markdown\n正文\n```'), '正文');
 });
