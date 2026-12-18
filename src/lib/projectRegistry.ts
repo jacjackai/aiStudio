@@ -1,5 +1,6 @@
 // 项目发现与本机当前项目设置；当前项目只写入仓库根的 studio.local.json。
 
+import type { Dirent } from 'node:fs';
 import { readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseProjectDirName } from './projectIdentity.ts';
@@ -24,7 +25,7 @@ function isNodeError(error: unknown): error is NodeJS.ErrnoException {
 
 export async function listProjects(repoRoot: string): Promise<WorkspaceProject[]> {
   const projectsRoot = join(repoRoot, 'projects');
-  let entries;
+  let entries: Dirent[];
   try {
     entries = await readdir(projectsRoot, { withFileTypes: true });
   } catch (error) {

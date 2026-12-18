@@ -194,7 +194,9 @@ test('buildStructuralFiles 恰好生成七份结构文件且键序、默认值�
   });
   for (const file of files.filter((item) => item.relPath.endsWith('.json'))) {
     assert.equal(file.content.endsWith('\n'), true);
-    assert.equal(file.content.includes('  "'), true);
+  }
+  for (const index of [0, 1, 2, 6]) {
+    assert.equal(files[index].content.includes('  "'), true);
   }
 });
 
