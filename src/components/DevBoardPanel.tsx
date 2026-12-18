@@ -417,10 +417,8 @@ export const DevBoardPanel: React.FC = () => {
         .ydb-table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
         .ydb-table th { border-bottom: 1px solid #e1e1dd; padding: 6px 8px; color: #5d5e63; font-weight: 600; white-space: nowrap; }
         .ydb-table td { border-bottom: 1px solid #ebebe8; padding: 8px; vertical-align: top; color: #2c2d31; line-height: 1.6; }
-        .ydb-hint { position: fixed; top: 60px; left: 50%; transform: translateX(-50%); z-index: 40; background: #17181b; color: #f5f5f3; padding: 6px 14px; border-radius: 999px; font-size: 12px; }
         @media (max-width: 900px) { .ydb-counters { grid-template-columns: repeat(4, minmax(0, 1fr)); } .ydb-col { flex-basis: 88vw; } .ydb-board { padding: 24px 5vw 40px; } }
       `}</style>
-      <div className="ydb-hint">左右滑动或按 ← → 翻看板 · 任务状态可直接改（写回 ledger/dev_plan.json）</div>
 
       <div className="ydb-board" ref={boardRef}>
         {/* 01 Overview */}
