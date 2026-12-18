@@ -15,6 +15,7 @@ import type {
   PipelineRunState,
   PipelineRunnerConfig,
   PipelineThinkingLevel,
+  WebWriterWait,
 } from '../types';
 import {
   ALLOWED_API_KEY_ENV_VARS,
@@ -50,6 +51,7 @@ import {
   parseRethinkJson,
   parseStateChangeJson,
   pickPreviousFacts,
+  PIPELINE_STAGE_STEPS,
   resolveProfileById,
   resolveProjectWordRange,
   resolveStepLlm,
@@ -64,8 +66,40 @@ import {
   stripAsciiWs,
   summarizeCardCast,
 } from './studioRules.ts';
+import {
+  findWebWriter,
+  isWebWriterProfile,
+  stripWebWrapper,
+  webWriterThinkingOn,
+} from './webWriter.ts';
 
 const execFileAsync = promisify(execFile);
+
+// 等待网页交稿时被停止：这不是执行失败，startRun 的收尾按「取消」分流。
+class WebWaitCancelledError extends Error {
+  constructor() {
+    super('WEB_WAIT_CANCELLED');
+    this.name = 'WebWaitCancelledError';
+  }
+}
+
+// 步骤名取 40 步表（单一真源），用于界面文案
+const stepTitleOf = (stepId: string): string =>
+  PIPELINE_STAGE_STEPS.find((row) => row.stepId === stepId)?.title ?? stepId;
+
+// 交稿／取料包的定位参数：runId 与步骤原样比对，章号补足两位（界面传 '16'，外部传 16 也认）
+function normalizeWebWriterTarget(input: { runId?: unknown; chapter?: unknown; stepId?: unknown }): {
+  runId: string;
+  chapter: string;
+  stepId: string;
+} {
+  const rawChapter = String(input.chapter ?? '').trim();
+  return {
+    runId: String(input.runId ?? '').trim(),
+    chapter: /^\d{1,2}$/.test(rawChapter) ? rawChapter.padStart(2, '0') : rawChapter,
+    stepId: String(input.stepId ?? '').trim(),
+  };
+}
 
 const PROJECT_REL = 'projects/001_空心纪元';
 const CONFIG_REL = `${PROJECT_REL}/ledger/pipeline_config.json`;
@@ -203,6 +237,8 @@ export class ServerPipelineManager {
   }
 
   public isProviderConfigured(llm: LlmModelConfig): boolean {
+    // 网页写手不经 API：没有密钥可查，只看它是否在登记表里且已验证可用
+    if (llm.provider === 'web') return findWebWriter(llm.modelId)?.ready === true;
     if (!isValidApiKeyEnvVar(llm.apiKeyEnvVar)) {
       return false;
     }
@@ -211,6 +247,7 @@ export class ServerPipelineManager {
 
   public getModelLabel(llm?: LlmModelConfig): string {
     if (!llm) return 'Gemini · gemini-4-hydrogen';
+    if (llm.provider === 'web') return findWebWriter(llm.modelId)?.name ?? llm.modelId;
     const preset = LLM_PRESETS.find((p) => p.id === llm.presetId);
     const prefix =
       preset && preset.id !== 'custom'
@@ -458,6 +495,10 @@ export class ServerPipelineManager {
     jsonMode = false,
     allowThinkingFallback = true,
   ): Promise<string> {
+    // 失败关闭：网页写手只能走 runWebWriterStep 的落盘等稿，绝不落到 API 调用上
+    if (llm.provider === 'web') {
+      throw new Error('网页写手不能经 API 调用');
+    }
     const apiKey = this.getApiKeyForConfig(llm);
     let lastErr: unknown;
     for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -526,6 +567,9 @@ export class ServerPipelineManager {
       );
       llm = resolveProfileById(merged, merged.activeProfileId);
     }
+    if (llm.provider === 'web') {
+      throw new Error('网页写手不需要测试连通性：它不经 API 调用。');
+    }
     if (llm.provider !== 'gemini') {
       await assertPublicHttpsEndpoint(llm.baseUrl, llm.provider);
     }
@@ -554,6 +598,9 @@ export class ServerPipelineManager {
     baseUrl: string;
     apiKeyEnvVar: LlmModelConfig['apiKeyEnvVar'];
   }): Promise<string[]> {
+    if (params.provider === 'web') {
+      throw new Error('网页写手不需要拉取模型清单：它不经 API 调用。');
+    }
     const apiKey = this.getApiKeyForConfig({ apiKeyEnvVar: params.apiKeyEnvVar });
     const base =
       params.provider === 'gemini'
@@ -746,6 +793,177 @@ export class ServerPipelineManager {
     return this.getRunState();
   }
 
+  // 原子写文件：先写 .tmp 再 rename——外部（交稿方、看门狗）不会读到写了一半的文件
+  private async writeAtomic(rel: string, content: string): Promise<void> {
+    const target = this.abs(rel);
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    const tmp = `${target}.tmp`;
+    await fs.writeFile(tmp, content, 'utf-8');
+    await fs.rename(tmp, target);
+  }
+
+  // 网页写手步骤：把该步原本要发给模型的提示词原样落成料包文件，停在「等待网页交稿」；
+  // 稿件文件到了，就以它作为该步的模型输出。服务端不碰浏览器——交稿由外部完成
+  // （本地代理席经 deliverWebWriterResponse，或作者在执行台等待卡上手工贴入）。
+  private async runWebWriterStep(
+    call: { stepId: string; llm: LlmModelConfig; thinking: PipelineThinkingLevel },
+    prompt: string,
+    jsonMode: boolean,
+    chapterNum: string,
+  ): Promise<string> {
+    const runId = this.runState.runId ?? 'run-unknown';
+    const dirRel = `${RUNS_REL}/${runId}-ch${chapterNum}/web`;
+    const requestPath = `${dirRel}/${call.stepId}.request.md`;
+    const responsePath = `${dirRel}/${call.stepId}.response.md`;
+    const entry = findWebWriter(call.llm.modelId);
+    const writer = entry
+      ? { id: entry.id, name: entry.name, site: entry.site }
+      : { id: call.llm.modelId, name: call.llm.modelId, site: call.llm.baseUrl };
+    const stepTitle = stepTitleOf(call.stepId);
+    const meta = {
+      runId,
+      chapter: chapterNum,
+      stepId: call.stepId,
+      stepTitle,
+      writer,
+      thinking: call.thinking,
+      // 交稿方据此决定网页上「思考」开关的开/关
+      thinkingOn: webWriterThinkingOn(call.thinking),
+      jsonMode,
+      createdAt: new Date().toISOString(),
+      responseFile: `${call.stepId}.response.md`,
+    };
+    // 先写元数据再写料包：外部看到料包时元数据一定已就位
+    await this.writeAtomic(`${dirRel}/${call.stepId}.request.json`, `${JSON.stringify(meta, null, 2)}\n`);
+    await this.writeAtomic(requestPath, prompt);
+
+    const since = new Date().toISOString();
+    const stageText = `等待网页交稿：第 ${chapterNum} 章 · ${stepTitle}`;
+    this.runState.webWait = {
+      chapter: chapterNum,
+      stepId: call.stepId,
+      stepTitle,
+      writerName: writer.name,
+      requestPath,
+      responsePath,
+      since,
+    };
+    this.runState.currentStage = stageText;
+    this.updateChapterRecord(chapterNum, { stage: stageText });
+
+    // 等稿件文件：存在、非空、且连续两次轮询大小相同才算写完。无超时；每轮看一眼是否被停止。
+    let lastSize = -1;
+    for (;;) {
+      if (this.cancelRequested) {
+        this.runState.webWait = null;
+        this.updateChapterRecord(chapterNum, {
+          status: 'skipped',
+          stage: '等待网页交稿时已按请求停止',
+          finishedAt: new Date().toISOString(),
+        });
+        throw new WebWaitCancelledError();
+      }
+      const stat = await fs.stat(this.abs(responsePath)).catch(() => null);
+      const size = stat?.isFile() ? stat.size : -1;
+      if (size > 0 && size === lastSize) break;
+      lastSize = size;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+
+    const raw = await fs.readFile(this.abs(responsePath), 'utf-8');
+    // 交稿方可附一份元数据（页面显示的模型名、交稿途径）；读不到不影响收稿
+    const deliveredRaw = await this.readOptional(`${dirRel}/${call.stepId}.response.json`);
+    let delivered: { model?: string; via?: string } | null = null;
+    if (deliveredRaw.trim()) {
+      try {
+        delivered = JSON.parse(deliveredRaw) as { model?: string; via?: string };
+      } catch {
+        delivered = null;
+        this.pendingDiagnostics.push(`网页写手步骤 ${call.stepId}：交稿元数据不是合法 JSON，已忽略`);
+      }
+    }
+    const text = stripWebWrapper(raw);
+    const waitedMs = Date.now() - Date.parse(since);
+    this.runState.webWait = null;
+    this.pendingDiagnostics.push(
+      `网页写手步骤 ${call.stepId}：写手＝${writer.name}，等待 ${waitedMs} 毫秒，稿件 ${text.length} 字，交付模型＝${delivered?.model?.trim() || '未提供'}`,
+    );
+    if (!text) {
+      this.updateChapterRecord(chapterNum, {
+        status: 'failed',
+        stage: '网页交稿为空，已中断',
+        error: '网页写手返回空内容',
+        finishedAt: new Date().toISOString(),
+      });
+      throw new Error('网页写手返回空内容');
+    }
+    return text;
+  }
+
+  // 取料包全文：只在与当前等待完全匹配时返回（runId／章号／步骤任一不符即 404）
+  public async readWebWriterRequest(input: {
+    runId?: unknown;
+    chapter?: unknown;
+    stepId?: unknown;
+  }): Promise<{ ok: true; meta: WebWriterWait; text: string } | { ok: false; status: 404; error: string }> {
+    const wait = this.runState.webWait;
+    const { runId, chapter, stepId } = normalizeWebWriterTarget(input);
+    if (
+      this.runState.status !== 'running' ||
+      !wait ||
+      runId !== this.runState.runId ||
+      chapter !== wait.chapter ||
+      stepId !== wait.stepId
+    ) {
+      return { ok: false, status: 404, error: '当前没有在等待网页交稿的步骤，或指定的运行／章号／步骤对不上' };
+    }
+    const text = await this.readOptional(wait.requestPath);
+    if (!text) return { ok: false, status: 404, error: '料包文件不存在或为空' };
+    return { ok: true, meta: wait, text };
+  }
+
+  // 交稿：只接受与当前等待完全匹配的 runId／章号／步骤；不匹配或正文为空一律拒绝，且不写任何文件。
+  public async deliverWebWriterResponse(input: {
+    runId?: unknown;
+    chapter?: unknown;
+    stepId?: unknown;
+    text?: unknown;
+    model?: unknown;
+    via?: unknown;
+  }): Promise<
+    | { ok: true; waitedMs: number }
+    | { ok: false; status: 400 | 404 | 409; error: string }
+  > {
+    const wait = this.runState.webWait;
+    if (this.runState.status !== 'running' || !wait) {
+      return { ok: false, status: 404, error: '当前没有在等待网页交稿的步骤' };
+    }
+    const { runId, chapter, stepId } = normalizeWebWriterTarget(input);
+    if (runId !== this.runState.runId || chapter !== wait.chapter || stepId !== wait.stepId) {
+      return {
+        ok: false,
+        status: 409,
+        error: `交稿目标与当前等待不一致：现在等的是 ${this.runState.runId} 第 ${wait.chapter} 章「${wait.stepTitle}」（${wait.stepId}）`,
+      };
+    }
+    const text = typeof input.text === 'string' ? input.text : '';
+    // 按「剥壳后」判空：只有一行「以下是正文：」之类的稿，剥完什么都不剩
+    if (!stripWebWrapper(text)) {
+      return { ok: false, status: 400, error: '稿件正文为空（去掉引导语后没有内容）' };
+    }
+    const model = typeof input.model === 'string' ? input.model.trim().slice(0, 80) : '';
+    const via = typeof input.via === 'string' ? input.via.trim().slice(0, 20) : '';
+    // 校验全部通过后才开始写文件；先写元数据再写稿件
+    if (model || via) {
+      await this.writeAtomic(
+        `${path.dirname(wait.requestPath)}/${wait.stepId}.response.json`,
+        `${JSON.stringify({ ...(model ? { model } : {}), ...(via ? { via } : {}), deliveredAt: new Date().toISOString() })}\n`,
+      );
+    }
+    await this.writeAtomic(wait.responsePath, text);
+    return { ok: true, waitedMs: Date.now() - Date.parse(wait.since) };
+  }
+
   public async startRun(overrideConfig?: Partial<PipelineRunnerConfig>): Promise<PipelineRunState> {
     if (this.runState.status === 'running') {
       throw new Error('流水线任务正在运行中，请等待当前章节完成或先停止任务。');
@@ -768,6 +986,16 @@ export class ServerPipelineManager {
       }
       if (step.id === 'review-blind') {
         blindIdentity = `${prof.provider}|${prof.baseUrl}|${prof.modelId}`;
+      }
+      if (prof.provider === 'web') {
+        // 网页写手不走 API：不查密钥与端点，只核对它在登记表里且已验证可用
+        const entry = findWebWriter(prof.modelId);
+        if (!entry?.ready) {
+          throw new Error(
+            `网页写手「${prof.name || prof.modelId}」尚未验证可用，不能指派给「${stepTitleOf(step.id)}」。请在写作方案里给这一步换回 API 模型档案。`,
+          );
+        }
+        continue;
       }
       if (!this.isProviderConfigured(prof)) {
         throw new Error(
@@ -807,9 +1035,17 @@ export class ServerPipelineManager {
         status: 'pending',
         stage: '排队等待',
       })),
+      webWait: null,
     };
 
     this.activePromise = this.executeBatch(config).catch((err) => {
+      if (err instanceof WebWaitCancelledError) {
+        // 等待网页交稿时被停止：按取消收尾，不算执行失败
+        this.runState.status = 'cancelled';
+        this.runState.currentStage = '已按请求停止（等待网页交稿时停止）';
+        this.runState.finishedAt = new Date().toISOString();
+        return;
+      }
       this.runState.status = 'failed';
       this.runState.error = formatLlmErrorMessage(err);
       this.runState.finishedAt = new Date().toISOString();
@@ -1188,6 +1424,7 @@ export class ServerPipelineManager {
       const resolved = resolveStepLlm(config, stepId);
       if (!resolved) throw new Error(`未知模型步骤：${stepId}`);
       return {
+        stepId,
         llm: resolved.llm,
         thinking: resolved.thinking,
         allowThinkingFallback: resolved.allowThinkingFallback,
@@ -1245,11 +1482,20 @@ export class ServerPipelineManager {
       // 统一模型调用入口：带步骤自己的降级策略，并把调用层的降级标记收割进本章诊断。
       // 降级必须可查——「关推理的稿冒充开推理的稿」是质量档的大忌（双席审计 A 项）。
       const callStep = async (
-        call: { llm: LlmModelConfig; thinking: PipelineThinkingLevel; allowThinkingFallback: boolean },
+        call: {
+          stepId: string;
+          llm: LlmModelConfig;
+          thinking: PipelineThinkingLevel;
+          allowThinkingFallback: boolean;
+        },
         prompt: string,
         jsonMode = false,
       ): Promise<string> => {
         try {
+          // 网页写手步骤：不调 API，落料包、等稿件文件（外部交稿），到了就当该步的模型输出
+          if (call.llm.provider === 'web') {
+            return await this.runWebWriterStep(call, prompt, jsonMode, num);
+          }
           return await this.callModel(
             call.llm,
             prompt,

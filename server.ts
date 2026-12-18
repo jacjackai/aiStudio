@@ -873,6 +873,40 @@ async function startServer() {
     res.json({ ok: true, runState });
   });
 
+  // 网页写手交稿口：流水线停在「等待网页交稿」时，外部（本地代理席或作者手工）取料包、交稿件。
+  // 目标不符一律拒绝且不写任何文件——运行目录按 runId＋章号隔离，旧运行的稿件不可能被误认。
+  app.get('/api/studio/pipeline/web/request', async (req, res) => {
+    try {
+      const result = await pipelineManager.readWebWriterRequest({
+        runId: req.query.runId,
+        chapter: req.query.chapter,
+        stepId: req.query.stepId,
+      });
+      if (!result.ok) {
+        res.status(result.status).json({ ok: false, error: result.error });
+        return;
+      }
+      res.json(result);
+    } catch (error) {
+      console.error('Failed to read web writer request:', error);
+      res.status(500).json({ ok: false, error: '读取网页写手料包失败' });
+    }
+  });
+
+  app.post('/api/studio/pipeline/web/deliver', async (req, res) => {
+    try {
+      const result = await pipelineManager.deliverWebWriterResponse(req.body ?? {});
+      if (!result.ok) {
+        res.status(result.status).json({ ok: false, error: result.error });
+        return;
+      }
+      res.json(result);
+    } catch (error) {
+      console.error('Failed to deliver web writer response:', error);
+      res.status(500).json({ ok: false, error: '交稿失败' });
+    }
+  });
+
   app.get('/api/studio/beats', async (_req, res) => {
     try {
       const planRaw = await readTextSafe(
