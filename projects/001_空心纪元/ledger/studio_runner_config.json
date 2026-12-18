@@ -39,7 +39,7 @@
           "thinking": "MEDIUM"
         },
         "draft-write": {
-          "profileId": "baidu-deepseek-v41-flash-1214",
+          "profileId": "baidu-qianfan-deepseek-v4-1-flash-1214",
           "temperature": 0.8,
           "maxTokens": 8192,
           "thinking": "HIGH"
@@ -220,79 +220,13 @@
     {
       "provider": "openai-compatible",
       "presetId": "baidu-qianfan",
-      "modelId": "deepseek-v4-flash",
-      "baseUrl": "https://qianfan.baidubce.com/v2",
-      "apiKeyEnvVar": "BAIDU_API_KEY",
-      "temperature": 0.7,
-      "maxTokens": 8192,
-      "id": "baidu-qianfan-deepseek-v4-flash",
-      "name": "百度千帆 · deepseek-v4-flash"
-    },
-    {
-      "provider": "openai-compatible",
-      "presetId": "baidu-qianfan",
-      "modelId": "glm-5.1",
-      "baseUrl": "https://qianfan.baidubce.com/v2",
-      "apiKeyEnvVar": "BAIDU_API_KEY",
-      "temperature": 0.7,
-      "maxTokens": 8192,
-      "id": "baidu-qianfan-glm-5-1",
-      "name": "百度千帆 · glm-5.1"
-    },
-    {
-      "provider": "openai-compatible",
-      "presetId": "baidu-qianfan",
-      "modelId": "kimi-k2.6",
-      "baseUrl": "https://qianfan.baidubce.com/v2",
-      "apiKeyEnvVar": "BAIDU_API_KEY",
-      "temperature": 0.7,
-      "maxTokens": 8192,
-      "id": "baidu-qianfan-kimi-k2-6",
-      "name": "百度千帆 · kimi-k2.6"
-    },
-    {
-      "provider": "openai-compatible",
-      "presetId": "baidu-qianfan",
-      "modelId": "qwen3.5-397b-a17b",
-      "baseUrl": "https://qianfan.baidubce.com/v2",
-      "apiKeyEnvVar": "BAIDU_API_KEY",
-      "temperature": 0.7,
-      "maxTokens": 8192,
-      "id": "baidu-qianfan-qwen3-5-397b-a17b",
-      "name": "百度千帆 · qwen3.5-397b-a17b"
-    },
-    {
-      "provider": "openai-compatible",
-      "presetId": "baidu-qianfan",
-      "modelId": "qwen3.5-27b",
-      "baseUrl": "https://qianfan.baidubce.com/v2",
-      "apiKeyEnvVar": "BAIDU_API_KEY",
-      "temperature": 0.7,
-      "maxTokens": 8192,
-      "id": "baidu-qianfan-qwen3-5-27b",
-      "name": "百度千帆 · qwen3.5-27b"
-    },
-    {
-      "provider": "openai-compatible",
-      "presetId": "baidu-qianfan",
       "modelId": "deepseek-v4.1-flash-1214",
-      "baseUrl": "https://qianfan.baidubce.com/v2",
+      "baseUrl": "https://qianfan.baidubce.com/v2/tokenplan/team",
       "apiKeyEnvVar": "BAIDU_API_KEY",
       "temperature": 0.7,
       "maxTokens": 8192,
       "id": "baidu-qianfan-deepseek-v4-1-flash-1214",
       "name": "百度千帆 · deepseek-v4.1-flash-1214"
-    },
-    {
-      "provider": "openai-compatible",
-      "presetId": "baidu-qianfan",
-      "modelId": "minimax-m4",
-      "baseUrl": "https://qianfan.baidubce.com/v2",
-      "apiKeyEnvVar": "BAIDU_API_KEY",
-      "temperature": 0.7,
-      "maxTokens": 8192,
-      "id": "baidu-qianfan-minimax-m4",
-      "name": "百度千帆 · minimax-m4"
     },
     {
       "provider": "openai-compatible",
@@ -304,17 +238,6 @@
       "maxTokens": 8192,
       "id": "baidu-qianfan-deepseek-v4-pro-0813",
       "name": "百度千帆 · deepseek-v4-pro-0813"
-    },
-    {
-      "provider": "openai-compatible",
-      "presetId": "custom",
-      "modelId": "deepseek-v4.1-flash-1214",
-      "baseUrl": "https://qianfan.baidubce.com/v2/tokenplan/team",
-      "apiKeyEnvVar": "BAIDU_API_KEY",
-      "temperature": 0.8,
-      "maxTokens": 8192,
-      "id": "baidu-deepseek-v41-flash-1214",
-      "name": "百度千帆 · deepseek-v4.1-flash-1214"
     }
   ],
   "providers": {
