@@ -677,7 +677,7 @@ async function startServer() {
     });
   });
 
-  // 开发面板：系统状态＋问题所在＋未决问题一次取齐（活数据；未决问题真源＝ledger/dev_issues.json）
+  // 开发面板：dev_plan.json 真源 + 活运行数据；任务状态在页上改、写回真源文件
   app.get('/api/studio/dev-board', async (_req, res) => {
     try {
       const config = await pipelineManager.loadConfig();
@@ -688,7 +688,6 @@ async function startServer() {
           ? {
               stepId: step.id,
               modelId: resolved.llm.modelId,
-              provider: resolved.llm.provider,
               temperature: resolved.temperature,
               maxTokens: resolved.maxTokens,
               thinking: resolved.thinking,
@@ -702,12 +701,8 @@ async function startServer() {
       const evidences = [];
       for (const name of runEntries) {
         try {
-          const e = JSON.parse(await fs.readFile(path.join(runsDir, name, 'evidence.json'), 'utf-8')) as {
-            run_id?: string; chapter?: string; verdict?: string; ts?: string;
-            checks?: Record<string, unknown>; diagnostics?: string[];
-          };
-          evidences.push(e);
-        } catch { /* 证据包缺失的旧 run 跳过 */ }
+          evidences.push(JSON.parse(await fs.readFile(path.join(runsDir, name, 'evidence.json'), 'utf-8')));
+        } catch { /* 旧 run 证据缺失跳过 */ }
       }
       let pendingEmergences = 0;
       try {
@@ -718,17 +713,17 @@ async function startServer() {
           !['accepted', 'rejected', 'resolved', 'closed'].includes(String(e2.status ?? 'pending').toLowerCase()),
         ).length;
       } catch { /* 无登记文件＝0 */ }
-      const issuesRaw = await fs.readFile(path.join(REPO_ROOT, PROJECT_REL, 'ledger', 'dev_issues.json'), 'utf-8').catch(() => 'null');
-      const issues = JSON.parse(issuesRaw) as { schema?: number; issues?: Array<Record<string, unknown>> } | null;
-      const openIssues = (issues?.issues ?? []).filter((i) => String(i.status ?? 'open') === 'open');
-      // 问题所在：章节非正常态＋最近证据包里的告警/失败/降级
+      let plan: Record<string, unknown> | null = null;
+      try {
+        plan = JSON.parse(await fs.readFile(path.join(REPO_ROOT, PROJECT_REL, 'ledger', 'dev_plan.json'), 'utf-8'));
+      } catch { /* 真源缺失时面板显示空态 */ }
+      // 问题所在：章节非正常态＋最近一次证据包告警（更早的证据属历史，不翻）
       const problems: Array<{ kind: string; text: string; ref?: string }> = [];
       for (const ch of runState.chapters ?? []) {
         if (ch.status === 'needs_review') problems.push({ kind: '待复核', text: `第 ${ch.chapterNum} 章：${ch.stage}`, ref: '运行状态' });
         if (ch.status === 'failed') problems.push({ kind: '机检失败', text: `第 ${ch.chapterNum} 章：rc=${ch.draftCheckRc ?? '?'}`, ref: '运行状态' });
         if (ch.status === 'paused') problems.push({ kind: '已暂停', text: `第 ${ch.chapterNum} 章：${ch.stage}`, ref: '运行状态' });
       }
-      // 只扫最近一次运行的证据包：更早的证据属已被取代的历史，翻出来全是噪音
       for (const ev of evidences.slice(0, 1)) {
         for (const d of ev.diagnostics ?? []) {
           if (d.startsWith('调用实测')) continue;
@@ -738,7 +733,8 @@ async function startServer() {
         }
       }
       res.json({
-        config: {
+        plan,
+        live: {
           activeWritingProfileId: config.activeWritingProfileId,
           profileName: profile?.name ?? '',
           mode: config.mode,
@@ -746,20 +742,44 @@ async function startServer() {
           startChapter: config.startChapter,
           endChapter: config.endChapter,
           steps,
+          lastRun: runState ? { runId: runState.runId, status: runState.status, currentStage: runState.currentStage } : null,
+          recentRuns: evidences.map((e) => ({ run_id: e.run_id, chapter: e.chapter, verdict: e.verdict, ts: e.ts })),
+          pendingEmergences,
+          problems,
         },
-        lastRun: runState
-          ? { runId: runState.runId, status: runState.status, currentStage: runState.currentStage, finishedAt: runState.finishedAt ?? null }
-          : null,
-        recentRuns: evidences.map((e) => ({
-          run_id: e.run_id, chapter: e.chapter, verdict: e.verdict, ts: e.ts, checks: e.checks,
-        })),
-        pendingEmergences,
-        problems,
-        issues: issues?.issues ?? [],
-        openIssueCount: openIssues.length,
       });
     } catch (error) {
       res.status(500).json({ ok: false, error: error instanceof Error ? error.message : '开发面板聚合失败' });
+    }
+  });
+
+  // 任务状态写回：页上下拉 → dev_plan.json（真源在 git，提交由席位收口）
+  app.post('/api/studio/dev-board/task-status', async (req, res) => {
+    try {
+      const body = req.body as { id?: string; status?: string };
+      const id = String(body.id ?? '');
+      const status = String(body.status ?? '');
+      if (!id || !status) throw new Error('缺少 id 或 status');
+      const planPath = path.join(REPO_ROOT, PROJECT_REL, 'ledger', 'dev_plan.json');
+      const plan = JSON.parse(await fs.readFile(planPath, 'utf-8')) as {
+        updatedAt?: string;
+        tasks?: Array<{ id: string; status: string; subtasks?: Array<{ id: string; status: string }> }>;
+      };
+      const LEGEND = ['待定', '进行中', '阻塞', '已完成'];
+      if (!LEGEND.includes(status)) throw new Error(`非法状态：${status}`);
+      let hit = false;
+      for (const t of plan.tasks ?? []) {
+        if (t.id === id) { t.status = status; hit = true; }
+        for (const st of t.subtasks ?? []) {
+          if (st.id === id) { st.status = status; hit = true; }
+        }
+      }
+      if (!hit) throw new Error(`未找到任务：${id}`);
+      plan.updatedAt = new Date().toISOString();
+      await fs.writeFile(planPath, `${JSON.stringify(plan, null, 2)}\n`, 'utf-8');
+      res.json({ ok: true, updatedAt: plan.updatedAt });
+    } catch (error) {
+      res.status(400).json({ ok: false, error: error instanceof Error ? error.message : '状态写回失败' });
     }
   });
 

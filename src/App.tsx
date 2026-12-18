@@ -204,7 +204,8 @@ export function App() {
         annotatedCount={annotatedCount}
       />
 
-      <main className="mx-auto max-w-[1280px] px-4 py-6 sm:px-6 sm:py-8">
+      {/* 开发面板是横移看板，要全出血宽（自带纸感背景与内边距），不走常规内容容器 */}
+      <main className={activeTab === 'dev' ? '' : 'mx-auto max-w-[1280px] px-4 py-6 sm:px-6 sm:py-8'}>
         {activeTab === 'overview' && (
           <>
             {workspaceLoading ? (
