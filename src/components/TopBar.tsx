@@ -12,6 +12,8 @@ interface TopBarProps {
 const NAV_ITEMS: Array<{ key: TabKey; label: string }> = [
   { key: 'overview', label: '项目总览' },
   { key: 'dev', label: '开发面板' },
+  { key: 'ideas', label: '想法池' },
+  { key: 'github', label: 'GitHub' },
   { key: 'studio', label: '创作工作台' },
   { key: 'characters', label: '人物档案' },
   { key: 'reader', label: '逐章审阅' },
@@ -41,7 +43,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <nav
           aria-label="主导航"
-          className="hidden items-center gap-7 md:flex"
+          className="hidden items-center gap-4 lg:flex xl:gap-6"
         >
           {NAV_ITEMS.map((item) => {
             const isActive = activeTab === item.key;
@@ -78,7 +80,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
       <nav
         aria-label="移动端主导航"
-        className="flex items-center justify-between gap-1 overflow-x-auto border-t border-slate-100 px-3 py-1.5 md:hidden"
+        className="flex items-center justify-between gap-1 overflow-x-auto border-t border-slate-100 px-3 py-1.5 lg:hidden"
       >
         {NAV_ITEMS.map((item) => {
           const isActive = activeTab === item.key;

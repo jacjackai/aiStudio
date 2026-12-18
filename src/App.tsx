@@ -9,7 +9,9 @@ import type {
 } from './types';
 import { TopBar } from './components/TopBar';
 import { OverviewPanel } from './components/OverviewPanel';
-import { DevWorkspace } from './components/DevWorkspace';
+import { DevBoardPanel } from './components/DevBoardPanel';
+import { DevIdeasPanel } from './components/DevIdeasPanel';
+import { GitHubIssuesPanel } from './components/GitHubIssuesPanel';
 import { StudioPanel } from './components/StudioPanel';
 import { CharactersPanel } from './components/CharactersPanel';
 import { ReaderPanel } from './components/ReaderPanel';
@@ -205,7 +207,7 @@ export function App() {
       />
 
       {/* 开发面板是横移看板，要全出血宽（自带纸感背景与内边距），不走常规内容容器 */}
-      <main className={activeTab === 'dev' ? '' : 'mx-auto max-w-[1280px] px-4 py-6 sm:px-6 sm:py-8'}>
+      <main className={['dev', 'ideas', 'github'].includes(activeTab) ? '' : 'mx-auto max-w-[1280px] px-4 py-6 sm:px-6 sm:py-8'}>
         {activeTab === 'overview' && (
           <>
             {workspaceLoading ? (
@@ -233,9 +235,9 @@ export function App() {
           </>
         )}
 
-        {activeTab === 'dev' && (
-          <DevWorkspace />
-        )}
+        {activeTab === 'dev' && <DevBoardPanel />}
+        {activeTab === 'ideas' && <DevIdeasPanel />}
+        {activeTab === 'github' && <GitHubIssuesPanel />}
         {activeTab === 'studio' && (
           <StudioPanel
             workspace={workspace}

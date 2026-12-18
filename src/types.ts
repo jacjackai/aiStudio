@@ -1,6 +1,8 @@
 export type TabKey =
   | 'overview'
   | 'dev'
+  | 'ideas'
+  | 'github'
   | 'studio'
   | 'characters'
   | 'reader'
@@ -331,5 +333,4 @@ export interface PipelineConfigResponse {
   runState: PipelineRunState;
   progress?: PipelineProgress;
 }
-
 
