@@ -5,6 +5,11 @@
 // verdict=WARN、ghost_reference_hits=2 —— 页面却显示「当前无告警」。这里改为按
 // 证据包的 checks 字段判（结构化、可机检），不靠诊断文本里有没有「失败」字样。
 
+// 任务状态（2026-12-18 和作者定的）：代码/产物做完还差验收＝待验证；
+// 只有验收通过才叫已完成、才进历史。阻塞保留为独立状态。
+export const TASK_STATUSES = ['待做', '在做', '待验证', '阻塞', '已完成'] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+
 export interface EvidenceProblem {
   kind: '待复核' | '机检失败';
   text: string;

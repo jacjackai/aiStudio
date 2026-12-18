@@ -23,7 +23,8 @@ import {
   resolveStepLlm,
   VALID_WORD_RANGES,
 } from './src/lib/pipelineLogic.ts';
-import { evidenceProblem, latestEvidencePerChapter } from './src/lib/devBoardLogic.ts';
+import { evidenceProblem, latestEvidencePerChapter, TASK_STATUSES } from './src/lib/devBoardLogic.ts';
+import { oneLineIssueSummary, splitIssueTag } from './src/lib/githubIssues.ts';
 import type { PipelineRunnerConfig, TargetWordRange } from './src/types.ts';
 
 const execFileAsync = promisify(execFile);
@@ -80,6 +81,8 @@ const PROJECT_REL = 'projects/001_空心纪元';
 const CONFIG_REL = `${PROJECT_REL}/ledger/pipeline_config.json`;
 const CARDS_REL = `${PROJECT_REL}/outline/章节卡`;
 const DRAFTS_REL = `${PROJECT_REL}/manuscript/第一卷`;
+const DEV_IDEAS_REL = `${PROJECT_REL}/ledger/dev_ideas.json`;
+const GITHUB_REPO = 'jacjackai/aiStudio';
 
 interface DocEntry {
   id: string;
@@ -180,6 +183,61 @@ async function listDirSafe(relDir: string): Promise<string[]> {
   } catch {
     return [];
   }
+}
+
+interface DevIdea {
+  id: string;
+  text: string;
+  createdAt: string;
+}
+
+interface DevIdeasFile {
+  schema: number;
+  updatedAt: string;
+  note: string;
+  ideas: DevIdea[];
+}
+
+function normalizeDevIdea(raw: unknown): DevIdea | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.id !== 'string' || typeof r.text !== 'string') return null;
+  return {
+    id: r.id,
+    text: r.text,
+    createdAt: typeof r.createdAt === 'string' ? r.createdAt : '',
+  };
+}
+
+async function readDevIdeasFile(): Promise<DevIdeasFile> {
+  const abs = path.join(REPO_ROOT, DEV_IDEAS_REL);
+  let raw: string;
+  try {
+    raw = await fs.readFile(abs, 'utf-8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return { schema: 1, updatedAt: '', note: '', ideas: [] };
+    }
+    throw error;
+  }
+  // JSON 坏了要让面板报错，不能静默当成「0 条想法」。
+  const parsed = JSON.parse(raw) as Partial<DevIdeasFile> & { ideas?: unknown };
+  const ideas = Array.isArray(parsed.ideas)
+    ? parsed.ideas.map(normalizeDevIdea).filter((x): x is DevIdea => x !== null)
+    : [];
+  return {
+    schema: typeof parsed.schema === 'number' ? parsed.schema : 1,
+    updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : '',
+    note: typeof parsed.note === 'string' ? parsed.note : '',
+    ideas,
+  };
+}
+
+async function writeDevIdeasFile(file: DevIdeasFile): Promise<void> {
+  const abs = path.join(REPO_ROOT, DEV_IDEAS_REL);
+  const tmp = `${abs}.tmp`;
+  await fs.writeFile(tmp, `${JSON.stringify(file, null, 2)}\n`, 'utf-8');
+  await fs.rename(tmp, abs);
 }
 
 async function startServer() {
@@ -782,8 +840,9 @@ async function startServer() {
         updatedAt?: string;
         tasks?: Array<{ id: string; status: string; subtasks?: Array<{ id: string; status: string }> }>;
       };
-      const LEGEND = ['待定', '进行中', '阻塞', '已完成'];
-      if (!LEGEND.includes(status)) throw new Error(`非法状态：${status}`);
+      if (!(TASK_STATUSES as readonly string[]).includes(status)) {
+        throw new Error(`非法状态：${status}`);
+      }
       let hit = false;
       for (const t of plan.tasks ?? []) {
         if (t.id === id) { t.status = status; hit = true; }
@@ -797,6 +856,90 @@ async function startServer() {
       res.json({ ok: true, updatedAt: plan.updatedAt });
     } catch (error) {
       res.status(400).json({ ok: false, error: error instanceof Error ? error.message : '状态写回失败' });
+    }
+  });
+
+  // 想法池：写不出「完成后是什么样」的事项先放这里，不占任务列表。
+  app.get('/api/studio/dev-ideas', async (_req, res) => {
+    try {
+      const file = await readDevIdeasFile();
+      res.json({ ok: true, updatedAt: file.updatedAt, note: file.note, ideas: file.ideas });
+    } catch (error) {
+      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : '想法池读取失败' });
+    }
+  });
+
+  app.post('/api/studio/dev-ideas', async (req, res) => {
+    try {
+      const body = req.body as { text?: unknown };
+      const text = typeof body.text === 'string' ? body.text.trim() : '';
+      if (!text) throw new Error('先写点东西再添加');
+      if (text.length > 500) throw new Error('想法先写成一句（≤500 字）');
+      const file = await readDevIdeasFile();
+      const maxSeq = file.ideas.reduce((max, item) => {
+        const m = /(\d+)$/.exec(item.id);
+        return m ? Math.max(max, Number(m[1])) : max;
+      }, 0);
+      const now = new Date().toISOString();
+      const idea: DevIdea = {
+        id: `ID-${String(maxSeq + 1).padStart(3, '0')}`,
+        text,
+        createdAt: now,
+      };
+      await writeDevIdeasFile({ ...file, updatedAt: now, ideas: [...file.ideas, idea] });
+      res.status(201).json({ ok: true, idea, updatedAt: now });
+    } catch (error) {
+      res.status(400).json({ ok: false, error: error instanceof Error ? error.message : '想法添加失败' });
+    }
+  });
+
+  // GitHub 消息站（只读）：open issue 数量 + 每条一句话描述 + 原文链接。
+  // 失败返回 502，页面必须显示「读取失败」而不是「0 条」。
+  app.get('/api/studio/github-issues', async (_req, res) => {
+    try {
+      const { stdout } = await execFileAsync(
+        'gh',
+        [
+          'issue', 'list', '--repo', GITHUB_REPO, '--state', 'open', '--limit', '200',
+          '--json', 'number,title,body,url,labels,updatedAt,createdAt,comments',
+        ],
+        { timeout: 20_000, maxBuffer: 16 * 1024 * 1024 },
+      );
+      const raw = JSON.parse(stdout) as Array<{
+        number?: number;
+        title?: string;
+        body?: string | null;
+        url?: string;
+        labels?: Array<{ name?: string }>;
+        updatedAt?: string;
+        createdAt?: string;
+        comments?: unknown[];
+      }>;
+      if (!Array.isArray(raw)) throw new Error('gh 返回不是数组');
+      const issues = raw.map((it) => {
+        const parts = splitIssueTag(String(it.title ?? ''));
+        return {
+          number: Number(it.number ?? 0),
+          tag: parts.tag,
+          title: parts.title,
+          summary: oneLineIssueSummary(it.body),
+          url: String(it.url ?? ''),
+          labels: (it.labels ?? []).map((l) => String(l.name ?? '')).filter(Boolean),
+          comments: Array.isArray(it.comments) ? it.comments.length : 0,
+          updatedAt: String(it.updatedAt ?? ''),
+          createdAt: String(it.createdAt ?? ''),
+        };
+      });
+      res.json({
+        ok: true,
+        repo: GITHUB_REPO,
+        fetchedAt: new Date().toISOString(),
+        count: issues.length,
+        issues,
+      });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      res.status(502).json({ ok: false, error: `读取 GitHub open issues 失败：${msg.slice(0, 300)}` });
     }
   });
 

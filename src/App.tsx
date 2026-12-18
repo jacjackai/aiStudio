@@ -9,7 +9,7 @@ import type {
 } from './types';
 import { TopBar } from './components/TopBar';
 import { OverviewPanel } from './components/OverviewPanel';
-import { DevBoardPanel } from './components/DevBoardPanel';
+import { DevWorkspace } from './components/DevWorkspace';
 import { StudioPanel } from './components/StudioPanel';
 import { CharactersPanel } from './components/CharactersPanel';
 import { ReaderPanel } from './components/ReaderPanel';
@@ -234,7 +234,7 @@ export function App() {
         )}
 
         {activeTab === 'dev' && (
-          <DevBoardPanel />
+          <DevWorkspace />
         )}
         {activeTab === 'studio' && (
           <StudioPanel

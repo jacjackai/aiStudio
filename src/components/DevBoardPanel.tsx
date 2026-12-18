@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { formatLocalDateTime } from '../lib/devBoardLogic';
+import { formatLocalDateTime, TASK_STATUSES } from '../lib/devBoardLogic';
 
 // 开发面板：横移看板（皮骨均对标元枢企划书页）。
 // 骨＝七区块（Overview/Tasks/Principles/Framework/QC/Plan/Risks）＋两级任务树＋状态图例＋页上改状态；
@@ -10,12 +10,16 @@ interface SubTask {
   title: string;
   detail: string;
   status: string;
+  kind?: string;
+  doneWhen?: string;
 }
 interface PlanTask {
   id: string;
   title: string;
   status: string;
   detail: string;
+  kind?: string;
+  doneWhen?: string;
   subtasks?: SubTask[];
 }
 interface PlanData {
@@ -65,7 +69,6 @@ interface DevBoardData {
   };
 }
 
-const STATUS_OPTIONS = ['待定', '进行中', '阻塞', '已完成'];
 const PAPER = '#f5f5f3';
 const MODE_LABEL: Record<string, string> = {
   full: '全闭环',
@@ -81,8 +84,9 @@ const THINKING_LABEL: Record<string, string> = {
 
 function StatusPill({ status }: { status: string }) {
   const map: Record<string, string> = {
-    待定: 'background:#f1f1ee;color:#5d5e63;',
-    进行中: 'background:#e3edef;color:#3a6570;',
+    待做: 'background:#f1f1ee;color:#5d5e63;',
+    在做: 'background:#e3edef;color:#3a6570;',
+    待验证: 'background:#eef0fb;color:#3f4f9a;',
     阻塞: 'background:#fdf0e7;color:#a35418;',
     已完成: 'background:#e7f0e7;color:#2e6b3a;',
     PASS: 'background:#e7f0e7;color:#2e6b3a;',
@@ -137,7 +141,7 @@ function StatusSelect({
         cursor: 'pointer',
       }}
     >
-      {STATUS_OPTIONS.map((s) => (
+      {TASK_STATUSES.map((s) => (
         <option key={s} value={s}>
           {s}
         </option>
@@ -214,6 +218,7 @@ export const DevBoardPanel: React.FC = () => {
   const [data, setData] = useState<DevBoardData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [writeErr, setWriteErr] = useState<string | null>(null);
+  const [taskView, setTaskView] = useState<'active' | 'history'>('active');
   const boardRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
@@ -292,8 +297,9 @@ export const DevBoardPanel: React.FC = () => {
     const live = data?.live;
     const problems = live?.problems ?? [];
     return {
-      未决任务: all.filter((t) => t.status === '待定').length,
-      进行中: all.filter((t) => t.status === '进行中').length,
+      待做: all.filter((t) => t.status === '待做').length,
+      在做: all.filter((t) => t.status === '在做').length,
+      待验证: all.filter((t) => t.status === '待验证').length,
       阻塞: all.filter((t) => t.status === '阻塞').length,
       已完成: all.filter((t) => t.status === '已完成').length,
       待复核章: problems.filter((p) => p.kind === '待复核').length,
@@ -322,6 +328,81 @@ export const DevBoardPanel: React.FC = () => {
 
   const plan = data.plan;
   const live = data.live;
+  // 主列表只放未完成：已完成的整块移进「历史」；子任务完成的不再挂在父任务下面。
+  const activeTasks = plan.tasks
+    .filter((task) => task.status !== '已完成')
+    .map((task) => {
+      const subs = task.subtasks ?? [];
+      return {
+        ...task,
+        subtasks: subs.filter((st) => st.status !== '已完成'),
+        doneSubtaskCount: subs.filter((st) => st.status === '已完成').length,
+      };
+    });
+  const historyTasks = plan.tasks.filter((task) => task.status === '已完成');
+  const historySubtasks = plan.tasks
+    .filter((task) => task.status !== '已完成')
+    .flatMap((task) =>
+      (task.subtasks ?? [])
+        .filter((st) => st.status === '已完成')
+        .map((st) => ({ parent: task, sub: st })),
+    );
+  const historyCount = historyTasks.length + historySubtasks.length;
+  const taskCounts = {
+    active: activeTasks.reduce((n, task) => n + 1 + (task.subtasks?.length ?? 0), 0),
+    history: historyCount,
+  };
+
+  const renderTaskCard = (task: PlanTask & { doneSubtaskCount?: number }) => (
+    <div key={task.id} className="ydb-list" style={{ boxShadow: 'none', border: '1px solid #e1e1dd', padding: 18, marginTop: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <span style={{ fontFamily: 'monospace', fontSize: 12, color: '#5d5e63' }}>{task.id}</span>
+        {task.kind ? (
+          <span style={{ fontSize: 11, color: '#8a8b90', border: '1px solid #e1e1dd', borderRadius: 4, padding: '1px 5px' }}>
+            {task.kind}
+          </span>
+        ) : null}
+        <strong style={{ fontSize: 14, color: '#17181b', flex: 1 }}>{task.title}</strong>
+        <StatusSelect id={task.id} status={task.status} onWrite={writeStatus} />
+      </div>
+      <p style={{ marginTop: 8, fontSize: 12, color: '#5d5e63' }}>{task.detail}</p>
+      {task.doneWhen ? (
+        <p style={{ marginTop: 4, fontSize: 12, color: '#2c2d31' }}>
+          <strong>完成标准：</strong>
+          {task.doneWhen}
+        </p>
+      ) : null}
+      {(task.subtasks ?? []).map((st) => (
+        <div
+          key={st.id}
+          style={{ marginLeft: 28, marginTop: 10, padding: 14, background: '#f9f9f7', borderRadius: 10 }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span style={{ fontFamily: 'monospace', fontSize: 12, color: '#5d5e63' }}>{st.id}</span>
+            {st.kind ? (
+              <span style={{ fontSize: 11, color: '#8a8b90', border: '1px solid #e1e1dd', borderRadius: 4, padding: '1px 5px' }}>
+                {st.kind}
+              </span>
+            ) : null}
+            <span style={{ fontSize: 13, color: '#17181b', flex: 1 }}>{st.title}</span>
+            <StatusSelect id={st.id} status={st.status} onWrite={writeStatus} />
+          </div>
+          <p style={{ marginTop: 6, fontSize: 12, color: '#5d5e63' }}>{st.detail}</p>
+          {st.doneWhen ? (
+            <p style={{ marginTop: 4, fontSize: 12, color: '#2c2d31' }}>
+              <strong>完成标准：</strong>
+              {st.doneWhen}
+            </p>
+          ) : null}
+        </div>
+      ))}
+      {task.doneSubtaskCount ? (
+        <p style={{ marginTop: 10, fontSize: 12, color: '#2e6b3a' }}>
+          ✓ 已有 {task.doneSubtaskCount} 个子任务完成，已收进「历史」。
+        </p>
+      ) : null}
+    </div>
+  );
 
   return (
     <div className="ydb-root">
@@ -330,14 +411,14 @@ export const DevBoardPanel: React.FC = () => {
         .ydb-board { display: flex; gap: 24px; overflow-x: auto; padding: 24px 17.5vw 40px; align-items: flex-start; scroll-snap-type: x mandatory; }
         .ydb-col { flex: 0 0 65vw; display: flex; flex-direction: column; gap: 24px; scroll-snap-align: center; }
         .ydb-list { background: #fff; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.08); padding: 24px; }
-        .ydb-counters { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+        .ydb-counters { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 12px; }
         .ydb-list h4 { margin: 0 0 10px; font-size: 14px; font-weight: 700; color: #17181b; }
         .ydb-list p { margin: 0 0 8px; font-size: 13px; line-height: 1.7; color: #2c2d31; }
         .ydb-table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
         .ydb-table th { border-bottom: 1px solid #e1e1dd; padding: 6px 8px; color: #5d5e63; font-weight: 600; white-space: nowrap; }
         .ydb-table td { border-bottom: 1px solid #ebebe8; padding: 8px; vertical-align: top; color: #2c2d31; line-height: 1.6; }
         .ydb-hint { position: fixed; top: 60px; left: 50%; transform: translateX(-50%); z-index: 40; background: #17181b; color: #f5f5f3; padding: 6px 14px; border-radius: 999px; font-size: 12px; }
-        @media (max-width: 900px) { .ydb-counters { grid-template-columns: repeat(3, minmax(0, 1fr)); } .ydb-col { flex-basis: 88vw; } .ydb-board { padding: 24px 5vw 40px; } }
+        @media (max-width: 900px) { .ydb-counters { grid-template-columns: repeat(4, minmax(0, 1fr)); } .ydb-col { flex-basis: 88vw; } .ydb-board { padding: 24px 5vw 40px; } }
       `}</style>
       <div className="ydb-hint">左右滑动或按 ← → 翻看板 · 任务状态可直接改（写回 ledger/dev_plan.json）</div>
 
@@ -414,33 +495,75 @@ export const DevBoardPanel: React.FC = () => {
         {/* 02 Tasks */}
         <div className="ydb-col">
           <ColumnCard>
-            <ColumnHead num="02" en="Tasks" title="任务树" />
-            <p style={{ color: '#5d5e63', fontSize: 12 }}>
-              状态在页上直接改，写回真源 ledger/dev_plan.json（git 提交由席位收口）。
-            </p>
-            {plan.tasks.map((task) => (
-              <div key={task.id} className="ydb-list" style={{ boxShadow: 'none', border: '1px solid #e1e1dd', padding: 18, marginTop: 12 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <span style={{ fontFamily: 'monospace', fontSize: 12, color: '#5d5e63' }}>{task.id}</span>
-                  <strong style={{ fontSize: 14, color: '#17181b', flex: 1 }}>{task.title}</strong>
-                  <StatusSelect id={task.id} status={task.status} onWrite={writeStatus} />
-                </div>
-                <p style={{ marginTop: 8, fontSize: 12, color: '#5d5e63' }}>{task.detail}</p>
-                {(task.subtasks ?? []).map((st) => (
-                  <div
-                    key={st.id}
-                    style={{ marginLeft: 28, marginTop: 10, padding: 14, background: '#f9f9f7', borderRadius: 10 }}
+            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
+              <ColumnHead num="02" en="Tasks" title="任务树" />
+              <div
+                role="tablist"
+                aria-label="任务范围"
+                style={{ display: 'inline-flex', gap: 4, padding: 3, background: '#f5f5f3', borderRadius: 9, border: '1px solid #e1e1dd', flexShrink: 0 }}
+              >
+                {([
+                  { key: 'active' as const, label: `未完成 ${taskCounts.active}` },
+                  { key: 'history' as const, label: `历史 ${taskCounts.history}` },
+                ]).map((it) => (
+                  <button
+                    key={it.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={taskView === it.key}
+                    onClick={() => setTaskView(it.key)}
+                    style={{
+                      cursor: 'pointer',
+                      border: 'none',
+                      borderRadius: 6,
+                      padding: '5px 10px',
+                      fontSize: 12,
+                      fontWeight: 600,
+                      background: taskView === it.key ? '#17181b' : 'transparent',
+                      color: taskView === it.key ? '#fff' : '#5d5e63',
+                    }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      <span style={{ fontFamily: 'monospace', fontSize: 12, color: '#5d5e63' }}>{st.id}</span>
-                      <span style={{ fontSize: 13, color: '#17181b', flex: 1 }}>{st.title}</span>
-                      <StatusSelect id={st.id} status={st.status} onWrite={writeStatus} />
-                    </div>
-                    <p style={{ marginTop: 6, fontSize: 12, color: '#5d5e63' }}>{st.detail}</p>
-                  </div>
+                    {it.label}
+                  </button>
                 ))}
               </div>
-            ))}
+            </div>
+            <p style={{ color: '#5d5e63', fontSize: 12 }}>
+              状态在页上直接改，写回真源 ledger/dev_plan.json。待验证＝代码/产物已出、还差验收；只有「已完成」才进历史。
+            </p>
+            {taskView === 'active' ? (
+              activeTasks.length === 0 ? (
+                <p style={{ color: '#5d5e63', fontSize: 13 }}>没有未完成任务。</p>
+              ) : (
+                activeTasks.map(renderTaskCard)
+              )
+            ) : historyCount === 0 ? (
+              <p style={{ color: '#5d5e63', fontSize: 13 }}>还没有已完成任务。验收通过后，把状态改成「已完成」就会收进这里。</p>
+            ) : (
+              <>
+                {historyTasks.map(renderTaskCard)}
+                {historySubtasks.length > 0 ? (
+                  <p style={{ marginTop: 16, fontSize: 12, color: '#5d5e63' }}>已完成子任务</p>
+                ) : null}
+                {historySubtasks.map(({ parent, sub }) => (
+                  <div
+                    key={sub.id}
+                    className="ydb-list"
+                    style={{ boxShadow: 'none', border: '1px solid #e1e1dd', padding: 18, marginTop: 12 }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <span style={{ fontFamily: 'monospace', fontSize: 12, color: '#5d5e63' }}>{sub.id}</span>
+                      <span style={{ fontSize: 13, color: '#17181b', flex: 1 }}>{sub.title}</span>
+                      <StatusSelect id={sub.id} status={sub.status} onWrite={writeStatus} />
+                    </div>
+                    <p style={{ marginTop: 6, fontSize: 12, color: '#5d5e63' }}>{sub.detail}</p>
+                    <p style={{ marginTop: 4, fontSize: 11, color: '#8a8b90' }}>
+                      {parent.id} {parent.title}
+                    </p>
+                  </div>
+                ))}
+              </>
+            )}
             {writeErr ? <p style={{ color: '#a83a2a', fontSize: 13 }}>写回失败：{writeErr}</p> : null}
           </ColumnCard>
         </div>

@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "updatedAt": "2026-12-18T06:17:59.193Z",
+  "updatedAt": "2026-12-18T09:52:53.431Z",
   "overview": {
     "purpose": "跟踪写作系统的模型阵容、机检纪律、验收遗留与开发里程碑——让作者随时知道开发到哪、问题在哪。",
     "scope": "流水线执行器（40 步）、六道机检、双档模型阵容、审校台账、三席协作通道。",
@@ -8,126 +8,162 @@
   },
   "statusLegend": [
     {
-      "status": "待定",
-      "meaning": "尚未决策"
+      "status": "待做",
+      "meaning": "还没开始"
     },
     {
-      "status": "进行中",
-      "meaning": "正在执行"
+      "status": "在做",
+      "meaning": "正在做"
+    },
+    {
+      "status": "待验证",
+      "meaning": "代码/产物已出，还差验收"
     },
     {
       "status": "阻塞",
-      "meaning": "需先解决前置问题"
+      "meaning": "被前置问题卡住"
     },
     {
       "status": "已完成",
-      "meaning": "已交付并验收"
+      "meaning": "已验收，收进历史"
     }
   ],
   "tasks": [
     {
       "id": "M1",
       "title": "第 16 章定稿",
-      "status": "进行中",
+      "status": "在做",
       "detail": "三版并存于 .history 可对照；定稿后未选版本清理。交付物＝定稿正文＋台账归档；验收＝作者亲读认可、状态转 done。",
       "subtasks": [
         {
           "id": "M1.1",
           "title": "三版对读（5.4／agnes／千帆）",
           "detail": "5.4 版 3424 字（作者否决）；agnes 版 2534 字（PASS 但欠软目标）；千帆 deepseek-v4.1-flash-1214 版 3717 字（达标带内、盲审 PASS）。",
-          "status": "进行中"
+          "status": "在做",
+          "kind": "决策",
+          "doneWhen": "选定一版（写明理由），或明确给出都不选的结论。"
         },
         {
           "id": "M1.2",
           "title": "千帆版定点返修（若选千帆版）",
           "detail": "好静/陈好静称呼统一两处；「 K-11 」夹空格排版；跨章重演 7.6% 压一压。",
-          "status": "待定"
+          "status": "待做",
+          "kind": "开发",
+          "doneWhen": "3 处点名问题修完并复检通过（未选千帆版则本条作废）。"
         },
         {
           "id": "M1.3",
           "title": "定稿提交归档",
           "detail": "正文＋台账＋STATUS.md 更新提交推送；未选版本清理出 .history。",
-          "status": "待定"
+          "status": "待做",
+          "kind": "交付",
+          "doneWhen": "定稿正文＋台账＋STATUS.md 已提交并推送；未选版本已清理。"
         }
-      ]
+      ],
+      "kind": "决策",
+      "doneWhen": "第 16 章选定唯一版本为定稿，正文、台账、STATUS.md 已同步并提交。"
     },
     {
       "id": "M2",
       "title": "写手阵容定型",
-      "status": "进行中",
+      "status": "在做",
       "detail": "交付物＝默认档决策＋补测结论；验收＝作者点头后写入方案与本文档。",
       "subtasks": [
         {
           "id": "M2.1",
           "title": "写手默认档决策",
           "detail": "质量档（5.4 执笔）被否，速度档恢复默认；是否长期固定、或引入千帆 deepseek 作第三写手，前置＝M1。",
-          "status": "阻塞"
+          "status": "阻塞",
+          "kind": "决策",
+          "doneWhen": "写下默认档的最终选择（含是否引入千帆）并落档。"
         },
         {
           "id": "M2.2",
           "title": "修卡模型补测定型",
           "detail": "card-revise（agnes MEDIUM）仅 1 次样本；补测格式边界/人物物件归属/节拍承接，对比 glm-5.4 关推理修卡。",
-          "status": "待定"
+          "status": "待做",
+          "kind": "验证",
+          "doneWhen": "补测覆盖三类卡型，并写出修卡模型档的选型结论。"
         },
         {
           "id": "M2.3",
           "title": "state-change 开 MEDIUM 对照",
           "detail": "写手席独立建议状态变化步骤开中档推理（七类归因跨四源）；一次受控对照后定。",
-          "status": "待定"
+          "status": "待做",
+          "kind": "验证",
+          "doneWhen": "完成一次受控对照，写下 state-change 开/不开 MEDIUM 的结论。"
         },
         {
           "id": "M2.4",
           "title": "千帆写手评估结论",
           "detail": "deepseek-v4.1-flash-1214 首稿 3717 字达标带内、盲审 PASS、444s/12.6 万令牌；等作者定稿结论一并落档。",
-          "status": "进行中"
+          "status": "在做",
+          "kind": "决策",
+          "doneWhen": "千帆写手评估结论落档。"
         }
-      ]
+      ],
+      "kind": "决策",
+      "doneWhen": "写手默认档与补测结论写入方案，作者点头。"
     },
     {
       "id": "M3",
       "title": "系统收口",
-      "status": "进行中",
+      "status": "在做",
       "detail": "验收轮与看门狗暴露的工具债与观测缺口；交付物＝逐项关闭的提交；验收＝回归全绿。",
       "subtasks": [
         {
           "id": "M3.1",
           "title": "gh51_watch 标记判据修复",
           "detail": "票面看门狗按评论首行席位标记判新，GPT 判词不带标记永远打不响；改「非本席标记即报新」或与写手席约定发帖首行带标记。",
-          "status": "待定"
+          "status": "待做",
+          "kind": "开发",
+          "doneWhen": "gh51_watch 能发现写手席判词（有测试用例）。"
         },
         {
           "id": "M3.2",
           "title": "文本完整性机检边界收紧",
           "detail": "R1 插入串限 1–20 字符；R4 拉丁词限 2–25；R2 负样本语料窄；R5 只认 U+FFFD。真实语料暴露误报/漏报再立项。",
-          "status": "待定"
+          "status": "待做",
+          "kind": "观察",
+          "doneWhen": "真实语料出现误报/漏报后，修订规则＋复现用例并有测试。"
         },
         {
           "id": "M3.3",
           "title": "逐调用步骤名进证据包",
           "detail": "调用实测（耗时/令牌）已落诊断但未标注所属步骤，只能按大小推断；给 callStep 加 stepId 后证据包可直接归因。",
-          "status": "待定"
+          "status": "待做",
+          "kind": "开发",
+          "doneWhen": "证据包每条调用实测带 stepId，可直接按步骤归因。"
         },
         {
           "id": "M3.4",
           "title": "运行态落盘续跑",
           "detail": "运行状态只在服务进程内存，重启即失（本轮「上次运行：无记录」即此边界）；落盘＋断点续跑。",
-          "status": "待定"
+          "status": "待做",
+          "kind": "开发",
+          "doneWhen": "运行状态落盘，重启后能从上次步骤续跑（有恢复测试）。"
         }
-      ]
+      ],
+      "kind": "开发",
+      "doneWhen": "逐项关闭并提交，回归全绿。"
     },
     {
       "id": "M4",
       "title": "连写常态化",
-      "status": "待定",
+      "status": "待做",
       "detail": "交付物＝第 17 章起按定型阵容连写；验收＝机检全过＋作者验收。前置＝M1、M2。",
       "subtasks": [
         {
           "id": "M4.1",
           "title": "第 17 章（卷二开卷）",
           "detail": "前置＝M1 定稿；按定型阵容连写，开发面板盯状态。",
-          "status": "待定"
+          "status": "待做",
+          "kind": "创作",
+          "doneWhen": "第 17 章按卡写完，机检全过并通过作者验收。"
         }
-      ]
+      ],
+      "kind": "创作",
+      "doneWhen": "第 17 章起按定型阵容连写，机检全过＋作者验收。"
     }
   ],
   "principles": [
@@ -270,19 +306,19 @@
         "id": "MV-2",
         "deliverable": "第 16 章定稿",
         "acceptance": "作者亲读认可＋章节状态 done＋提交归档",
-        "status": "进行中"
+        "status": "在做"
       },
       {
         "id": "MV-3",
         "deliverable": "写手阵容定型",
         "acceptance": "默认档＋补测结论写入方案与本文件",
-        "status": "待定"
+        "status": "待做"
       },
       {
         "id": "MV-4",
         "deliverable": "连写常态化",
         "acceptance": "第 17 章起连写机检全过＋作者验收",
-        "status": "待定"
+        "status": "待做"
       }
     ]
   },
