@@ -895,8 +895,8 @@ export class ServerPipelineManager {
       await new Promise((r) => setTimeout(r, 2000));
     }
     // 稳定判定之后、读稿之前再查一次停止：停止请求可能恰好落在上一轮取消检查之后、stat 返回之前。
-    // 这是「停止优先于交稿」的最后一道闸——稿件一经读入就算本章交了稿，之后才到的停止按既有规矩办：
-    // 本章跑完、下一章不再开始（与 API 路径同粒度）。
+    // 这是「停止优先于交稿」的最后一道闸——一旦开始读取稿件，本步骤就按已交稿处理，此后才到的停止
+    // 按既有规矩办：本章跑完、下一章不再开始（与 API 路径同粒度）。
     this.throwIfWebWaitCancelled(chapterNum, call.stepId);
 
     const raw = await fs.readFile(this.abs(responsePath), 'utf-8');
