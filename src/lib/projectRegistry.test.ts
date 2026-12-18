@@ -50,7 +50,7 @@ test('只发现一层合规目录且配置文件必须存在；项目按编号�
     await addProject(repoRoot, 'README.md');
     await mkdir(join(repoRoot, 'projects'), { recursive: true });
     await writeFile(join(repoRoot, 'projects', '004_普通文件'), 'not a directory', 'utf8');
-    await addProject(repoRoot, '005_嵌套无关');
+    await addProject(repoRoot, '005_嵌套无关', false);
     await writeFile(
       join(repoRoot, 'projects', '005_嵌套无关', 'nested.txt'),
       'not a project config',
