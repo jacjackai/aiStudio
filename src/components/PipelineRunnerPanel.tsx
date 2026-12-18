@@ -117,7 +117,7 @@ function buildChapterSteps(ch: ChapterRunRecord): ChapterStepItem[] {
     },
     {
       key: 'gate',
-      label: '卡检闸门（常量预填＋三道）',
+      label: '卡检闸门（常量预填＋四道）',
       matched: stage.includes('卡检') || stage.includes('复核'),
       ok: cardChecked && cardOk,
       hasResult: cardChecked,

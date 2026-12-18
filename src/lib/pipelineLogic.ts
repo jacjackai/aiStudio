@@ -2353,7 +2353,7 @@ export const PIPELINE_STAGE_STEPS: PipelineStepDescriptor[] = [
   { no: 13, stage: 'card', title: '提取已接受事实并构建提示词', detail: '提取 priorFactIds、近几章脉络与在场人物卡全文并组装出卡提示词', actorKey: 'code', actorLabel: '代码' },
   { no: 14, stage: 'card', title: '生成章节卡', detail: '按提示词生成卡面', actorKey: 'model', actorLabel: '规划模型', stepId: 'card-generate' },
   { no: 15, stage: 'card', title: '写入章节卡文件', detail: '把生成结果写回章节卡', actorKey: 'code', actorLabel: '代码' },
-  { no: 16, stage: 'card', title: '卡面定型与第一轮卡检', detail: '填常量、同步回避词、登记 planning_state，再跑三道卡检（dispatch 结构／deps 依赖／keywords 回避词）；未过不写正文', actorKey: 'check', actorLabel: '机检' },
+  { no: 16, stage: 'card', title: '卡面定型与第一轮卡检', detail: '填常量、同步回避词、登记 planning_state，再跑四道卡检（dispatch 结构／deps 依赖／keywords 回避词／cast 出场点名自洽）；未过不写正文', actorKey: 'check', actorLabel: '机检' },
   { no: 17, stage: 'card', title: '卡面自省六项', detail: '五问 + 单章单 POV', actorKey: 'model', actorLabel: '规划模型', stepId: 'card-self-review', other: '仅本轮出卡时执行（按卡写正文沿用现有卡，不重跑）' },
   { no: 18, stage: 'card', title: '按自省结果修订章节卡', detail: 'needsRevise 时修订并写回', actorKey: 'model', actorLabel: '规划模型', stepId: 'card-revise', other: '仅自省判定 needsRevise 时执行' },
   { no: 19, stage: 'card', title: '第二轮卡检', detail: '修订后重跑卡检；仍未过＝卡面闸门拦停待复核', actorKey: 'check', actorLabel: '机检', other: '仅修订后执行' },

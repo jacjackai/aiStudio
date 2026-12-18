@@ -57,9 +57,11 @@ import {
 import {
   ARC_CHECKPOINT_QUESTIONS,
   evaluateArcCheckpoint,
+  extractAbsentCharacters,
   extractPresentCharacters,
   parseVolumeOneBeats,
   stripAsciiWs,
+  summarizeCardCast,
 } from './studioRules.ts';
 
 const execFileAsync = promisify(execFile);
@@ -950,16 +952,8 @@ export class ServerPipelineManager {
     ]);
     const cardMarkdown = await fs.readFile(this.abs(cardRel), 'utf-8');
 
-    // Sync absent keywords file from ## 出场
-    const absentMatches: string[] = [];
-    const absentLine = cardMarkdown
-      .split(/\r?\n/)
-      .find((l) => l.includes('不出场'));
-    if (absentLine) {
-      for (const name of allCharacterNames) {
-        if (absentLine.includes(name)) absentMatches.push(name);
-      }
-    }
+    // Sync absent keywords file from ## 出场（扫全部「不出场」点名行——此前只认第一行，多行声明会漏禁）
+    const absentMatches = extractAbsentCharacters(cardMarkdown, allCharacterNames);
     await fs.mkdir(path.dirname(this.abs(kwRel)), { recursive: true });
     await fs.writeFile(
       this.abs(kwRel),
@@ -992,8 +986,23 @@ export class ServerPipelineManager {
       kwRel,
     ]);
 
-    const worstRc = Math.max(dispatchRes.exitCode, depsRes.exitCode, kwRes.exitCode);
-    const note = `卡检（常量预填＋三道）：dispatch=${dispatchRes.exitCode}, deps=${depsRes.exitCode}, keywords=${kwRes.exitCode}`;
+    // 第四道（纯代码）：出场点名自洽——声明不出场的人被同时提取为在场＝卡面自相矛盾，拦下不写
+    const cast = summarizeCardCast(cardMarkdown, allCharacterNames);
+    const castRc = cast.conflicts.length > 0 ? 2 : 0;
+    const castNote =
+      cast.conflicts.length > 0
+        ? `出场点名冲突：${cast.conflicts.join('、')}（既列在场行又声明不出场）`
+        : cast.present.length === 0
+          ? '出场段未点名任何在册人物（写手档案将走兜底，只记不拦）'
+          : `在场 ${cast.present.length} 人／回避 ${cast.absent.length} 人`;
+
+    const worstRc = Math.max(
+      dispatchRes.exitCode,
+      depsRes.exitCode,
+      kwRes.exitCode,
+      castRc,
+    );
+    const note = `卡检（常量预填＋四道）：dispatch=${dispatchRes.exitCode}, deps=${depsRes.exitCode}, keywords=${kwRes.exitCode}, cast=${castRc}（${castNote}）`;
     return { rc: worstRc, cardMarkdown, summaryNote: note };
   }
 
@@ -1472,7 +1481,7 @@ export class ServerPipelineManager {
           cardMarkdown = secondCheck.cardMarkdown;
           cardCheckRc = secondCheck.rc;
           cardRevised = true;
-          const checkIdx = diagnosticNotes.findIndex((d) => d.startsWith('卡检（常量预填＋三道）：'));
+          const checkIdx = diagnosticNotes.findIndex((d) => d.startsWith('卡检（常量预填＋四道）：'));
           if (checkIdx !== -1) {
             diagnosticNotes[checkIdx] = secondCheck.summaryNote;
           }
@@ -1498,7 +1507,7 @@ export class ServerPipelineManager {
       // 卡面闸门：卡检未过＝把问题拦住，不带着坏卡写正文（新出的卡与已有的卡一视同仁）
       if (cardCheckRc !== undefined && cardCheckRc !== 0 && config.mode !== 'card-only') {
         const checkNote =
-          diagnosticNotes.find((d) => d.startsWith('卡检（常量预填＋三道）：'))?.replace('卡检（常量预填＋三道）：', '') ?? '';
+          diagnosticNotes.find((d) => d.startsWith('卡检（常量预填＋四道）：'))?.replace('卡检（常量预填＋四道）：', '') ?? '';
         const rework = config.mode === 'draft-only'
           ? '请先修正卡面，再点启动＝重新验卡后继续写；或切到「全闭环」让模型重新出卡返工。'
           : '复核修正卡面后：执行模式切到「按卡写正文」再点启动＝重新验卡通过后继续写；保持全闭环重新启动＝让模型重新出卡返工。';

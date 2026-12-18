@@ -210,21 +210,65 @@ export function lintChapterCard(
   };
 }
 
+// 「某某不出场」点名行（出卡模板规范行式，与 check_keywords_vs_card.py 口径一致）
+const CARD_ABSENCE_RE = /不出场/;
+
+function cardCastLines(cardMarkdown: string): string[] {
+  const m = cardMarkdown.match(/##\s+出场[\s\S]*?(?=\n##\s+|$)/);
+  const sectionText = m ? m[0] : cardMarkdown;
+  return sectionText.split(/\r?\n/);
+}
+
+function castLineMentions(line: string, name: string): boolean {
+  const clean = name.replace(/[“”「」]/g, '');
+  return line.includes(name) || (clean !== '' && line.includes(clean));
+}
+
 export function extractPresentCharacters(
   cardMarkdown: string,
   characterNames: string[],
 ): string[] {
-  const m = cardMarkdown.match(/##\s+出场[\s\S]*?(?=\n##\s+|$)/);
-  const sectionText = m ? m[0] : cardMarkdown;
+  const lines = cardCastLines(cardMarkdown);
   const matched: string[] = [];
 
   for (const name of characterNames) {
-    const clean = name.replace(/[“”「」]/g, '');
-    if (sectionText.includes(name) || (clean && sectionText.includes(clean))) {
+    // 只有出现在普通出场行才算在场；「某某不出场」点名行不算（此前子串匹配会把不出场声明也当成在场）
+    if (lines.some((l) => castLineMentions(l, name) && !CARD_ABSENCE_RE.test(l))) {
       matched.push(name);
     }
   }
   return matched;
+}
+
+export function extractAbsentCharacters(
+  cardMarkdown: string,
+  characterNames: string[],
+): string[] {
+  const lines = cardCastLines(cardMarkdown);
+  const matched: string[] = [];
+
+  for (const name of characterNames) {
+    if (lines.some((l) => castLineMentions(l, name) && CARD_ABSENCE_RE.test(l))) {
+      matched.push(name);
+    }
+  }
+  return matched;
+}
+
+// 卡检第四道（出场点名自洽）：声明不出场的人不得同时被提取为在场——
+// 卡面自相矛盾即冲突；提取器若退化忽略「不出场」行，这里当场抓住（回归即拦）
+export function summarizeCardCast(
+  cardMarkdown: string,
+  characterNames: string[],
+): { present: string[]; absent: string[]; conflicts: string[] } {
+  const present = extractPresentCharacters(cardMarkdown, characterNames);
+  const absent = extractAbsentCharacters(cardMarkdown, characterNames);
+  const presentSet = new Set(present);
+  return {
+    present,
+    absent,
+    conflicts: absent.filter((n) => presentSet.has(n)),
+  };
 }
 
 export function buildChapterCardFromBeats(params: {

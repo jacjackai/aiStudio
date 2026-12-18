@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   buildChapterCardFromBeats,
   evaluateArcCheckpoint,
+  extractAbsentCharacters,
+  summarizeCardCast,
   extractPresentCharacters,
   lintChapterCard,
   lintChapterDraft,
@@ -80,6 +82,72 @@ test('buildChapterCardFromBeats generates v2 card and lintChapterCard validates 
   assert.equal(lint.forbidHitsOutsideRedline.length, 0);
   const present = extractPresentCharacters(card, ['孙可可', '梅姨', '宋也']);
   assert.deepEqual(present, ['孙可可', '梅姨']);
+});
+
+test('extractPresentCharacters 只认普通出场行，extractAbsentCharacters 收齐全部「不出场」点名行', () => {
+  // 真实卡形（第 16 章同款）：多行不出场声明——旧子串匹配会把「某某不出场」也当成在场
+  const card = [
+    '# 第16章　往北走',
+    '',
+    '## 梗概',
+    '小队合流北上。',
+    '',
+    '## 出场',
+    '',
+    '- 孙可可——主角视角（本章唯一POV），左掌缝合伤未愈',
+    '- 何欢——医官，只写可观察动作',
+    '- 宋也——配给终端技术员，重卡驾驶位',
+    '- 陈好静——退伍押运手，押车',
+    '- 梅姨不出场',
+    '- 罗医生不出场',
+    '- 阿蔓不出场',
+    '- 魏铭不出场',
+    '',
+    '## 红线（≤4 行）',
+    '1. 废名「阿蔓」旧名不出场。',
+    '',
+    '## 执行边界与创作自由',
+    '本卡约束分三类：必须满足、只规定结果、背景参考。自由。',
+  ].join('\n');
+  const roster = ['孙可可', '何欢', '宋也', '陈好静', '梅姨', '罗医生', '阿蔓', '魏铭'];
+
+  // 不出场点名行不再计入在场；红线段的「不出场」字样（出场段之外）两函数都不认
+  assert.deepEqual(extractPresentCharacters(card, roster), [
+    '孙可可',
+    '何欢',
+    '宋也',
+    '陈好静',
+  ]);
+  assert.deepEqual(extractAbsentCharacters(card, roster), [
+    '梅姨',
+    '罗医生',
+    '阿蔓',
+    '魏铭',
+  ]);
+});
+
+test('summarizeCardCast 抓「既列在场又声明不出场」的卡面自相矛盾', () => {
+  const roster = ['孙可可', '何欢', '梅姨', '阿蔓'];
+  const clean = [
+    '## 出场',
+    '- 孙可可——主角视角',
+    '- 梅姨不出场',
+  ].join('\n');
+  assert.deepEqual(summarizeCardCast(clean, roster), {
+    present: ['孙可可'],
+    absent: ['梅姨'],
+    conflicts: [],
+  });
+
+  const contradictory = [
+    '## 出场',
+    '- 孙可可——主角视角',
+    '- 阿蔓——同行的向导',
+    '- 阿蔓不出场',
+  ].join('\n');
+  const summarized = summarizeCardCast(contradictory, roster);
+  assert.deepEqual(summarized.conflicts, ['阿蔓']);
+  assert.deepEqual(summarized.present, ['孙可可', '阿蔓']);
 });
 
 test('evaluateArcCheckpoint triggers on interval or pending emergences without blocking early chapters', () => {
