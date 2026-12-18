@@ -12,6 +12,8 @@ import {
   buildStateChangeMarkdown,
   buildStateChangePrompt,
   canonicalJson,
+  buildDefaultProfileName,
+  buildProvidersFromProfiles,
   createProfileFromPreset,
   DEFAULT_LLM_CONFIG,
   DEFAULT_RUNNER_CONFIG,
@@ -21,6 +23,7 @@ import {
   formatObjectLedgerForPrompt,
   isValidApiKeyEnvVar,
   MODEL_STEP_CATALOG,
+  normalizeLlmConfig,
   normalizeObjectLedger,
   normalizeRunnerConfig,
   openAiThinkingParams,
@@ -40,6 +43,7 @@ import {
   validateLlmBaseUrl,
   type WritingProfile,
 } from './pipelineLogic';
+import { isWebWriterProfile, WEB_WRITER_REGISTRY } from './webWriter';
 
 test('normalizeRunnerConfig sanitizes chapter ranges, clamps batch size, and normalizes llm config', () => {
   const valid = normalizeRunnerConfig({
@@ -70,7 +74,9 @@ test('normalizeRunnerConfig sanitizes chapter ranges, clamps batch size, and nor
   assert.equal(valid.backupBeforeOverwrite, false);
   assert.equal(valid.targetWordRange, '3500-4800');
   assert.equal(valid.activeProfileId, 'default-writer');
-  assert.equal(valid.llmProfiles.length, 1);
+  // 1 个 API 档案 ＋ 自动上架的 1 个网页写手（网页 ChatGPT）
+  assert.equal(valid.llmProfiles.length, 2);
+  assert.equal(valid.llmProfiles[0].provider, 'openai-compatible');
   assert.deepEqual(valid.llm, {
     provider: 'openai-compatible',
     presetId: 'deepseek',
@@ -158,7 +164,9 @@ test('legacy top-level stage fields are ignored: profiles come from writingProfi
     ],
     activeWritingProfileId: 'p',
   });
-  assert.equal(cfg.llmProfiles.length, 3);
+  // 3 个 API 档案 ＋ 自动上架的 1 个网页写手
+  assert.equal(cfg.llmProfiles.filter((p) => p.provider !== 'web').length, 3);
+  assert.equal(cfg.llmProfiles.length, 4);
   assert.equal(cfg.workMode, 'standalone');
   assert.equal(cfg.activeProfileId, first.id);
   assert.equal(cfg.llm.modelId, 'glm-4.7');
@@ -962,4 +970,94 @@ test('normalizeStepAssign raises maxTokens cap to 98304 and keeps allowThinkingF
   const cfg2 = normalizeRunnerConfig(base);
   const profile2 = cfg2.writingProfiles.find((p: WritingProfile) => p.id === cfg2.activeWritingProfileId);
   assert.equal(profile2?.steps['draft-write']?.maxTokens, 98304);
+});
+
+test('网页写手自动上架：归一化后末尾补上已验证可用的写手档案，幂等，不进供应商管理区，指派不回落', () => {
+  const base = JSON.parse(JSON.stringify(DEFAULT_RUNNER_CONFIG));
+  const once = normalizeRunnerConfig(base);
+  const web = once.llmProfiles.filter((p) => isWebWriterProfile(p));
+  // 只有已验证可用的写手（登记表里 ready 的那一个）会上架，且追加在末尾、不动原有档案
+  assert.equal(web.length, WEB_WRITER_REGISTRY.filter((e) => e.ready).length);
+  assert.equal(web[0].id, 'web-chatgpt');
+  assert.equal(web[0].modelId, 'chatgpt');
+  assert.equal(once.llmProfiles[once.llmProfiles.length - 1].id, 'web-chatgpt');
+  assert.equal(once.llmProfiles[0].id, 'default-writer');
+  // 幂等：再归一化一次结果相同
+  const twice = normalizeRunnerConfig(JSON.parse(JSON.stringify(once)));
+  assert.deepEqual(twice.llmProfiles, once.llmProfiles);
+  // 不进供应商管理区；磁盘上残留的 web 条目也会被丢弃
+  assert.equal(Object.values(once.providers ?? {}).some((p) => p.api === 'web'), false);
+  const stale = normalizeRunnerConfig({
+    ...JSON.parse(JSON.stringify(once)),
+    providers: {
+      junk: {
+        api: 'web',
+        apiKeyEnv: 'CUSTOM_LLM_API_KEY',
+        baseURL: 'https://chatgpt.com/',
+        displayName: '残留',
+        models: [{ id: 'chatgpt' }],
+      },
+    },
+  });
+  assert.equal(Object.values(stale.providers ?? {}).some((p) => p.api === 'web'), false);
+  // 指派给网页写手的步骤不会被判成「悬空指派」而回落到主模型
+  base.writingProfiles = [
+    {
+      id: 'wp-web',
+      name: '网页执笔方案',
+      workMode: 'standalone',
+      steps: {
+        'draft-write': { profileId: 'web-chatgpt', temperature: 0.8, maxTokens: 8192, thinking: 'HIGH' },
+      },
+      qa: { targetWordRange: '2800-3800', arcCheckpointPolicy: 'auto-calibrate', backupBeforeOverwrite: true },
+    },
+  ];
+  base.activeWritingProfileId = 'wp-web';
+  const assigned = normalizeRunnerConfig(base);
+  const resolved = resolveStepLlm(assigned, 'draft-write');
+  assert.equal(resolved?.llm.provider, 'web');
+  assert.equal(resolved?.llm.modelId, 'chatgpt');
+  assert.equal(resolved?.thinking, 'HIGH');
+  // 其余步骤仍是 API 模型
+  assert.notEqual(resolveStepLlm(assigned, 'review-blind')?.llm.provider, 'web');
+});
+
+test('网页写手档案归一化：密钥变量保持空串、地址取登记站点、默认名称取登记名称、反推供应商时跳过', () => {
+  const llm = normalizeLlmConfig({
+    provider: 'web',
+    presetId: 'web-chatgpt',
+    modelId: 'chatgpt',
+    baseUrl: 'https://chatgpt.com/',
+    apiKeyEnvVar: '',
+    temperature: 0,
+    maxTokens: 0,
+  });
+  assert.equal(llm.provider, 'web');
+  assert.equal(llm.apiKeyEnvVar, '');
+  // 地址走与 API 档案同一套归一化（去结尾斜杠），保证两次保存结果一致
+  assert.equal(llm.baseUrl, 'https://chatgpt.com');
+  assert.equal(buildDefaultProfileName(llm), '网页 ChatGPT');
+  assert.deepEqual(
+    Object.keys(buildProvidersFromProfiles([{ ...llm, id: 'web-chatgpt', name: '网页 ChatGPT' }])),
+    [],
+  );
+});
+
+test('执行台四阶段分工：网页写手显示登记名称，而不是 modelId', () => {
+  const base = JSON.parse(JSON.stringify(DEFAULT_RUNNER_CONFIG));
+  base.writingProfiles = [
+    {
+      id: 'wp-web2',
+      name: '网页执笔方案',
+      workMode: 'standalone',
+      steps: {
+        'draft-write': { profileId: 'web-chatgpt', temperature: 0.8, maxTokens: 8192, thinking: 'HIGH' },
+      },
+      qa: { targetWordRange: '2800-3800', arcCheckpointPolicy: 'auto-calibrate', backupBeforeOverwrite: true },
+    },
+  ];
+  base.activeWritingProfileId = 'wp-web2';
+  const summary = stageModelSummaries(normalizeRunnerConfig(base));
+  assert.ok(summary.draft.includes('网页 ChatGPT'));
+  assert.equal(summary.draft.includes('chatgpt'), false);
 });

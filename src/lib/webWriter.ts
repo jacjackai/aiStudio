@@ -18,8 +18,7 @@ export const WEB_WRITER_REGISTRY: readonly WebWriterEntry[] = [
 export function isWebWriterProfile(
   profile: Pick<LlmModelProfile, 'provider'>,
 ): boolean {
-  // 与本地席稍后扩展 LlmProviderType 的提交兼容；本文件在接线前也可独立编译。
-  return String(profile.provider) === 'web';
+  return profile.provider === 'web';
 }
 
 export function findWebWriter(modelId: string): WebWriterEntry | undefined {
@@ -30,7 +29,7 @@ export function deriveWebWriterProfile(entry: WebWriterEntry): LlmModelProfile {
   return {
     id: `web-${entry.id}`,
     name: entry.name,
-    provider: 'web' as LlmModelProfile['provider'],
+    provider: 'web',
     presetId: `web-${entry.id}`,
     modelId: entry.id,
     baseUrl: entry.site,
