@@ -97,7 +97,7 @@ export function stripWebWrapper(text: string): string {
     hasFollowingContent;
 
   if (isShortLeadIn) {
-    result = bodyLines.slice(1).join('\n').trim();
+    result = bodyLines.slice(1).join('\n');
   }
 
   return result;
