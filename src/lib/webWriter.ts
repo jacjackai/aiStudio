@@ -97,7 +97,12 @@ export function stripWebWrapper(text: string): string {
     hasFollowingContent;
 
   if (isShortLeadIn) {
-    result = bodyLines.slice(1).join('\n');
+    const remainingLines = bodyLines.slice(1);
+    // 引导语后的空行也必须剥掉，确保章节标题或正文首行位于第 1 行。
+    while (remainingLines.length > 0 && remainingLines[0].trim().length === 0) {
+      remainingLines.shift();
+    }
+    result = remainingLines.join('\n');
   }
 
   return result;
