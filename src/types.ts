@@ -160,7 +160,8 @@ export type PipelineStageKey = 'arc' | 'card' | 'draft' | 'reviewLedger';
 export type PipelineThinkingLevel = 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH';
 export type ArcCheckpointPolicy = 'auto-calibrate' | 'pause' | 'ignore';
 export type TargetWordRange = '2400-3600' | '2800-3800' | '3500-4800';
-export type LlmProviderType = 'gemini' | 'openai-compatible' | 'anthropic';
+// 'web'＝网页写手（如网页 ChatGPT）：不经 API，流水线把提示词落成料包文件、等稿件文件；登记表见 lib/webWriter.ts
+export type LlmProviderType = 'gemini' | 'openai-compatible' | 'anthropic' | 'web';
 export type AllowedApiKeyEnvVar = string;
 
 export interface LlmModelConfig {
@@ -281,6 +282,19 @@ export interface ChapterRunRecord {
   finishedAt?: string;
 }
 
+// 网页写手步骤的等待信息：该步不调 API，料包已落盘、流水线停在「等待网页交稿」。
+// 交稿方（本地代理席或作者手工）把稿件写到 responsePath，流水线检测到后自动续跑。
+export interface WebWriterWait {
+  chapter: string;
+  stepId: string;
+  stepTitle: string;
+  writerName: string;
+  // 仓库相对路径
+  requestPath: string;
+  responsePath: string;
+  since: string;
+}
+
 export interface PipelineRunState {
   runId: string | null;
   status: 'idle' | 'running' | 'paused' | 'completed' | 'failed' | 'cancelled';
@@ -291,6 +305,8 @@ export interface PipelineRunState {
   startedAt?: string;
   finishedAt?: string;
   chapters: ChapterRunRecord[];
+  // 非空＝正停在某个网页写手步骤上等稿（运行状态仍是 running）
+  webWait?: WebWriterWait | null;
 }
 
 export interface EnvVarKeyStatus {

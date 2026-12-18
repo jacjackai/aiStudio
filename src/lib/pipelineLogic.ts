@@ -17,6 +17,7 @@ import type {
   WritingProfile,
   WritingProfileQa,
 } from '../types';
+import { ensureWebWriterProfiles, findWebWriter, isWebWriterProfile } from './webWriter.ts';
 
 export interface LlmPreset {
   id: string;
@@ -147,6 +148,10 @@ export const DEFAULT_LLM_CONFIG: LlmModelConfig = {
 };
 
 export function buildDefaultProfileName(llm: LlmModelConfig): string {
+  // 网页写手的名称来自登记表（如「网页 ChatGPT」），不拼 modelId
+  if (llm.provider === 'web') {
+    return findWebWriter(llm.modelId)?.name ?? '网页写手';
+  }
   if (llm.presetId === 'bigmodel-coding') {
     return llm.modelId ? `智谱 Coding · ${llm.modelId}` : '智谱 Coding';
   }
@@ -219,6 +224,7 @@ const VALID_PROVIDERS: LlmProviderType[] = [
   'gemini',
   'openai-compatible',
   'anthropic',
+  'web',
 ];
 
 const IPV4_LITERAL_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
@@ -321,9 +327,13 @@ export function normalizeLlmConfig(
     ? validatedUrl.normalized
     : baseUrlCandidate.slice(0, 300);
 
-  const apiKeyEnvVar = isValidApiKeyEnvVar(r.apiKeyEnvVar)
-    ? r.apiKeyEnvVar
-    : presetMatch?.apiKeyEnvVar ?? DEFAULT_LLM_CONFIG.apiKeyEnvVar;
+  // 网页写手不经 API，没有密钥：空串原样保留，不回落到预设的密钥变量名
+  const apiKeyEnvVar =
+    provider === 'web'
+      ? ''
+      : isValidApiKeyEnvVar(r.apiKeyEnvVar)
+        ? r.apiKeyEnvVar
+        : presetMatch?.apiKeyEnvVar ?? DEFAULT_LLM_CONFIG.apiKeyEnvVar;
 
   const parsedTemp = Number(r.temperature);
   const temperature =
@@ -494,6 +504,8 @@ export function buildProvidersFromProfiles(
 ): Record<string, LlmProviderConfig> {
   const out: Record<string, LlmProviderConfig> = {};
   for (const profile of profiles) {
+    // 网页写手没有密钥/地址/模型清单可管，不进供应商管理区（它的上架只由登记表决定）
+    if (isWebWriterProfile(profile)) continue;
     const key =
       profile.presetId && profile.presetId !== 'custom'
         ? profile.presetId
@@ -535,6 +547,8 @@ function normalizeProviderEntries(
   for (const [rawId, value] of Object.entries(raw as Record<string, unknown>)) {
     if (!value || typeof value !== 'object') continue;
     const v = value as Record<string, unknown>;
+    // 网页写手不是供应商：磁盘上残留的 web 条目直接丢弃
+    if (v.api === 'web') continue;
     const id = String(rawId)
       .trim()
       .replace(/[^a-zA-Z0-9_-]/g, '')
@@ -978,6 +992,11 @@ export function normalizeRunnerConfig(
       ),
     ];
   }
+  // 网页写手自动上架（只增不改）：已验证可用的写手缺档案就补一条，已有档案原样保留。
+  // 补进来的网页档案同样过一遍归一化（地址去结尾斜杠等）——否则第一次保存与第二次保存的结果不同。
+  llmProfiles = ensureWebWriterProfiles(llmProfiles).map((p) =>
+    isWebWriterProfile(p) ? normalizeLlmProfile(p) : p,
+  );
 
   const rawActiveId =
     typeof r.activeProfileId === 'string' ? r.activeProfileId.trim() : '';
@@ -2408,7 +2427,9 @@ export function stageModelSummaries(
   );
   for (const row of PIPELINE_STAGE_STEPS) {
     if (row.actorKey !== 'model' || !row.stepId) continue;
-    const modelId = resolveStepLlm(config, row.stepId)?.llm.modelId;
+    const llm = resolveStepLlm(config, row.stepId)?.llm;
+    // 网页写手显示登记名称（如「网页 ChatGPT」），API 档案照旧显示 modelId
+    const modelId = llm ? (isWebWriterProfile(llm) ? llm.name : llm.modelId) : '';
     if (!modelId) continue;
     const set = seen.get(row.stage);
     if (!set || set.has(modelId)) continue;
