@@ -40,6 +40,7 @@ import {
   stripProfileMeta,
   validateLlmBaseUrl,
 } from '../lib/pipelineLogic';
+import { isWebWriterProfile, selectableStepProfiles } from '../lib/webWriter';
 
 interface SettingsPanelProps {
   // 配置草稿与服务器上次保存的配置不一致时置真（App 用它在切页前拦截丢弃）
@@ -1226,6 +1227,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onDirtyChange }) =
             一个方案 = 一次批量写作的完整阵容与策略。每个模型步骤都直接配置具体的模型与手感参数（是什么就是什么）。改动后点「保存全部配置」生效，执行台选择方案即按此运行。
             推理深度按供应商真实下发：Gemini 原生、智谱 thinking、agnes reasoning_effort 均已实测生效；其余协议暂不下发（配置保留备用）。
             「输出上限」＝正文可见输出预算（智谱开推理时思考余量约 +12288 由系统自动另加，保存时校验总预算不超接口上限）；「降级重试」＝空内容重试到第 3 次时是否允许降为关推理换取可用输出——质量档的出卡/执笔应设「禁止」，失败就停待复核，不让降档稿件冒充满档。
+            选了「网页 ChatGPT」这类网页写手的步骤不经 API：流水线把料包落盘并停在「等待网页交稿」，稿件交回即自动续跑；温度／输出上限对它无效，推理深度对应网页上的思考开关。
           </p>
 
           <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -1405,6 +1407,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onDirtyChange }) =
                         );
                         const judgeEqualsWriter =
                           step.id === 'review-blind' && judgeIdentity === writerIdentity;
+                        // 这一行当前指派的是网页写手：不经 API，温度/输出上限/降级重试三格对它无效（存储值原样保留）
+                        const rowProfile = config.llmProfiles.find(
+                          (x) => x.id === (cur?.profileId ?? base.profileId),
+                        );
+                        const rowIsWeb = rowProfile ? isWebWriterProfile(rowProfile) : false;
                         return (
                           <tr key={step.id} className="border-b border-slate-100">
                             <td className="py-2.5 pl-4 pr-3 text-right font-mono tabular-nums text-slate-500">
@@ -1429,7 +1436,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onDirtyChange }) =
                               ariaLabel={`${row.title}模型`}
                               disabled={isPipelineRunning}
                               value={cur?.profileId ?? base.profileId ?? ""}
-                              options={config.llmProfiles.map((p) => ({ value: p.id, label: p.modelId }))}
+                              // API 档案显示 modelId；网页写手显示登记名称（如「网页 ChatGPT」），未验证可用的不进下拉
+                              options={selectableStepProfiles(config).map((p) => ({
+                                value: p.id,
+                                label: isWebWriterProfile(p) ? p.name : p.modelId,
+                              }))}
                               onChange={(v) =>
                                 patchActiveProfile({
                                   steps: {
@@ -1441,6 +1452,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onDirtyChange }) =
                             />
                             </td>
                             <td className="py-2.5 pr-3">
+                              {rowIsWeb ? (
+                                <span className="text-slate-300">—</span>
+                              ) : (
                               <input
                                 aria-label={`${row.title}温度`}
                                 type="number"
@@ -1461,10 +1475,14 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onDirtyChange }) =
                                 }}
                                 className="w-full border-0 bg-transparent py-1.5 pl-0 pr-2 font-mono tabular-nums text-slate-900 hover:bg-slate-100 focus:bg-white focus:outline-none"
                               />
+                              )}
                             </td>
                             <td className="py-2.5 pr-3">
+                              {rowIsWeb ? (
+                                <span className="text-slate-300">—</span>
+                              ) : (
                               <CellSelect
-                              ariaLabel={`${row.title}输出上限`}
+                                ariaLabel={`${row.title}输出上限`}
                               disabled={isPipelineRunning}
                               value={String(cur?.maxTokens ?? base.maxTokens)}
                               options={[
@@ -1486,10 +1504,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onDirtyChange }) =
                                 })
                               }
                             />
+                              )}
                             </td>
                             <td className="py-2.5 pr-3">
                               <CellSelect
-                              ariaLabel={`${row.title}推理深度`}
+                                ariaLabel={`${row.title}推理深度`}
                               disabled={isPipelineRunning}
                               value={cur?.thinking ?? base.thinking ?? "MEDIUM"}
                               options={[
@@ -1513,8 +1532,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onDirtyChange }) =
                             />
                             </td>
                             <td className="py-2.5 pr-3">
+                              {rowIsWeb ? (
+                                <span className="text-slate-300">—</span>
+                              ) : (
                               <CellSelect
-                              ariaLabel={`${row.title}降级重试`}
+                                ariaLabel={`${row.title}降级重试`}
                               disabled={isPipelineRunning}
                               value={String(cur?.allowThinkingFallback ?? base.allowThinkingFallback ?? true)}
                               options={[
@@ -1534,6 +1556,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onDirtyChange }) =
                                 })
                               }
                             />
+                              )}
                             </td>
                           </tr>
                         );
