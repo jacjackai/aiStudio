@@ -1,5 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatLocalDateTime, TASK_STATUSES } from '../lib/devBoardLogic';
+import {
+  computeBoardDropMode,
+  defaultBoardGroups,
+  moveBoardSection,
+  moveBoardSectionByNumber,
+  normalizeBoardGroups,
+  numberBoardSections,
+  type BoardDropMode,
+  type BoardSectionId,
+} from '../lib/boardLayout';
 
 // 开发面板：横移看板（皮骨均对标元枢企划书页）。
 // 骨＝七区块（Overview/Tasks/Principles/Framework/QC/Plan/Risks）＋两级任务树＋状态图例＋页上改状态；
@@ -82,6 +92,31 @@ const THINKING_LABEL: Record<string, string> = {
   XHIGH: '极高',
 };
 
+const BOARD_LAYOUT_KEY = 'aiStudio.devBoard.groups.v1';
+const SECTION_TITLES: Record<BoardSectionId, string> = {
+  overview: 'Overview',
+  tasks: 'Tasks',
+  principles: 'Principles',
+  framework: 'Framework',
+  qc: 'QC',
+  plan: 'Plan',
+  risks: 'Risks',
+};
+
+interface DropFeedback {
+  targetId: BoardSectionId;
+  mode: BoardDropMode;
+  hint: string;
+  line: { left: number; top: number; width: number; height: number };
+}
+
+function describeBoardDrop(label: string, mode: BoardDropMode): string {
+  if (mode === 'group-before') return `放到 ${label} 左边`;
+  if (mode === 'group-after') return `放到 ${label} 右边`;
+  if (mode === 'before') return `放到 ${label} 上面`;
+  return `放到 ${label} 下面`;
+}
+
 function StatusPill({ status }: { status: string }) {
   const map: Record<string, string> = {
     待做: 'background:#f1f1ee;color:#5d5e63;',
@@ -154,11 +189,41 @@ function ColumnCard({ children }: { children: React.ReactNode }) {
   return <div className="ydb-list">{children}</div>;
 }
 
-function ColumnHead({ num, en, title }: { num: string; en: string; title: string }) {
+function ColumnHead({
+  num,
+  en,
+  title,
+  onPointerDown,
+  onNumberDoubleClick,
+}: {
+  num: React.ReactNode;
+  en: string;
+  title: string;
+  onPointerDown?: React.PointerEventHandler<HTMLDivElement>;
+  onNumberDoubleClick?: () => void;
+}) {
   return (
-    <div style={{ marginBottom: 20 }}>
+    <div
+      style={{
+        marginBottom: 20,
+        cursor: onPointerDown ? 'grab' : undefined,
+        userSelect: onPointerDown ? 'none' : undefined,
+      }}
+      onPointerDown={onPointerDown}
+      title={onPointerDown ? '拖动标题：排序 / 成组' : undefined}
+    >
       <div
+        data-section-num=""
+        onDoubleClick={
+          onNumberDoubleClick
+            ? (e) => {
+                e.preventDefault();
+                onNumberDoubleClick();
+              }
+            : undefined
+        }
         style={{
+          display: 'inline-block',
           fontSize: 34,
           fontWeight: 700,
           letterSpacing: '-0.02em',
@@ -220,6 +285,24 @@ export const DevBoardPanel: React.FC = () => {
   const [writeErr, setWriteErr] = useState<string | null>(null);
   const [taskView, setTaskView] = useState<'active' | 'history'>('active');
   const boardRef = useRef<HTMLDivElement>(null);
+  const [boardGroups, setBoardGroups] = useState<BoardSectionId[][]>(() => {
+    try {
+      const raw = window.localStorage.getItem(BOARD_LAYOUT_KEY);
+      return raw ? normalizeBoardGroups(JSON.parse(raw)) : defaultBoardGroups();
+    } catch {
+      return defaultBoardGroups();
+    }
+  });
+  const [overviewTransform, setOverviewTransform] = useState<{ width: number; height: number; scale: number } | null>(null);
+  const [dragId, setDragId] = useState<BoardSectionId | null>(null);
+  const [dropFeedback, setDropFeedback] = useState<DropFeedback | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [editingNumId, setEditingNumId] = useState<BoardSectionId | null>(null);
+  const [numDraft, setNumDraft] = useState('');
+  const wasOverviewRef = useRef(false);
+  const pendingCenterRef = useRef<BoardSectionId | null>(null);
+  const scrollBeforeOverviewRef = useRef(0);
+  const editCancelRef = useRef(false);
 
   const load = useCallback(async () => {
     try {
@@ -237,6 +320,68 @@ export const DevBoardPanel: React.FC = () => {
     const t = setInterval(() => void load(), 15_000);
     return () => clearInterval(t);
   }, [load]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(BOARD_LAYOUT_KEY, JSON.stringify(boardGroups));
+    } catch {
+      /* localStorage 不可用就只在本次会话里生效 */
+    }
+  }, [boardGroups]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 1900);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+
+  // 退出全览后：指定了区块就居中它，否则恢复进入前的滚动位置。
+  useEffect(() => {
+    if (overviewTransform || !wasOverviewRef.current) return;
+    wasOverviewRef.current = false;
+    const board = boardRef.current;
+    if (!board) return;
+    const pending = pendingCenterRef.current;
+    pendingCenterRef.current = null;
+    if (!pending) {
+      board.scrollLeft = scrollBeforeOverviewRef.current;
+      return;
+    }
+    const raf = window.requestAnimationFrame(() => {
+      const target = board.querySelector<HTMLElement>(`[data-board-section="${pending}"]`);
+      if (!target) return;
+      const br = board.getBoundingClientRect();
+      const tr = target.getBoundingClientRect();
+      const delta = tr.left - br.left - (board.clientWidth - tr.width) / 2;
+      board.scrollTo({ left: Math.max(0, board.scrollLeft + delta), behavior: 'smooth' });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [overviewTransform]);
+
+  useEffect(() => {
+    if (!overviewTransform) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape') return;
+      pendingCenterRef.current = null;
+      setOverviewTransform(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [overviewTransform]);
+
+  useEffect(() => {
+    if (!overviewTransform) return;
+    const onResize = () => {
+      setOverviewTransform((cur) => {
+        if (!cur) return cur;
+        const availW = Math.max(200, window.innerWidth - 16);
+        const availH = Math.max(160, window.innerHeight - 57 - 16);
+        return { ...cur, scale: Math.min(1, availW / cur.width, availH / cur.height) };
+      });
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [overviewTransform]);
 
   // 键盘左右键翻列（输入控件聚焦时不抢）
   useEffect(() => {
@@ -306,6 +451,7 @@ export const DevBoardPanel: React.FC = () => {
       未处理涌现: live?.pendingEmergences ?? 0,
     };
   }, [data]);
+  const sectionNumbers = useMemo(() => numberBoardSections(boardGroups), [boardGroups]);
 
   if (error) {
     return (
@@ -404,12 +550,476 @@ export const DevBoardPanel: React.FC = () => {
     </div>
   );
 
+  const labelFor = (id: BoardSectionId) => `${sectionNumbers[id] ?? ''} ${SECTION_TITLES[id]}`.trim();
+  const headHandlers = (id: BoardSectionId) => ({
+    onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => beginSectionDrag(id, e),
+    onNumberDoubleClick: () => startNumberEdit(id),
+  });
+
+  const enterOverview = () => {
+    const board = boardRef.current;
+    if (!board) return;
+    const width = board.scrollWidth;
+    const height = board.scrollHeight;
+    const availW = Math.max(200, window.innerWidth - 16);
+    const availH = Math.max(160, window.innerHeight - 57 - 16);
+    const scale = Math.min(1, availW / Math.max(1, width), availH / Math.max(1, height));
+    scrollBeforeOverviewRef.current = board.scrollLeft;
+    wasOverviewRef.current = true;
+    pendingCenterRef.current = null;
+    setOverviewTransform({ width, height, scale });
+    board.scrollLeft = 0;
+  };
+
+  const exitOverview = (centerId?: BoardSectionId) => {
+    pendingCenterRef.current = centerId ?? null;
+    setOverviewTransform(null);
+  };
+
+  const startNumberEdit = (id: BoardSectionId) => {
+    editCancelRef.current = false;
+    setNumDraft(sectionNumbers[id] ?? '');
+    setEditingNumId(id);
+  };
+
+  const finishNumberEdit = (id: BoardSectionId) => {
+    if (editCancelRef.current) {
+      editCancelRef.current = false;
+      setEditingNumId(null);
+      return;
+    }
+    const raw = numDraft;
+    setEditingNumId(null);
+    if (!raw.trim() || raw.trim() === (sectionNumbers[id] ?? '')) return;
+    const nextGroups = moveBoardSectionByNumber(boardGroups, id, raw);
+    if (JSON.stringify(nextGroups) === JSON.stringify(boardGroups)) {
+      setToast('编号无效或超出范围（可用：3 或 2.1）');
+      return;
+    }
+    setBoardGroups(nextGroups);
+    setToast(`已按编号移动：${labelFor(id)}`);
+  };
+
+  const numberNodeFor = (id: BoardSectionId): React.ReactNode =>
+    editingNumId === id ? (
+      <input
+        aria-label={`区块编号 ${id}`}
+        autoFocus
+        value={numDraft}
+        onChange={(e) => setNumDraft(e.target.value)}
+        onFocus={(e) => e.currentTarget.select()}
+        onBlur={() => finishNumberEdit(id)}
+        onPointerDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            e.currentTarget.blur();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            editCancelRef.current = true;
+            e.currentTarget.blur();
+          }
+        }}
+        style={{
+          width: 88,
+          fontSize: 26,
+          fontWeight: 700,
+          color: '#17181b',
+          border: '1px solid #c6c6c0',
+          borderRadius: 6,
+          padding: '0 4px',
+        }}
+      />
+    ) : (
+      sectionNumbers[id]
+    );
+
+  const computeDropFeedback = (
+    clientX: number,
+    clientY: number,
+    draggedId: BoardSectionId,
+  ): DropFeedback | null => {
+    const candidates = Array.from(document.querySelectorAll<HTMLElement>('[data-board-section]')).filter(
+      (el) => el.dataset.boardSection && el.dataset.boardSection !== draggedId,
+    );
+    let targetEl: HTMLElement | null = null;
+    let targetRect: DOMRect | null = null;
+    let best = Infinity;
+    for (const el of candidates) {
+      const r = el.getBoundingClientRect();
+      if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+        targetEl = el;
+        targetRect = r;
+        break;
+      }
+      const dx = Math.max(r.left - clientX, 0, clientX - r.right);
+      const dy = Math.max(r.top - clientY, 0, clientY - r.bottom);
+      const dist = Math.hypot(dx, dy);
+      if (dist < best) {
+        best = dist;
+        targetEl = el;
+        targetRect = r;
+      }
+    }
+    if (!targetEl || !targetRect) return null;
+
+    const targetId = targetEl.dataset.boardSection as BoardSectionId;
+    const mode = computeBoardDropMode(
+      clientX - targetRect.left,
+      clientY - targetRect.top,
+      targetRect.width,
+      targetRect.height,
+    );
+    let line: DropFeedback['line'];
+    if (mode === 'group-before' || mode === 'group-after') {
+      const col = targetEl.closest<HTMLElement>('.ydb-col');
+      const cr = (col ?? targetEl).getBoundingClientRect();
+      line = {
+        left: mode === 'group-before' ? cr.left - 14 : cr.right + 10,
+        top: cr.top,
+        width: 4,
+        height: cr.height,
+      };
+    } else if (mode === 'before') {
+      line = { left: targetRect.left, top: targetRect.top - 14, width: targetRect.width, height: 4 };
+    } else {
+      line = { left: targetRect.left, top: targetRect.bottom + 10, width: targetRect.width, height: 4 };
+    }
+
+    const targetLabel = `${sectionNumbers[targetId] ?? ''} ${SECTION_TITLES[targetId]}`.trim();
+    const hint = `松开：${labelFor(draggedId)} ${describeBoardDrop(targetLabel, mode)}`;
+    return { targetId, mode, hint, line };
+  };
+
+  const beginSectionDrag = (id: BoardSectionId, e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const origin = e.target as HTMLElement;
+    if (origin.closest('[data-section-num], button, input, select, textarea, a, label')) return;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let started = false;
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      document.body.style.userSelect = '';
+      setDragId(null);
+      setDropFeedback(null);
+    };
+    const onMove = (ev: PointerEvent) => {
+      if (!started) {
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 6) return;
+        started = true;
+        document.body.style.userSelect = 'none';
+        setDragId(id);
+      }
+      ev.preventDefault();
+      setDropFeedback(computeDropFeedback(ev.clientX, ev.clientY, id));
+    };
+    const onUp = (ev: PointerEvent) => {
+      const fb = started ? computeDropFeedback(ev.clientX, ev.clientY, id) : null;
+      cleanup();
+      if (!fb) return;
+      setBoardGroups((prev) => moveBoardSection(prev, id, fb.targetId, fb.mode));
+      setToast(`已移动：${labelFor(id)} ${describeBoardDrop(
+        `${sectionNumbers[fb.targetId] ?? ''} ${SECTION_TITLES[fb.targetId]}`.trim(),
+        fb.mode,
+      )}`);
+    };
+    const onCancel = () => cleanup();
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+  };
+
+  const handleBoardDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('[data-board-section]')) return;
+    if (overviewTransform) exitOverview();
+    else enterOverview();
+  };
+
+  const handleBoardClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!overviewTransform) return;
+    const sectionEl = (e.target as HTMLElement).closest<HTMLElement>('[data-board-section]');
+    if (!sectionEl) return;
+    exitOverview(sectionEl.dataset.boardSection as BoardSectionId);
+  };
+
+  const resetBoardLayout = () => {
+    if (overviewTransform) setOverviewTransform(null);
+    setBoardGroups(defaultBoardGroups());
+    setToast('区块布局已恢复默认');
+  };
+
+  const sectionBody = (id: BoardSectionId): React.ReactNode => {
+    switch (id) {
+      case 'overview':
+        return (
+          <>
+            <ColumnCard>
+              <ColumnHead num={numberNodeFor('overview')} en="Overview" title="系统开发状态" {...headHandlers('overview')} />
+              <p>
+                <strong>用途：</strong>
+                {plan.overview.purpose}
+              </p>
+              <p>
+                <strong>范围：</strong>
+                {plan.overview.scope}
+              </p>
+              <p>
+                <strong>当前状态：</strong>
+                {plan.overview.currentStatus}
+              </p>
+              <p style={{ color: '#5d5e63', fontSize: 12 }}>
+                更新时间：{formatLocalDateTime(plan.updatedAt)} · 内部决策参考 · 以机检与作者验收为准
+              </p>
+            </ColumnCard>
+            <ColumnCard>
+              <div className="ydb-counters">
+                {Object.entries(counters).map(([label, value]) => (
+                  <div key={label} style={{ textAlign: 'center', minWidth: 72 }}>
+                    <div style={{ fontSize: 26, fontWeight: 700, color: '#17181b', lineHeight: 1.1 }}>{value}</div>
+                    <div style={{ fontSize: 12, color: '#5d5e63', marginTop: 2 }}>{label}</div>
+                  </div>
+                ))}
+              </div>
+              <div style={{ marginTop: 14, display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                {plan.statusLegend.map((l) => (
+                  <span key={l.status} style={{ fontSize: 12, color: '#5d5e63' }}>
+                    <StatusPill status={l.status} />＝{l.meaning}
+                  </span>
+                ))}
+              </div>
+            </ColumnCard>
+            <ColumnCard>
+              <h4>运行监控（活数据）</h4>
+              <p style={{ color: '#5d5e63', fontSize: 12 }}>
+                当前阵容：{live.profileName}（{MODE_LABEL[live.mode] ?? live.mode}·{live.workMode === 'standalone' ? '独立' : '协作'}）｜上次运行：
+                {live.lastRun?.runId
+                  ? `${live.lastRun.runId}（${live.lastRun.status}）`
+                  : live.recentRuns[0]?.run_id
+                    ? `${live.recentRuns[0].run_id}（${live.recentRuns[0].verdict ?? '—'}，最近证据包）`
+                    : '无记录'}
+              </p>
+              {live.problems.length === 0 ? (
+                <p style={{ color: '#2e6b3a' }}>当前无告警：最近运行无失败、无降级、无待复核。</p>
+              ) : (
+                live.problems.map((p, i) => (
+                  <p key={i} style={{ marginBottom: 6 }}>
+                    <StatusPill status={p.kind} /> <span style={{ color: '#2c2d31' }}>{p.text}</span>
+                    {p.ref ? <span style={{ color: '#9a9a9f', fontSize: 12 }}>（{p.ref}）</span> : null}
+                  </p>
+                ))
+              )}
+              <div style={{ marginTop: 10 }}>
+                {live.recentRuns.map((r) => (
+                  <div key={r.run_id} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, fontSize: 12, color: '#5d5e63' }}>
+                    <StatusPill status={r.verdict ?? '—'} />
+                    <span style={{ fontFamily: 'monospace' }}>{r.run_id}</span>
+                    <span>第 {r.chapter} 章</span>
+                  </div>
+                ))}
+              </div>
+            </ColumnCard>
+          </>
+        );
+      case 'tasks':
+        return (
+          <>
+            <ColumnCard>
+              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
+                <ColumnHead num={numberNodeFor('tasks')} en="Tasks" title="任务树" {...headHandlers('tasks')} />
+                <div
+                  role="tablist"
+                  aria-label="任务范围"
+                  style={{ display: 'inline-flex', gap: 4, padding: 3, background: '#f5f5f3', borderRadius: 9, border: '1px solid #e1e1dd', flexShrink: 0 }}
+                >
+                  {([
+                    { key: 'active' as const, label: `未完成 ${taskCounts.active}` },
+                    { key: 'history' as const, label: `历史 ${taskCounts.history}` },
+                  ]).map((it) => (
+                    <button
+                      key={it.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={taskView === it.key}
+                      onClick={() => setTaskView(it.key)}
+                      style={{
+                        cursor: 'pointer',
+                        border: 'none',
+                        borderRadius: 6,
+                        padding: '5px 10px',
+                        fontSize: 12,
+                        fontWeight: 600,
+                        background: taskView === it.key ? '#17181b' : 'transparent',
+                        color: taskView === it.key ? '#fff' : '#5d5e63',
+                      }}
+                    >
+                      {it.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <p style={{ color: '#5d5e63', fontSize: 12 }}>
+                状态在页上直接改，写回真源 ledger/dev_plan.json。待验证＝代码/产物已出、还差验收；只有「已完成」才进历史。
+              </p>
+              {taskView === 'active' ? (
+                activeTasks.length === 0 ? (
+                  <p style={{ color: '#5d5e63', fontSize: 13 }}>没有未完成任务。</p>
+                ) : (
+                  activeTasks.map(renderTaskCard)
+                )
+              ) : historyCount === 0 ? (
+                <p style={{ color: '#5d5e63', fontSize: 13 }}>还没有已完成任务。验收通过后，把状态改成「已完成」就会收进这里。</p>
+              ) : (
+                <>
+                  {historyTasks.map(renderTaskCard)}
+                  {historySubtasks.length > 0 ? (
+                    <p style={{ marginTop: 16, fontSize: 12, color: '#5d5e63' }}>已完成子任务</p>
+                  ) : null}
+                  {historySubtasks.map(({ parent, sub }) => (
+                    <div
+                      key={sub.id}
+                      className="ydb-list"
+                      style={{ boxShadow: 'none', border: '1px solid #e1e1dd', padding: 18, marginTop: 12 }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <span style={{ fontFamily: 'monospace', fontSize: 12, color: '#5d5e63' }}>{sub.id}</span>
+                        <span style={{ fontSize: 13, color: '#17181b', flex: 1 }}>{sub.title}</span>
+                        <StatusSelect id={sub.id} status={sub.status} onWrite={writeStatus} />
+                      </div>
+                      <p style={{ marginTop: 6, fontSize: 12, color: '#5d5e63' }}>{sub.detail}</p>
+                      <p style={{ marginTop: 4, fontSize: 11, color: '#8a8b90' }}>
+                        {parent.id} {parent.title}
+                      </p>
+                    </div>
+                  ))}
+                </>
+              )}
+              {writeErr ? <p style={{ color: '#a83a2a', fontSize: 13 }}>写回失败：{writeErr}</p> : null}
+            </ColumnCard>
+          </>
+        );
+      case 'principles':
+        return (
+          <>
+            <ColumnCard>
+              <ColumnHead num={numberNodeFor('principles')} en="Principles" title="写作系统红线" {...headHandlers('principles')} />
+              <p style={{ color: '#5d5e63', fontSize: 12 }}>这些原则优先于任何模型配置与迭代速度。</p>
+              {plan.principles.map((p) => (
+                <div key={p.title} style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid #ebebe8' }}>
+                  <strong style={{ fontSize: 13, color: '#17181b' }}>{p.title}</strong>
+                  <p style={{ marginTop: 4 }}>{p.detail}</p>
+                </div>
+              ))}
+            </ColumnCard>
+          </>
+        );
+      case 'framework':
+        return (
+          <>
+            <ColumnCard>
+              <ColumnHead num={numberNodeFor('framework')} en="Framework" title="技术选型" {...headHandlers('framework')} />
+              <p style={{ color: '#5d5e63', fontSize: 12 }}>优先复用已验证组件，不为单点需求引新栈。</p>
+              <MiniTable
+                head={['层级', '方案', '用途', '状态']}
+                rows={plan.framework.map((f) => [
+                  <strong key="l" style={{ whiteSpace: 'nowrap' }}>{f.layer}</strong>,
+                  f.solution,
+                  f.usage,
+                  <StatusPill key="s" status={f.status} />,
+                ])}
+              />
+            </ColumnCard>
+          </>
+        );
+      case 'qc':
+        return (
+          <>
+            <ColumnCard>
+              <ColumnHead num={numberNodeFor('qc')} en="QC" title="验收与质控" {...headHandlers('qc')} />
+              <p style={{ color: '#5d5e63', fontSize: 12 }}>{plan.qc.intro}</p>
+              <h4 style={{ marginTop: 16 }}>验收前检查</h4>
+              <MiniTable
+                head={['检查项', '规则', '未通过时']}
+                rows={plan.qc.preflight.map((q) => [q.item, q.rule, <span key="f" style={{ color: '#a35418' }}>{q.fail}</span>])}
+              />
+              <h4 style={{ marginTop: 16 }}>交付纪律</h4>
+              <MiniTable head={['纪律项', '规则', '留证']} rows={plan.qc.inline.map((q) => [q.item, q.rule, q.record])} />
+              <h4 style={{ marginTop: 16 }}>有效性判定</h4>
+              <MiniTable head={['判定项', '规则', '处理']} rows={plan.qc.validity.map((q) => [q.item, q.rule, q.handle])} />
+            </ColumnCard>
+          </>
+        );
+      case 'plan':
+        return (
+          <>
+            <ColumnCard>
+              <ColumnHead num={numberNodeFor('plan')} en="Plan" title="阶段与里程碑" {...headHandlers('plan')} />
+              <p style={{ color: '#5d5e63', fontSize: 12 }}>先定写手阵容，再谈连写；每一步以小说产出为准绳。</p>
+              <MiniTable
+                head={['阶段', '内容', '时间']}
+                rows={plan.plan.phases.map((p) => [
+                  <strong key="s" style={{ whiteSpace: 'nowrap' }}>{p.stage}</strong>,
+                  <span key="t">
+                    <strong style={{ color: '#17181b' }}>{p.title}</strong>
+                    <span style={{ display: 'block', color: '#5d5e63', fontSize: 12, marginTop: 2 }}>{p.detail}</span>
+                  </span>,
+                  <span key="m" style={{ whiteSpace: 'nowrap', color: '#5d5e63' }}>{p.time}</span>,
+                ])}
+              />
+              <h4 style={{ marginTop: 16 }}>里程碑</h4>
+              <MiniTable
+                head={['里程碑', '交付物', '验收标准', '状态']}
+                rows={plan.plan.milestones.map((m) => [
+                  <strong key="i" style={{ fontFamily: 'monospace', fontSize: 12 }}>{m.id}</strong>,
+                  m.deliverable,
+                  m.acceptance,
+                  <StatusPill key="s" status={m.status} />,
+                ])}
+              />
+            </ColumnCard>
+          </>
+        );
+      case 'risks':
+        return (
+          <>
+            <ColumnCard>
+              <ColumnHead num={numberNodeFor('risks')} en="Risks" title="风险与红线" {...headHandlers('risks')} />
+              <p>
+                <strong>技术风险：</strong>
+                {plan.risks.tech}
+              </p>
+              <p>
+                <strong>依赖风险：</strong>
+                {plan.risks.deps}
+              </p>
+              <p>
+                <strong>红线提醒：</strong>
+                {plan.risks.redlines}
+              </p>
+            </ColumnCard>
+          </>
+        );
+      default:
+        return null;
+    }
+  };
+
   return (
-    <div className="ydb-root">
+    <div className={`ydb-root${overviewTransform ? ' ydb-overview' : ''}`}>
       <style>{`
         .ydb-root { background: ${PAPER}; min-height: calc(100vh - 57px); padding: 24px 0 0; color: #17181b; }
+        .ydb-root.ydb-overview { overflow-x: hidden; }
         .ydb-board { display: flex; gap: 24px; overflow-x: auto; padding: 24px 17.5vw 40px; align-items: flex-start; scroll-snap-type: x mandatory; }
         .ydb-col { flex: 0 0 65vw; display: flex; flex-direction: column; gap: 24px; scroll-snap-align: center; }
+        .ydb-sec { display: flex; flex-direction: column; gap: 24px; }
+        .ydb-sec.ydb-sec-dragging { opacity: .6; outline: 2px solid #17181b; border-radius: 12px; }
+        .ydb-sec.ydb-sec-drop-target { outline: 3px dashed #3a6570; outline-offset: -3px; border-radius: 12px; }
+        .ydb-overview .ydb-sec { cursor: pointer; outline: 1px solid #d5d5d0; border-radius: 12px; }
+        .ydb-overview .ydb-sec > * { pointer-events: none; }
         .ydb-list { background: #fff; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.08); padding: 24px; }
         .ydb-counters { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 12px; }
         .ydb-list h4 { margin: 0 0 10px; font-size: 14px; font-weight: 700; color: #17181b; }
@@ -417,251 +1027,76 @@ export const DevBoardPanel: React.FC = () => {
         .ydb-table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
         .ydb-table th { border-bottom: 1px solid #e1e1dd; padding: 6px 8px; color: #5d5e63; font-weight: 600; white-space: nowrap; }
         .ydb-table td { border-bottom: 1px solid #ebebe8; padding: 8px; vertical-align: top; color: #2c2d31; line-height: 1.6; }
+        .ydb-drop-line { position: fixed; background: #17181b; border-radius: 2px; z-index: 9998; pointer-events: none; box-shadow: 0 0 0 2px rgba(255,255,255,.8); }
+        .ydb-drag-hint { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 9999; background: #17181b; color: #f5f5f3; padding: 8px 14px; border-radius: 999px; font-size: 12.5px; font-weight: 500; box-shadow: 0 6px 20px rgba(0,0,0,.2); pointer-events: none; white-space: nowrap; }
+        .ydb-toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 9999; background: #17181b; color: #f5f5f3; padding: 9px 16px; border-radius: 999px; font-size: 13px; font-weight: 500; pointer-events: none; }
+        .ydb-overview-note { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 60; background: #17181b; color: #f5f5f3; padding: 6px 14px; border-radius: 999px; font-size: 12px; pointer-events: none; }
         @media (max-width: 900px) { .ydb-counters { grid-template-columns: repeat(4, minmax(0, 1fr)); } .ydb-col { flex-basis: 88vw; } .ydb-board { padding: 24px 5vw 40px; } }
       `}</style>
 
-      <div className="ydb-board" ref={boardRef}>
-        {/* 01 Overview */}
-        <div className="ydb-col">
-          <ColumnCard>
-            <ColumnHead num="01" en="Overview" title="系统开发状态" />
-            <p>
-              <strong>用途：</strong>
-              {plan.overview.purpose}
-            </p>
-            <p>
-              <strong>范围：</strong>
-              {plan.overview.scope}
-            </p>
-            <p>
-              <strong>当前状态：</strong>
-              {plan.overview.currentStatus}
-            </p>
-            <p style={{ color: '#5d5e63', fontSize: 12 }}>
-              更新时间：{formatLocalDateTime(plan.updatedAt)} · 内部决策参考 · 以机检与作者验收为准
-            </p>
-          </ColumnCard>
-          <ColumnCard>
-            <div className="ydb-counters">
-              {Object.entries(counters).map(([label, value]) => (
-                <div key={label} style={{ textAlign: 'center', minWidth: 72 }}>
-                  <div style={{ fontSize: 26, fontWeight: 700, color: '#17181b', lineHeight: 1.1 }}>{value}</div>
-                  <div style={{ fontSize: 12, color: '#5d5e63', marginTop: 2 }}>{label}</div>
-                </div>
-              ))}
-            </div>
-            <div style={{ marginTop: 14, display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-              {plan.statusLegend.map((l) => (
-                <span key={l.status} style={{ fontSize: 12, color: '#5d5e63' }}>
-                  <StatusPill status={l.status} />＝{l.meaning}
-                </span>
-              ))}
-            </div>
-          </ColumnCard>
-          <ColumnCard>
-            <h4>运行监控（活数据）</h4>
-            <p style={{ color: '#5d5e63', fontSize: 12 }}>
-              当前阵容：{live.profileName}（{MODE_LABEL[live.mode] ?? live.mode}·{live.workMode === 'standalone' ? '独立' : '协作'}）｜上次运行：
-              {live.lastRun?.runId
-                ? `${live.lastRun.runId}（${live.lastRun.status}）`
-                : live.recentRuns[0]?.run_id
-                  ? `${live.recentRuns[0].run_id}（${live.recentRuns[0].verdict ?? '—'}，最近证据包）`
-                  : '无记录'}
-            </p>
-            {live.problems.length === 0 ? (
-              <p style={{ color: '#2e6b3a' }}>当前无告警：最近运行无失败、无降级、无待复核。</p>
-            ) : (
-              live.problems.map((p, i) => (
-                <p key={i} style={{ marginBottom: 6 }}>
-                  <StatusPill status={p.kind} /> <span style={{ color: '#2c2d31' }}>{p.text}</span>
-                  {p.ref ? <span style={{ color: '#9a9a9f', fontSize: 12 }}>（{p.ref}）</span> : null}
-                </p>
-              ))
-            )}
-            <div style={{ marginTop: 10 }}>
-              {live.recentRuns.map((r) => (
-                <div key={r.run_id} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, fontSize: 12, color: '#5d5e63' }}>
-                  <StatusPill status={r.verdict ?? '—'} />
-                  <span style={{ fontFamily: 'monospace' }}>{r.run_id}</span>
-                  <span>第 {r.chapter} 章</span>
-                </div>
-              ))}
-            </div>
-          </ColumnCard>
-        </div>
+      <div style={{ position: 'fixed', top: 64, right: 20, zIndex: 60, display: 'flex', gap: 6 }}>
+        <button
+          type="button"
+          onClick={() => (overviewTransform ? exitOverview() : enterOverview())}
+          style={{ cursor: 'pointer', border: '1px solid #c6c6c0', borderRadius: 8, background: '#fff', padding: '5px 10px', fontSize: 12, color: '#2c2d31' }}
+        >
+          {overviewTransform ? '退出全览' : '全览'}
+        </button>
+        <button
+          type="button"
+          onClick={resetBoardLayout}
+          style={{ cursor: 'pointer', border: '1px solid #c6c6c0', borderRadius: 8, background: '#fff', padding: '5px 10px', fontSize: 12, color: '#5d5e63' }}
+        >
+          恢复默认
+        </button>
+      </div>
+      {overviewTransform ? <div className="ydb-overview-note">全览 · 点任一区块回到它 · Esc 退出</div> : null}
 
-        {/* 02 Tasks */}
-        <div className="ydb-col">
-          <ColumnCard>
-            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
-              <ColumnHead num="02" en="Tasks" title="任务树" />
+      <div
+        className="ydb-board"
+        ref={boardRef}
+        onDoubleClick={handleBoardDoubleClick}
+        onClick={handleBoardClick}
+        style={
+          overviewTransform
+            ? {
+                width: overviewTransform.width,
+                height: overviewTransform.height * overviewTransform.scale,
+                transform: `scale(${overviewTransform.scale})`,
+                transformOrigin: 'top left',
+                overflow: 'visible',
+                scrollSnapType: 'none',
+              }
+            : undefined
+        }
+      >
+        {boardGroups.map((group, gi) => (
+          <div className="ydb-col" key={gi}>
+            {group.map((id) => (
               <div
-                role="tablist"
-                aria-label="任务范围"
-                style={{ display: 'inline-flex', gap: 4, padding: 3, background: '#f5f5f3', borderRadius: 9, border: '1px solid #e1e1dd', flexShrink: 0 }}
+                key={id}
+                data-board-section={id}
+                className={`ydb-sec${dragId === id ? ' ydb-sec-dragging' : ''}${dropFeedback?.targetId === id ? ' ydb-sec-drop-target' : ''}`}
               >
-                {([
-                  { key: 'active' as const, label: `未完成 ${taskCounts.active}` },
-                  { key: 'history' as const, label: `历史 ${taskCounts.history}` },
-                ]).map((it) => (
-                  <button
-                    key={it.key}
-                    type="button"
-                    role="tab"
-                    aria-selected={taskView === it.key}
-                    onClick={() => setTaskView(it.key)}
-                    style={{
-                      cursor: 'pointer',
-                      border: 'none',
-                      borderRadius: 6,
-                      padding: '5px 10px',
-                      fontSize: 12,
-                      fontWeight: 600,
-                      background: taskView === it.key ? '#17181b' : 'transparent',
-                      color: taskView === it.key ? '#fff' : '#5d5e63',
-                    }}
-                  >
-                    {it.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <p style={{ color: '#5d5e63', fontSize: 12 }}>
-              状态在页上直接改，写回真源 ledger/dev_plan.json。待验证＝代码/产物已出、还差验收；只有「已完成」才进历史。
-            </p>
-            {taskView === 'active' ? (
-              activeTasks.length === 0 ? (
-                <p style={{ color: '#5d5e63', fontSize: 13 }}>没有未完成任务。</p>
-              ) : (
-                activeTasks.map(renderTaskCard)
-              )
-            ) : historyCount === 0 ? (
-              <p style={{ color: '#5d5e63', fontSize: 13 }}>还没有已完成任务。验收通过后，把状态改成「已完成」就会收进这里。</p>
-            ) : (
-              <>
-                {historyTasks.map(renderTaskCard)}
-                {historySubtasks.length > 0 ? (
-                  <p style={{ marginTop: 16, fontSize: 12, color: '#5d5e63' }}>已完成子任务</p>
-                ) : null}
-                {historySubtasks.map(({ parent, sub }) => (
-                  <div
-                    key={sub.id}
-                    className="ydb-list"
-                    style={{ boxShadow: 'none', border: '1px solid #e1e1dd', padding: 18, marginTop: 12 }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      <span style={{ fontFamily: 'monospace', fontSize: 12, color: '#5d5e63' }}>{sub.id}</span>
-                      <span style={{ fontSize: 13, color: '#17181b', flex: 1 }}>{sub.title}</span>
-                      <StatusSelect id={sub.id} status={sub.status} onWrite={writeStatus} />
-                    </div>
-                    <p style={{ marginTop: 6, fontSize: 12, color: '#5d5e63' }}>{sub.detail}</p>
-                    <p style={{ marginTop: 4, fontSize: 11, color: '#8a8b90' }}>
-                      {parent.id} {parent.title}
-                    </p>
-                  </div>
-                ))}
-              </>
-            )}
-            {writeErr ? <p style={{ color: '#a83a2a', fontSize: 13 }}>写回失败：{writeErr}</p> : null}
-          </ColumnCard>
-        </div>
-
-        {/* 03 Principles */}
-        <div className="ydb-col">
-          <ColumnCard>
-            <ColumnHead num="03" en="Principles" title="写作系统红线" />
-            <p style={{ color: '#5d5e63', fontSize: 12 }}>这些原则优先于任何模型配置与迭代速度。</p>
-            {plan.principles.map((p) => (
-              <div key={p.title} style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid #ebebe8' }}>
-                <strong style={{ fontSize: 13, color: '#17181b' }}>{p.title}</strong>
-                <p style={{ marginTop: 4 }}>{p.detail}</p>
+                {sectionBody(id)}
               </div>
             ))}
-          </ColumnCard>
-        </div>
-
-        {/* 04 Framework */}
-        <div className="ydb-col">
-          <ColumnCard>
-            <ColumnHead num="04" en="Framework" title="技术选型" />
-            <p style={{ color: '#5d5e63', fontSize: 12 }}>优先复用已验证组件，不为单点需求引新栈。</p>
-            <MiniTable
-              head={['层级', '方案', '用途', '状态']}
-              rows={plan.framework.map((f) => [
-                <strong key="l" style={{ whiteSpace: 'nowrap' }}>{f.layer}</strong>,
-                f.solution,
-                f.usage,
-                <StatusPill key="s" status={f.status} />,
-              ])}
-            />
-          </ColumnCard>
-        </div>
-
-        {/* 05 QC */}
-        <div className="ydb-col">
-          <ColumnCard>
-            <ColumnHead num="05" en="QC" title="验收与质控" />
-            <p style={{ color: '#5d5e63', fontSize: 12 }}>{plan.qc.intro}</p>
-            <h4 style={{ marginTop: 16 }}>验收前检查</h4>
-            <MiniTable
-              head={['检查项', '规则', '未通过时']}
-              rows={plan.qc.preflight.map((q) => [q.item, q.rule, <span key="f" style={{ color: '#a35418' }}>{q.fail}</span>])}
-            />
-            <h4 style={{ marginTop: 16 }}>交付纪律</h4>
-            <MiniTable head={['纪律项', '规则', '留证']} rows={plan.qc.inline.map((q) => [q.item, q.rule, q.record])} />
-            <h4 style={{ marginTop: 16 }}>有效性判定</h4>
-            <MiniTable head={['判定项', '规则', '处理']} rows={plan.qc.validity.map((q) => [q.item, q.rule, q.handle])} />
-          </ColumnCard>
-        </div>
-
-        {/* 06 Plan */}
-        <div className="ydb-col">
-          <ColumnCard>
-            <ColumnHead num="06" en="Plan" title="阶段与里程碑" />
-            <p style={{ color: '#5d5e63', fontSize: 12 }}>先定写手阵容，再谈连写；每一步以小说产出为准绳。</p>
-            <MiniTable
-              head={['阶段', '内容', '时间']}
-              rows={plan.plan.phases.map((p) => [
-                <strong key="s" style={{ whiteSpace: 'nowrap' }}>{p.stage}</strong>,
-                <span key="t">
-                  <strong style={{ color: '#17181b' }}>{p.title}</strong>
-                  <span style={{ display: 'block', color: '#5d5e63', fontSize: 12, marginTop: 2 }}>{p.detail}</span>
-                </span>,
-                <span key="m" style={{ whiteSpace: 'nowrap', color: '#5d5e63' }}>{p.time}</span>,
-              ])}
-            />
-            <h4 style={{ marginTop: 16 }}>里程碑</h4>
-            <MiniTable
-              head={['里程碑', '交付物', '验收标准', '状态']}
-              rows={plan.plan.milestones.map((m) => [
-                <strong key="i" style={{ fontFamily: 'monospace', fontSize: 12 }}>{m.id}</strong>,
-                m.deliverable,
-                m.acceptance,
-                <StatusPill key="s" status={m.status} />,
-              ])}
-            />
-          </ColumnCard>
-        </div>
-
-        {/* 07 Risks */}
-        <div className="ydb-col">
-          <ColumnCard>
-            <ColumnHead num="07" en="Risks" title="风险与红线" />
-            <p>
-              <strong>技术风险：</strong>
-              {plan.risks.tech}
-            </p>
-            <p>
-              <strong>依赖风险：</strong>
-              {plan.risks.deps}
-            </p>
-            <p>
-              <strong>红线提醒：</strong>
-              {plan.risks.redlines}
-            </p>
-          </ColumnCard>
-        </div>
+          </div>
+        ))}
       </div>
+      {dropFeedback ? (
+        <div
+          className="ydb-drop-line"
+          style={{
+            left: dropFeedback.line.left,
+            top: dropFeedback.line.top,
+            width: dropFeedback.line.width,
+            height: dropFeedback.line.height,
+          }}
+        />
+      ) : null}
+      {dragId && dropFeedback ? <div className="ydb-drag-hint">{dropFeedback.hint}</div> : null}
+      {toast ? <div className="ydb-toast">{toast}</div> : null}
     </div>
   );
 };
