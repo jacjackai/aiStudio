@@ -231,7 +231,9 @@ function parseCastSection(sectionText: string): { cast: string[]; absent: string
     if (!s.startsWith('-')) continue;
     const item = s.replace(/^-+/, '').trim();
     if (item.includes('不出场')) {
-      for (const part of item.replace('不出场', '').split(/[、，,]/)) {
+      // 全局去「不出场」与 parse_cast 的 str.replace 全替换语义一致（一审 #7 附注：单次替换会让
+      // 「- 张三不出场、李四不出场」的第二个名字残留「不出场」无法等值命中）
+      for (const part of item.replaceAll('不出场', '').split(/[、，,]/)) {
         const name = part.trim();
         // 过滤修饰性尾注（如「头目不出场，不命名」切出的「不命名」），与 parse_cast 一致
         if (name && !CAST_ABSENT_MODIFIER_RE.test(name)) absent.push(name);

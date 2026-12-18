@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import fs from 'node:fs/promises';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type {
@@ -993,11 +994,18 @@ export class ServerPipelineManager {
       '--chapter',
       num,
     ]);
+    // kw 机检补名册输入（#7 二审附注）：不传 --roster 时，非名册的「不出场」声明（如职能指代）
+    // 会产生漏禁 WARN，而 TS 侧回避词同步按名册过滤——两侧名册口径对齐
+    const rosterTmp = path.join(os.tmpdir(), `kx-roster-ch${numInt}-${Date.now()}.txt`);
+    await fs.writeFile(rosterTmp, `${allCharacterNames.join('\n')}\n`, 'utf-8');
     const kwRes = await this.runPython([
       'system/review/check_keywords_vs_card.py',
       cardRel,
       kwRel,
+      '--roster',
+      rosterTmp,
     ]);
+    await fs.rm(rosterTmp, { force: true });
 
     // 第四道已在最前算过（冲突＝提前返回）；此处只汇总其余三道＋出cast 结论
     const worstRc = Math.max(dispatchRes.exitCode, depsRes.exitCode, kwRes.exitCode);
