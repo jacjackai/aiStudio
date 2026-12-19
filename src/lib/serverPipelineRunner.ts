@@ -20,11 +20,15 @@ import type {
 import {
   ALLOWED_API_KEY_ENV_VARS,
   applyObjectLedgerUpdates,
+  AUTHOR_REDLINES_DEFAULT_REL,
+  AUTHOR_REDLINES_FILENAME,
   buildArcCalibrationPrompt,
   buildCardGenerationPrompt,
   buildCardRevisePrompt,
   buildCardSelfReviewPrompt,
   buildChapterRange,
+  buildCharacterCardPrompt,
+  characterCardFileName,
   buildDraftRethinkPrompt,
   buildDraftRevisePrompt,
   buildDraftWritePrompt,
@@ -33,7 +37,9 @@ import {
   buildStandaloneReaderReviewPrompt,
   buildStateChangeMarkdown,
   buildStateChangePrompt,
+  CARD_SKILL_SOURCES,
   DEFAULT_RUNNER_CONFIG,
+  extractPlannerCardRules,
   findCrossChapterNgramOverlaps,
   firstMissingChapter,
   formatLlmErrorMessage,
@@ -42,10 +48,12 @@ import {
   LLM_PRESETS,
   MODEL_STEP_CATALOG,
   normalizeLlmConfig,
+  normalizeCardPointerLabels,
   normalizeObjectLedger,
   normalizeRunnerConfig,
   openAiThinkingParams,
   parseArcMemoJson,
+  parseAuthorRedlines,
   parseObjectLedgerUpdatesJson,
   parseReaderReviewResult,
   parseRethinkJson,
@@ -54,14 +62,21 @@ import {
   PIPELINE_STAGE_STEPS,
   resolveProfileById,
   resolveProjectWordRange,
+  readPovArrangement,
+  resolveAuthorRedlinesSource,
   resolveStepLlm,
+  splitCardTemplate,
   validateLlmBaseUrl,
+  parseCharacterCardReply,
+  validateCharacterCard,
 } from './pipelineLogic.ts';
 import {
   ARC_CHECKPOINT_QUESTIONS,
   evaluateArcCheckpoint,
   extractAbsentCharacters,
+  extractPlannerCast,
   extractPresentCharacters,
+  extractUncardedCast,
   parseVolumeOneBeats,
   stripAsciiWs,
   summarizeCardCast,
@@ -83,7 +98,7 @@ class WebWaitCancelledError extends Error {
   }
 }
 
-// 步骤名取 40 步表（单一真源），用于界面文案
+// 步骤名取 41 步表（单一真源），用于界面文案
 const stepTitleOf = (stepId: string): string =>
   PIPELINE_STAGE_STEPS.find((row) => row.stepId === stepId)?.title ?? stepId;
 
@@ -218,6 +233,8 @@ export class ServerPipelineManager {
   // 调用层降级标记（撤 JSON/降推理档）暂存区：invokeOpenAiCompatible 写入，
   // executeBatch 的 callStep 包装器在每次调用后收割进本章 diagnosticNotes——降级必须可查，不许静默。
   private pendingDiagnostics: string[] = [];
+  // 作者红线文件跟着项目走（项目目录＋固定文件名），不再在别处另写一份路径
+  private readonly authorRedlinesRel = `${PROJECT_REL}/ledger/${AUTHOR_REDLINES_FILENAME}`;
   private runState: PipelineRunState = {
     runId: null,
     status: 'idle',
@@ -683,6 +700,57 @@ export class ServerPipelineManager {
     }
   }
 
+  // 「文件不存在」与「文件是空的」要分清：红线文件为空是作者的选择（一条红线也不加），不能当成缺文件去生成
+  private async readOrNull(rel: string): Promise<string | null> {
+    try {
+      return await fs.readFile(this.abs(rel), 'utf-8');
+    } catch {
+      return null;
+    }
+  }
+
+  // 出卡提示词的技能真源：卡模板与规划师技能条款运行时读文件（单一真源，不在代码里手抄）。
+  // 读不到就拦停，不回退旧话——回退等于又养出第二份抄本。作者红线文件是可选的：项目里没有、
+  // 系统模板也没有时，卡模板骨架原样。本方法只读不写。
+  private async loadCardSkillSources() {
+    const [templateRaw, plannerRaw, projectRedlines, defaultRedlines] = await Promise.all([
+      this.readOptional(CARD_SKILL_SOURCES.cardTemplateRel),
+      this.readOptional(CARD_SKILL_SOURCES.plannerSkillRel),
+      this.readOrNull(this.authorRedlinesRel),
+      this.readOrNull(AUTHOR_REDLINES_DEFAULT_REL),
+    ]);
+    const plannerCardRules = extractPlannerCardRules(plannerRaw);
+    const { rules: cardTemplateRules, skeleton: cardTemplateSkeleton } =
+      splitCardTemplate(templateRaw);
+    if (!cardTemplateSkeleton.trim() || !cardTemplateRules.trim()) {
+      throw new Error(
+        `CARD_SKILL_SOURCE_MISSING:读不到卡模板或模板里没有出卡规矩（${CARD_SKILL_SOURCES.cardTemplateRel}）`,
+      );
+    }
+    return {
+      cardTemplateRules,
+      cardTemplateSkeleton,
+      plannerCardRules,
+      authorRedlines: parseAuthorRedlines(
+        resolveAuthorRedlinesSource(projectRedlines, defaultRedlines).text,
+      ),
+    };
+  }
+
+  // 作者红线文件每个项目一份：项目里没有就照系统默认模板生成一份（新建项目不必手写），已有的一字不动。
+  // 只在预检全部通过、本批确定启动之后调用——被拦下的启动不留任何文件改动。
+  private async ensureAuthorRedlinesFile(): Promise<boolean> {
+    const [projectFile, defaultFile] = await Promise.all([
+      this.readOrNull(this.authorRedlinesRel),
+      this.readOrNull(AUTHOR_REDLINES_DEFAULT_REL),
+    ]);
+    const { provision } = resolveAuthorRedlinesSource(projectFile, defaultFile);
+    if (provision === null) return false;
+    await fs.mkdir(path.dirname(this.abs(this.authorRedlinesRel)), { recursive: true });
+    await fs.writeFile(this.abs(this.authorRedlinesRel), provision, 'utf-8');
+    return true;
+  }
+
   private async runPython(args: string[]) {
     try {
       const { stdout, stderr } = await execFileAsync('python3', args, {
@@ -1002,7 +1070,7 @@ export class ServerPipelineManager {
       ? await this.saveConfig(overrideConfig)
       : await this.loadConfig();
 
-    // 启动前逐个模型步骤做密钥与端点预检（12 步各自可能用不同供应商）
+    // 启动前逐个模型步骤做密钥与端点预检（13 步各自可能用不同供应商）
     const checkedUrls = new Set<string>();
     let writerIdentity = '';
     let blindIdentity = '';
@@ -1036,11 +1104,20 @@ export class ServerPipelineManager {
         checkedUrls.add(prof.baseUrl);
       }
     }
+    // 出卡提示词照技能文件原文拼装：卡模板或规划师技能条款读不到就不启动（宁可不开跑，不拿手抄旧话顶上）
+    await this.loadCardSkillSources();
     // 判官≠写手是硬约束（双席审计 A5）：两者指到同一份模型时启动即拦——
     // 同一个模型自己写自己审，盲审会跟着写手走眼，文案上「独立读者」就成了谎话。
     if (writerIdentity && writerIdentity === blindIdentity) {
       throw new Error(
         '独立盲审与正文执笔指向了同一个模型——判官会跟着写手走眼。请在写作方案里给「独立读者三问盲审」换一份不同供应商或不同模型的档案（如出卡执笔用 glm-5.4 时，盲审用 agnes）。',
+      );
+    }
+    // 作者红线文件每个项目一份：项目里没有就照系统默认模板生成。放在预检全部通过之后——
+    // 被拦下的启动不留任何文件改动；生成这件事记进首章诊断，作者在工作台上看得见
+    if (await this.ensureAuthorRedlinesFile()) {
+      this.pendingDiagnostics.push(
+        `作者红线文件：项目里没有，已按系统默认模板生成（${this.authorRedlinesRel}）`,
       );
     }
 
@@ -1107,20 +1184,171 @@ export class ServerPipelineManager {
     return snapRel;
   }
 
+  // 第 21 步「新人物立卡」：卡定稿后，出场栏里点了名却没有人物卡的新人物，一人一次调用立卡。
+  // 代码查漏（零模型调用）→ 模型先判是不是过场路人 → 入库前把关（不过重写一次）→ 写入 characters/。
+  // 已有的人物卡一律不覆盖；立成的新卡当场入册，第 24 步给写手备料时就带得上。
+  private async createCardsForNewCast(args: {
+    chapterNum: string;
+    cardMarkdown: string;
+    allCharacterNames: string[];
+    call: {
+      stepId: string;
+      llm: LlmModelConfig;
+      thinking: PipelineThinkingLevel;
+      allowThinkingFallback: boolean;
+    };
+    callStep: (
+      call: {
+        stepId: string;
+        llm: LlmModelConfig;
+        thinking: PipelineThinkingLevel;
+        allowThinkingFallback: boolean;
+      },
+      prompt: string,
+      jsonMode?: boolean,
+    ) => Promise<string>;
+    forbidNames: string[];
+    diagnosticNotes: string[];
+  }): Promise<void> {
+    const { chapterNum, cardMarkdown, allCharacterNames, call, callStep, forbidNames, diagnosticNotes } =
+      args;
+    const candidates = extractUncardedCast(cardMarkdown, allCharacterNames);
+    if (candidates.length === 0) return;
+
+    // 样例卡：本章主视角的那张；不在册就取在册第一张；一张都没有＝没有体例可照，不立
+    const povName = this.extractPovFromCard(cardMarkdown, allCharacterNames);
+    const exemplarName = allCharacterNames.includes(povName) ? povName : allCharacterNames[0];
+    const exemplarCard = exemplarName
+      ? await this.readOptional(`${CHARS_REL}/${exemplarName}.md`)
+      : '';
+    if (!exemplarCard.trim()) {
+      diagnosticNotes.push(
+        `新人物立卡：${candidates.map((c) => c.name).join('、')} 没有人物卡，但人物卡目录里没有样例卡可照体例，未立卡`,
+      );
+      return;
+    }
+
+    const planLinesAll = (await this.readOptional(PLAN_REL)).split(/\r?\n/);
+    const chapterIndex = Number(chapterNum);
+    const proseByChapter: string[] = [];
+    for (let n = 1; n < chapterIndex && n <= 99; n++) {
+      const t = await this.readOptional(`${DRAFTS_REL}/第${String(n).padStart(2, '0')}章.md`);
+      if (t.trim()) proseByChapter.push(t);
+    }
+    const cardLinesAll = cardMarkdown.split(/\r?\n/);
+
+    for (const c of candidates) {
+      const cardLines = cardLinesAll.filter((l) => l.includes(c.name)).slice(0, 12);
+      const planLines = planLinesAll
+        .filter((l) => l.includes(c.name))
+        .slice(0, 10)
+        .map((l) => l.slice(0, 600));
+      const proseExcerpts: string[] = [];
+      let budget = 2500;
+      for (const text of proseByChapter) {
+        for (const para of text.split(/\n\s*\n/)) {
+          if (!para.includes(c.name)) continue;
+          const piece = para.trim().slice(0, 400);
+          if (piece.length > budget) break;
+          proseExcerpts.push(piece);
+          budget -= piece.length;
+          if (proseExcerpts.length >= 6) break;
+        }
+        if (proseExcerpts.length >= 6 || budget <= 0) break;
+      }
+      const fileName = characterCardFileName(c.name);
+      if (!fileName) {
+        diagnosticNotes.push(`新人物立卡：${c.name} 的名字做不成文件名，未立卡`);
+        continue;
+      }
+      const targetRel = `${CHARS_REL}/${fileName}`;
+      const prompt = buildCharacterCardPrompt({
+        name: c.name,
+        chapterNum,
+        cardLines,
+        planLines,
+        proseExcerpts,
+        exemplarCard,
+        forbidNames,
+      });
+
+      this.runState.currentStage = `第 ${chapterNum} 章：新人物立卡（${c.name}·${call.llm.modelId}）`;
+      this.updateChapterRecord(chapterNum, { stage: '新人物立卡' });
+
+      let parsed = parseCharacterCardReply(await callStep(call, prompt));
+      if (parsed.kind === 'skip') {
+        diagnosticNotes.push(
+          `新人物立卡：${c.name} 判为过场路人，不立卡（${parsed.reason || '未给理由'}）`,
+        );
+        continue;
+      }
+      let problem = validateCharacterCard(parsed.text, c.name, forbidNames);
+      if (problem !== null) {
+        // 没过关重写一次：把没过的原因原样带回去
+        parsed = parseCharacterCardReply(
+          await callStep(
+            call,
+            `${prompt}\n\n——上一稿没过：${problem}。请按上面的要求重写，只输出人物卡全文。`,
+          ),
+        );
+        if (parsed.kind === 'skip') {
+          diagnosticNotes.push(
+            `新人物立卡：${c.name} 判为过场路人，不立卡（${parsed.reason || '未给理由'}）`,
+          );
+          continue;
+        }
+        problem = validateCharacterCard(parsed.text, c.name, forbidNames);
+        if (problem !== null) {
+          diagnosticNotes.push(`新人物立卡：${c.name} 未入库（${problem}）——写手本次拿不到他的人物卡`);
+          continue;
+        }
+      }
+      if ((await this.readOrNull(targetRel)) !== null) {
+        // 盘上已经有同名文件（别的会话刚建的）：以盘上那份为准，不覆盖
+        if (!allCharacterNames.includes(c.name)) allCharacterNames.push(c.name);
+        diagnosticNotes.push(`新人物立卡：${c.name} 已有人物卡文件，未覆盖`);
+        continue;
+      }
+      const cardText = parsed.text.trim();
+      await fs.mkdir(this.abs(CHARS_REL), { recursive: true });
+      await fs.writeFile(this.abs(targetRel), `${cardText}\n`, 'utf-8');
+      allCharacterNames.push(c.name);
+      diagnosticNotes.push(
+        `新人物立卡：${c.name} → ${targetRel}（${cardText.length} 字，${call.llm.modelId}）`,
+      );
+    }
+  }
+
+  // 视角人物名单，按场的先后：出场栏第一行「视角安排」里点到名的在册人物（按场景切换的章括号里列着），
+  // 加上人物行里标了「视角」的；卡面没写视角安排的按单视角（第一个标了视角的人物行）。一个都认不出时
+  // 沿用旧兜底。机检定位与给写手备料都用这份名单——按场景切换的章，每个视角人物都算 POV。
+  private extractPovNames(cardMarkdown: string, allCharacterNames: string[]): string[] {
+    const out: string[] = [];
+    const lines = cardMarkdown.split(/\r?\n/);
+    const arrangement = readPovArrangement(cardMarkdown);
+    if (arrangement.declared) {
+      for (const name of allCharacterNames) {
+        if (arrangement.text.includes(name) && !out.includes(name)) out.push(name);
+      }
+    }
+    for (const line of lines) {
+      if (/^\s*[-*]?\s*视角安排[:：]/.test(line)) continue;
+      if ((line.includes('视角') || /pov/i.test(line)) && line.includes('——')) {
+        const candidate = line.replace(/^[-\s*]+/, '').split('——')[0]?.trim();
+        if (candidate && !out.includes(candidate)) out.push(candidate);
+      }
+    }
+    if (out.length === 0) {
+      out.push(allCharacterNames.includes('孙可可') ? '孙可可' : (allCharacterNames[0] ?? '孙可可'));
+    }
+    return out;
+  }
+
   private extractPovFromCard(
     cardMarkdown: string,
     allCharacterNames: string[],
   ): string {
-    const lines = cardMarkdown.split(/\r?\n/);
-    for (const line of lines) {
-      if ((line.includes('视角') || /pov/i.test(line)) && line.includes('——')) {
-        const candidate = line.replace(/^[-\s*]+/, '').split('——')[0]?.trim();
-        if (candidate) return candidate;
-      }
-    }
-    return allCharacterNames.includes('孙可可')
-      ? '孙可可'
-      : (allCharacterNames[0] ?? '孙可可');
+    return this.extractPovNames(cardMarkdown, allCharacterNames)[0];
   }
 
   private async syncCardArtifactToPlanningState(
@@ -1283,25 +1511,25 @@ export class ServerPipelineManager {
     draftRel: string;
     prevDraftRel?: string;
     presentNames: string[];
-    povName: string;
+    povNames: string[];
     allCharacterNames: string[];
     hasObjects: boolean;
   }): Promise<string[]> {
     const notes: string[] = [];
-    const { draftRel, prevDraftRel, presentNames, povName, allCharacterNames, hasObjects } =
+    const { draftRel, prevDraftRel, presentNames, povNames, allCharacterNames, hasObjects } =
       params;
 
     const namesArg = (
       presentNames.length > 0 ? presentNames : allCharacterNames.slice(0, 5)
     ).join(',');
-    const priorArg = allCharacterNames.filter((n) => n !== povName).join(',');
+    const priorArg = allCharacterNames.filter((n) => !povNames.includes(n)).join(',');
     const povRes = await this.runPython([
       'system/review/check_pov_order.py',
       draftRel,
       '--names',
       namesArg,
       '--pov',
-      povName,
+      povNames.join(','),
       ...(priorArg ? ['--prior-introduced', priorArg] : []),
       '--json',
     ]);
@@ -1464,6 +1692,7 @@ export class ServerPipelineManager {
     const cardGenCall = stepCall('card-generate');
     const cardSelfCall = stepCall('card-self-review');
     const cardFixCall = stepCall('card-revise');
+    const characterCardCall = stepCall('character-card-create');
     const writeCall = stepCall('draft-write');
     const rethinkCall = stepCall('draft-rethink');
     const reviseCall = stepCall('draft-revise');
@@ -1661,9 +1890,14 @@ export class ServerPipelineManager {
         // 「上一章事实」按 fact_id 章号取（账本按完成顺序追加，返工补录会乱序——按数组末尾取
         // 会把补录章当成上一章）。priorFactIds＝章号最近的最多两条。
         const { prevFact, priorFactIds } = pickPreviousFacts(stateObj.facts ?? [], numInt);
-        // 出卡时卡还没生成：在场人物从上一章正文与本章拍点推（与写正文同款提取器），推不出则喂全量人物卡
-        const cardTimePresent = extractPresentCharacters(
-          `${prevDraft}\n${beatHint}`,
+        // 出卡时卡还没生成：在场人物取「上一章卡的出场栏 ∪ 本章拍点里点到名的人」，推不出则喂全量人物卡。
+        // 不喂上一章正文——正文不是卡，提取器认不出人（曾因此回退成全量人物卡都喂）
+        const prevCardForCast = await this.readOptional(
+          `${CARDS_REL}/第${String(numInt - 1).padStart(2, '0')}章.md`,
+        );
+        const cardTimePresent = extractPlannerCast(
+          prevCardForCast ?? '',
+          beatHint,
           allCharacterNames,
         );
         const cardProfileBlocks = await Promise.all(
@@ -1691,6 +1925,7 @@ export class ServerPipelineManager {
           const engine = engineRaw.length > 80 ? `${engineRaw.slice(0, 80)}…` : engineRaw;
           recentBriefs.push(`- ${titleLine}${engine ? `｜${engine}` : ''}`);
         }
+        const cardSkill = await this.loadCardSkillSources();
         const cardPrompt = buildCardGenerationPrompt({
           chapterNum: num,
           beatHint,
@@ -1704,8 +1939,17 @@ export class ServerPipelineManager {
           recentChapterBriefs: recentBriefs.join('\n'),
           priorFactIds,
           activeObjectsSummary,
+          sourcePaths: [
+            `人物卡目录＝${CHARS_REL}/`,
+            `世界观＝${WORLD_REL}`,
+            `分卷规划＝${PLAN_REL}`,
+            `章节卡目录＝${CARDS_REL}/`,
+          ],
+          ...cardSkill,
         });
         cardMarkdown = await callStep(cardGenCall, cardPrompt);
+        // 固定字段名按卡模板纠正（全角斜杠、半角等号之类的一字之差不再触发「固定字段缺失」）
+        cardMarkdown = normalizeCardPointerLabels(cardMarkdown);
         await fs.mkdir(path.dirname(this.abs(cardRel)), { recursive: true });
         await fs.writeFile(this.abs(cardRel), `${cardMarkdown.trim()}\n`, 'utf-8');
 
@@ -1752,6 +1996,7 @@ export class ServerPipelineManager {
               nextBeatHint,
             }),
           );
+          cardMarkdown = normalizeCardPointerLabels(cardMarkdown);
           await fs.writeFile(this.abs(cardRel), `${cardMarkdown.trim()}\n`, 'utf-8');
           const secondCheck = await this.runFourCardChecks({
             cardRel,
@@ -1823,6 +2068,23 @@ export class ServerPipelineManager {
         diagnosticNotes: [...diagnosticNotes],
       });
 
+      // 第 21 步：新人物立卡——出场栏里点了名却没有人物卡的新人物（代码查漏、模型执笔）。
+      // 只在卡检通过后做；立不成只记诊断、不拦流程，正文照写。
+      if (cardCheckRc === 0 || cardCheckRc === undefined) {
+        await this.createCardsForNewCast({
+          chapterNum: num,
+          cardMarkdown,
+          allCharacterNames,
+          call: characterCardCall,
+          callStep,
+          forbidNames,
+          diagnosticNotes,
+        });
+        if (diagnosticNotes.some((d) => d.startsWith('新人物立卡：'))) {
+          this.updateChapterRecord(num, { diagnosticNotes: [...diagnosticNotes] });
+        }
+      }
+
       if (config.mode === 'card-only') {
         const cardPassed = cardCheckRc === 0 || cardCheckRc === undefined;
         this.updateChapterRecord(num, {
@@ -1849,7 +2111,7 @@ export class ServerPipelineManager {
       this.updateChapterRecord(num, { stage: '独立热写正文', snapshotPath });
 
       const presentNames = extractPresentCharacters(cardMarkdown, allCharacterNames);
-      const povName = this.extractPovFromCard(cardMarkdown, allCharacterNames);
+      const povNames = this.extractPovNames(cardMarkdown, allCharacterNames);
       const profileBlocks = await Promise.all(
         (presentNames.length > 0 ? presentNames : allCharacterNames.slice(0, 4)).map(
           async (name) => {
@@ -1886,7 +2148,7 @@ export class ServerPipelineManager {
         draftRel,
         prevDraftRel,
         presentNames,
-        povName,
+        povNames,
         allCharacterNames,
         hasObjects: activeObjects.length > 0,
       });
@@ -1999,7 +2261,7 @@ export class ServerPipelineManager {
             draftRel,
             prevDraftRel,
             presentNames,
-            povName,
+            povNames,
             allCharacterNames,
             hasObjects: activeObjects.length > 0,
           })
@@ -2120,7 +2382,7 @@ export class ServerPipelineManager {
             draftRel,
             prevDraftRel,
             presentNames,
-            povName,
+            povNames,
             allCharacterNames,
             hasObjects: activeObjects.length > 0,
           });

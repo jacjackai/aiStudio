@@ -5,7 +5,9 @@ import {
   evaluateArcCheckpoint,
   extractAbsentCharacters,
   summarizeCardCast,
+  extractPlannerCast,
   extractPresentCharacters,
+  extractUncardedCast,
   lintChapterCard,
   lintChapterDraft,
   normalizeChapterNum,
@@ -185,7 +187,8 @@ test('出场解析与 parse_cast 同口径：等值匹配＋只认列表项＋�
   assert.deepEqual(extractPresentCharacters(leaked, leakRoster), ['阿蔓']);
   assert.deepEqual(extractAbsentCharacters(leaked, leakRoster), []);
 
-  // 无「## 出场」标题时回退全文（行14 出卡喂上一章正文＋拍点依赖此路径），仍只认列表项
+  // 无「## 出场」标题时回退全文，仍只认列表项（正文没有列表项，所以行 14 出卡不再喂正文，
+  // 改喂上一章卡——见 extractPlannerCast）
   const noHeading = [
     '上一章正文……',
     '- 阿蔓——向导',
@@ -193,6 +196,69 @@ test('出场解析与 parse_cast 同口径：等值匹配＋只认列表项＋�
   ].join('\n');
   assert.deepEqual(extractPresentCharacters(noHeading, ['阿蔓', '罗医生']), ['阿蔓']);
   assert.deepEqual(extractAbsentCharacters(noHeading, ['阿蔓', '罗医生']), []);
+});
+
+test('extractPlannerCast：上一章卡出场栏 ∪ 本章拍点点名；正文喂进去认不出人', () => {
+  const prevCard = [
+    '## 出场',
+    '',
+    '- 孙可可——主角视角',
+    '- 宋也——驾驶位',
+    '- 纳迪娅——盐道调度（首现）',
+    '- 梅姨不出场',
+    '- 罗医生不出场（已逝）',
+    '',
+    '## 执行边界与创作自由',
+    '',
+    '何欢留下的扳手还在。',
+  ].join('\n');
+  const roster = ['何欢', '孙可可', '宋也', '梅姨', '罗医生', '阿蔓', '阿'];
+  // 拍点点到何欢、阿蔓；上一章卡的在场者照收；不出场的梅姨、罗医生不收；纳迪娅不在册不收
+  assert.deepEqual(extractPlannerCast(prevCard, '何欢与阿蔓往北走', roster), [
+    '何欢',
+    '孙可可',
+    '宋也',
+    '阿蔓',
+  ]);
+  // 拍点只写了「阿蔓」：在册的「阿」只是它的一部分，不算点到名
+  assert.deepEqual(extractPlannerCast('', '阿蔓开车', ['阿', '阿蔓']), ['阿蔓']);
+  // 没有上一章卡：只认拍点
+  assert.deepEqual(extractPlannerCast('', '何欢骂了句娘', roster), ['何欢']);
+  // 上一章正文（不是卡）喂进去：没有出场栏也没有列表项，一个人也认不出
+  const prevProse = '孙可可立在盐道碱尘上。\n宋也把地图铺开。';
+  assert.deepEqual(extractPlannerCast(prevProse, '', roster), []);
+  // 两头都空：空名单（调用点据此回退喂全量）
+  assert.deepEqual(extractPlannerCast('', '', roster), []);
+});
+
+test('extractUncardedCast：出场栏点了名却没有人物卡的人；标「不立卡」的与不出场的都不算', () => {
+  const card = [
+    '## 出场',
+    '',
+    '- 孙可可——主角视角',
+    '- 纳迪娅——盐道车队调度（首现），敲车窗报人数',
+    '- 报信的司机——车队成员（路人，不立卡）',
+    '- 梅姨、罗医生不出场',
+    '- 魏铭不出场',
+    '',
+    '## 红线（≤4 行）',
+    '',
+    '1. 全书常驻：阿蔓',
+  ].join('\n');
+  const roster = ['孙可可', '梅姨', '罗医生', '魏铭', '阿蔓'];
+  // 只剩纳迪娅：在册的不算、声明不出场的不算、标了不立卡的路人不算、红线段里的名字更不算
+  assert.deepEqual(extractUncardedCast(card, roster), [
+    { name: '纳迪娅', raw: '- 纳迪娅——盐道车队调度（首现），敲车窗报人数' },
+  ]);
+  // 全在册＝没有要立卡的
+  assert.deepEqual(extractUncardedCast('- 孙可可——主角视角', ['孙可可']), []);
+  // 同一个无卡人物在出场栏出现两次只算一次；名字口径与在场提取一致（括号说明不算名字）
+  assert.deepEqual(
+    extractUncardedCast('- 纳迪娅（盐道调度）——敲车窗\n- 纳迪娅——报人数', ['孙可可']).map(
+      (x) => x.name,
+    ),
+    ['纳迪娅'],
+  );
 });
 
 test('evaluateArcCheckpoint triggers on interval or pending emergences without blocking early chapters', () => {

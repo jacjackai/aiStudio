@@ -215,6 +215,8 @@ export function lintChapterCard(
 // 名字匹配一律等值比较——子串包含会把短名误命中长名（GPT 验收 #7 P1：名册同时有「阿」「阿蔓」时
 // 「- 阿蔓」会把「阿」也当成在场）。
 const CAST_ABSENT_MODIFIER_RE = /^(不命名|不命名者|无名|待定)$/;
+// 出场行里带这个标记＝规划师判定的过场路人，第 21 步不给他立卡
+export const CHARACTER_CARD_SKIP_MARK = '不立卡';
 const CAST_DASH_SPLIT_RE = /[—–-]{1,2}|（/;
 
 function cardCastSection(cardMarkdown: string): string {
@@ -268,12 +270,57 @@ export function extractPresentCharacters(
   return rosterMatchesExtracted(characterNames, cast);
 }
 
+// 行 14 出卡时本章卡还没生成：在场人物取「上一章卡的出场栏 ∪ 本章拍点里点到名的人」。
+// 上一章卡是卡，走严格认出场行的提取器。上一章正文不是卡（没有出场栏、没有列表项），
+// 喂给提取器一个人也认不出，曾因此回退成全量人物卡都喂。
+export function extractPlannerCast(
+  prevCardMarkdown: string,
+  beatHint: string,
+  characterNames: string[],
+): string[] {
+  const fromCard = new Set(extractPresentCharacters(prevCardMarkdown, characterNames));
+  // 拍点是子串匹配：名字若只是另一个更长在册名字的一部分（如「阿」之于「阿蔓」），不算点到名
+  const fromBeat = characterNames.filter((name) => {
+    if (!beatHint.includes(name)) return false;
+    return !characterNames.some(
+      (other) => other !== name && other.includes(name) && beatHint.includes(other),
+    );
+  });
+  return characterNames.filter((name) => fromCard.has(name) || fromBeat.includes(name));
+}
+
 export function extractAbsentCharacters(
   cardMarkdown: string,
   characterNames: string[],
 ): string[] {
   const { absent } = parseCastSection(cardCastSection(cardMarkdown));
   return rosterMatchesExtracted(characterNames, absent);
+}
+
+// 第 21 步「新人物立卡」的查漏（纯代码、零模型调用）：出场栏里点了名、人物卡目录里却没有的人。
+// 名字清理口径与 parseCastSection 一致；卡面那一行标了「不立卡」的（规划师判定的过场路人）不算。
+// 返回的 raw 是卡面原行，立卡时作材料喂给模型。
+export function extractUncardedCast(
+  cardMarkdown: string,
+  roster: string[],
+): Array<{ name: string; raw: string }> {
+  const out: Array<{ name: string; raw: string }> = [];
+  for (const rawLine of cardCastSection(cardMarkdown).split(/\r?\n/)) {
+    const s = rawLine.trim();
+    if (!s.startsWith('-')) continue;
+    const item = s.replace(/^-+/, '').trim();
+    if (item.includes('不出场') || item.includes(CHARACTER_CARD_SKIP_MARK)) continue;
+    const name = item
+      .split(CAST_DASH_SPLIT_RE)[0]
+      .trim()
+      .replace(/[（(][\s\S]*$/, '')
+      .trim();
+    if (!name || name.length > 12) continue;
+    if (rosterMatchesExtracted(roster, [name]).length > 0) continue;
+    if (out.some((x) => x.name === name)) continue;
+    out.push({ name, raw: s });
+  }
+  return out;
 }
 
 // 卡检第四道（出场点名自洽）：声明不出场的人不得同时被提取为在场——
@@ -362,7 +409,7 @@ ${overviewDraft}
 ## 红线（≤4 行）
 
 1. 全书常驻：〈废名旧名清单〉
-2. 无色情描写；保持科幻悬疑由细节与逻辑推进，不作空洞设定说教。
+2. 保持科幻悬疑由细节与逻辑推进，不作空洞设定说教。
 3. 本章专属：不提前泄露后续幕级真相与未知索引来源。
 
 ## 执行边界与创作自由

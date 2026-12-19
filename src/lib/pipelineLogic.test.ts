@@ -1,33 +1,46 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import {
+  applyAuthorRedlinesToSkeleton,
   applyObjectLedgerUpdates,
+  AUTHOR_REDLINES_DEFAULT_REL,
   buildCardGenerationPrompt,
   buildCardRevisePrompt,
   buildDraftRevisePrompt,
   buildCardSelfReviewPrompt,
   buildChapterRange,
+  buildCharacterCardPrompt,
+  characterCardFileName,
   buildDraftRethinkPrompt,
   buildDraftWritePrompt,
   buildStateChangeMarkdown,
+  buildStandaloneReaderReviewPrompt,
   buildStateChangePrompt,
+  CARD_SKILL_SOURCES,
   canonicalJson,
   buildDefaultProfileName,
   buildProvidersFromProfiles,
   createProfileFromPreset,
   DEFAULT_LLM_CONFIG,
   DEFAULT_RUNNER_CONFIG,
+  extractPlannerCardRules,
   findCrossChapterNgramOverlaps,
   formatLlmErrorMessage,
   firstMissingChapter,
   formatObjectLedgerForPrompt,
   isValidApiKeyEnvVar,
   MODEL_STEP_CATALOG,
+  normalizeCardPointerLabels,
   normalizeLlmConfig,
   normalizeObjectLedger,
   normalizeRunnerConfig,
   openAiThinkingParams,
+  parseCharacterCardReply,
+  validateCharacterCard,
   parseArcMemoJson,
+  parseAuthorRedlines,
   resolveStepAssign,
   resolveStepLlm,
   stageModelSummaries,
@@ -37,8 +50,11 @@ import {
   parseRethinkJson,
   parseStateChangeJson,
   pickPreviousFacts,
+  readPovArrangement,
+  resolveAuthorRedlinesSource,
   resolveProfileById,
   resolveProjectWordRange,
+  splitCardTemplate,
   stripGlobalRedlinesForWriter,
   validateLlmBaseUrl,
   type WritingProfile,
@@ -301,7 +317,22 @@ test('object ledger helpers normalize, format, parse updates, and apply upserts/
   assert.equal(merged[1].name, '散热器修补铁片');
 });
 
-test('upgraded card, self-review, draft, and rethink prompts enforce single-POV, syntax voice, and object tracking', () => {
+test('upgraded card, self-review, draft, and rethink prompts follow the card POV arrangement, syntax voice, and object tracking', () => {
+  // 出卡提示词的技能真源：读仓库里真实的卡模板与规划师技能——技能文件改了名、模板缺了段，这里先红
+  const repoRoot = new URL('../../', import.meta.url);
+  const readSkill = (rel: string) =>
+    readFileSync(fileURLToPath(new URL(rel, repoRoot)), 'utf-8');
+  const template = splitCardTemplate(readSkill(CARD_SKILL_SOURCES.cardTemplateRel));
+  const cardSkill = {
+    cardTemplateRules: template.rules,
+    cardTemplateSkeleton: template.skeleton,
+    plannerCardRules: extractPlannerCardRules(readSkill(CARD_SKILL_SOURCES.plannerSkillRel)),
+  };
+  assert.match(cardSkill.cardTemplateRules, /唯一规范卡模板/);
+  for (const heading of ['## 梗概', '## 出场', '## 红线', '## 执行边界与创作自由', '**世界观锚点**', '**资料指针**']) {
+    assert.ok(cardSkill.cardTemplateSkeleton.includes(heading), `模板骨架缺 ${heading}`);
+  }
+
   const cardPrompt = buildCardGenerationPrompt({
     chapterNum: '12',
     beatHint: '拍12 大门关死',
@@ -315,9 +346,49 @@ test('upgraded card, self-review, draft, and rethink prompts enforce single-POV,
     recentChapterBriefs: '- 第11章　两路险着｜场景发动机：双线并进',
     priorFactIds: ['F011'],
     activeObjectsSummary: '- [O03] 半截金属管',
+    sourcePaths: ['人物卡目录＝projects/demo/characters/'],
+    authorRedlines: ['不得出现狗', '不写闪回'],
+    ...cardSkill,
   });
   assert.match(cardPrompt, /\[O03\] 半截金属管/);
-  assert.match(cardPrompt, /严禁写进非 POV 角色的内心活动/);
+  // 作者红线文件：条目拼进骨架红线段，取代模板自带的示例行，其后编号顺延
+  assert.match(cardPrompt, /## 作者红线（已拼进文末骨架的红线段）/);
+  assert.match(cardPrompt, /2\. 不得出现狗\n3\. 不写闪回\n4\. 本章专属/);
+  assert.doesNotMatch(cardPrompt, /\n2\. 无色情描写\n/);
+  // 现行真源路径喂给出卡模型（资料指针不再靠猜路径）
+  assert.match(cardPrompt, /人物卡目录＝projects\/demo\/characters\//);
+  // 模板头注之后的维护脚注不喂（喂了会把现行规划误写成「旧版」）
+  assert.doesNotMatch(cardPrompt, /旧派工单六节制已退役/);
+  // 出卡照技能真源拼装：模板（出卡规矩＋骨架）与规划师两节条款原文进提示词
+  assert.match(cardPrompt, /## 卡模板（唯一规范卡模板）/);
+  assert.match(cardPrompt, /章节卡标准结构/);
+  assert.match(cardPrompt, /规划铁律/);
+  assert.match(cardPrompt, /本卡约束分三类/);
+  // 按节取：读什么、校验命令、自省五问是席位会话的事，不进出卡提示词
+  assert.doesNotMatch(cardPrompt, /出卡前读什么|出卡校验命令|卡面自省五问/);
+  // 不再是代码里手抄的那套清单骨架与字数带
+  assert.doesNotMatch(cardPrompt, /严格按下面的骨架书写|160—240/);
+  // 模板里的填写指引不进卡（真跑第 13 章时模型把「抄…正向样例」原句写进了世界观锚点）
+  assert.match(cardPrompt, /## 模板填写说明不进卡/);
+  // 骨架的标题行与机器标记按本章填实，模板里的示例占位值不进提示词
+  assert.match(cardPrompt, /# 第12章　〈工作标题〉/);
+  assert.match(cardPrompt, /"artifact_id":"chapter-card-12"/);
+  assert.ok(!cardPrompt.includes('"plan_version":1'));
+  // 物件要求降为一句话：交代去向与结果即可——揉进梗概或红线，不单列清单、卡面不出账本编号
+  // （真跑第 13 章时 agnes 版照旧写法在卡上单列了一块带 O 编号的「物件去向」）
+  assert.match(cardPrompt, /不单列物件清单、卡面不出现账本编号/);
+  assert.match(cardPrompt, /卡是给写手读的故事指令，不是对账单/);
+  assert.match(cardPrompt, /严禁写进他们的内心活动/);
+  // 视角安排四选一写在出场栏第一行；默认单视角，确有必要才用另外三种（作者 2026-12-18「干」）
+  assert.match(cardPrompt, /出场栏第一行写明本章视角安排/);
+  for (const option of ['视角安排：单视角`', '视角安排：单视角跨场景`', '视角安排：按场景切换（场1 孙可可／场2 宋也）`', '视角安排：客观视角`']) {
+    assert.ok(cardPrompt.includes(option), `出卡提示词缺选项 ${option}`);
+  }
+  assert.match(cardPrompt, /默认用单视角/);
+  assert.match(cardPrompt, /越视角泄底/);
+  // 首现新人物：该立卡的正常列入（第 21 步自动立卡），过场路人由规划师标「（不立卡）」
+  assert.match(cardPrompt, /卡定稿后系统会自动给他立人物卡/);
+  assert.match(cardPrompt, /（不立卡）/);
   assert.match(cardPrompt, /1\. 全书常驻：〈废名旧名清单〉/);
   assert.match(cardPrompt, /严禁自行把它替换成具体名字/);
   // 出卡喂料带在场人物卡全文（人物状态衔接参考）
@@ -340,11 +411,105 @@ test('upgraded card, self-review, draft, and rethink prompts enforce single-POV,
     recentChapterBriefs: '',
     priorFactIds: [],
     activeObjectsSummary: '',
+    sourcePaths: [],
+    authorRedlines: [],
+    ...cardSkill,
   });
   assert.match(fallbackPrompt, /未检出明确在场人物/);
+  // 没有红线文件（或作者一条也不写）时，骨架红线段保持模板原样
+  assert.match(fallbackPrompt, /1\. 全书常驻：〈废名旧名清单〉\n2\. 本章专属/);
+  assert.doesNotMatch(fallbackPrompt, /## 作者红线/);
+  // 技能卡模板自带的「无色情描写」已按作者令从模板里删掉（2026-12-18「改技能」）：
+  // 卡上不再出现这一行，提示词里也不替模板做任何遮掩
+  assert.doesNotMatch(readSkill(CARD_SKILL_SOURCES.cardTemplateRel), /无色情描写/);
+  assert.doesNotMatch(fallbackPrompt, /无色情描写/);
+  // 作者红线：一行的说明与空行忽略、列表符容错、去重；条目插在「本章专属」前，其后编号顺延
+  assert.deepEqual(
+    parseAuthorRedlines('# 说明\n\n不得出现狗\n- 不写闪回\n1. 不写狗\n不得出现狗\n'),
+    ['不得出现狗', '不写闪回', '不写狗'],
+  );
+  assert.equal(
+    applyAuthorRedlinesToSkeleton('## 红线（≤4 行）\n\n1. 全书常驻：X\n2. 本章专属：Y', ['A', 'B']),
+    '## 红线（≤4 行）\n\n1. 全书常驻：X\n2. A\n3. B\n4. 本章专属：Y',
+  );
+  // 骨架红线段里若还夹着别的常驻行，换成作者条目
+  assert.equal(
+    applyAuthorRedlinesToSkeleton('## 红线\n\n1. 全书常驻：X\n2. 别的常驻行\n3. 本章专属：Y', ['A']),
+    '## 红线\n\n1. 全书常驻：X\n2. A\n3. 本章专属：Y',
+  );
+  const bareSkeleton = '## 红线\n\n1. 全书常驻：X\n2. 本章专属：Y';
+  assert.equal(applyAuthorRedlinesToSkeleton(bareSkeleton, []), bareSkeleton);
   assert.match(fallbackPrompt, /本卷开篇，暂无前章/);
+  // 作者红线文件每个项目一份：系统层默认模板在仓库里；项目里没有才照它生成，已有的一字不动
+  const redlinesDefault = readSkill(AUTHOR_REDLINES_DEFAULT_REL);
+  // 系统默认模板一条常驻红线也不带（作者令：不替作者预设红线）
+  assert.deepEqual(parseAuthorRedlines(redlinesDefault), []);
+  assert.deepEqual(resolveAuthorRedlinesSource('不得出现狗\n', redlinesDefault), {
+    text: '不得出现狗\n',
+    provision: null,
+  });
+  // 空文件＝作者一条红线也不加，是选择不是缺文件：照用、不生成
+  assert.deepEqual(resolveAuthorRedlinesSource('', redlinesDefault), {
+    text: '',
+    provision: null,
+  });
+  assert.deepEqual(resolveAuthorRedlinesSource(null, redlinesDefault), {
+    text: redlinesDefault,
+    provision: redlinesDefault,
+  });
+  assert.deepEqual(resolveAuthorRedlinesSource(null, null), { text: '', provision: null });
   const redlineSection = cardPrompt.slice(cardPrompt.indexOf('## 红线'));
   assert.ok(!redlineSection.includes('1. 全书常驻：伊莲'));
+
+  // 技能真源提取器：按节取、缺节即拦停；模板拆成出卡规矩与骨架两层
+  const skill = [
+    '# Novel Chapter Planner',
+    '## 1. 出卡前读什么',
+    'READ_ME_NOT',
+    '## 2. 章节卡标准结构（唯一模板）',
+    'USE_TEMPLATE',
+    '### 2.1 子节',
+    'SUB_KEEP',
+    '## 3. 出卡校验命令',
+    'RUN_ME_NOT',
+    '## 3.5 卡面自省五问（交写手前必过）',
+    'ASK_ME_NOT',
+    '## 4. 规划铁律（防止层层加码）',
+    'NO_MICRO',
+  ].join('\n');
+  const plannerRules = extractPlannerCardRules(skill);
+  assert.match(plannerRules, /USE_TEMPLATE/);
+  assert.match(plannerRules, /SUB_KEEP/);
+  assert.match(plannerRules, /NO_MICRO/);
+  assert.doesNotMatch(plannerRules, /READ_ME_NOT|RUN_ME_NOT|ASK_ME_NOT/);
+  assert.throws(() => extractPlannerCardRules('## 1. 出卡前读什么\nx'), /CARD_SKILL_SOURCE_MISSING/);
+  assert.throws(() => extractPlannerCardRules(''), /CARD_SKILL_SOURCE_MISSING/);
+
+  const split = splitCardTemplate(
+    [
+      '# 第NN章　〈工作标题〉（标题写手可微调）',
+      '',
+      '<!-- planning-dependencies: {"artifact_id":"chapter-card-NN"} -->',
+      '',
+      '<!--',
+      '规则一',
+      '规则二',
+      '-->',
+      '',
+      '## 梗概',
+      '',
+      '〈占位〉',
+      '',
+      '<!-- 旧派工单六节制已退役 -->',
+      '',
+    ].join('\n'),
+  );
+  // 出卡规矩只取头注；头注之后的维护脚注不是卡面规矩，不喂
+  assert.equal(split.rules, '规则一\n规则二');
+  assert.equal(
+    split.skeleton,
+    '# 第NN章　〈工作标题〉（标题写手可微调）\n\n<!-- planning-dependencies: {"artifact_id":"chapter-card-NN"} -->\n\n## 梗概\n\n〈占位〉',
+  );
 
   const reviewSummary = parseReaderReviewSummary(
     '{"verdict":"PASS","summary":"压迫感逐段加码，梅姨交钥匙一幕立住了。"}',
@@ -359,7 +524,8 @@ test('upgraded card, self-review, draft, and rethink prompts enforce single-POV,
     activeObjectsSummary: '- [O03] 半截金属管',
   });
   assert.match(selfReviewPrompt, /卡面自省五问/);
-  assert.match(selfReviewPrompt, /单章单 POV/);
+  assert.match(selfReviewPrompt, /视角安排自洽吗/);
+  assert.match(selfReviewPrompt, /卡面没写视角安排的，按单视角查/);
 
   const cardRevisePrompt = buildCardRevisePrompt({
     chapterNum: '12',
@@ -375,6 +541,9 @@ test('upgraded card, self-review, draft, and rethink prompts enforce single-POV,
   assert.match(cardRevisePrompt, /发车！/);
   assert.match(cardRevisePrompt, /\[O03\] 半截金属管/);
   assert.match(cardRevisePrompt, /下一拍 13 雪线之外/);
+
+  assert.match(cardRevisePrompt, /与卡面「视角安排」不符的视角越界/);
+  assert.doesNotMatch(cardRevisePrompt, /非 POV 视角越界/);
 
   const draftPrompt = buildDraftWritePrompt({
     chapterNum: '12',
@@ -413,6 +582,11 @@ test('upgraded card, self-review, draft, and rethink prompts enforce single-POV,
   assert.doesNotMatch(onlyGlobalStripped, /伊莲|全书常驻/);
   assert.match(onlyGlobalStripped, /全书通用禁忌交由写后机检自动兜底/);
 
+  // 执笔纪律 3：视角按卡面「视角安排」执行——每场只有一个视角人物，换视角必须换场
+  assert.match(draftPrompt, /视角按卡面「视角安排」执行/);
+  assert.match(draftPrompt, /换视角必须另起一场/);
+  assert.doesNotMatch(draftPrompt, /单章单 POV 严守/);
+
   const rethinkPrompt = buildDraftRethinkPrompt({
     chapterNum: '12',
     draftText: '正文内容',
@@ -420,7 +594,8 @@ test('upgraded card, self-review, draft, and rethink prompts enforce single-POV,
     cardMarkdown: '# 第12章　大门关死',
     diagnosticSignals: ['对话形状：22轮｜润滑0｜礼貌0'],
   });
-  assert.match(rethinkPrompt, /单 POV 与卡面必满足核对/);
+  assert.match(rethinkPrompt, /视角与卡面必满足核对/);
+  assert.match(rethinkPrompt, /换视角是否换了场/);
   assert.match(rethinkPrompt, /对话形状：22轮/);
 
   const draftRevisePrompt = buildDraftRevisePrompt({
@@ -498,13 +673,13 @@ test('isValidApiKeyEnvVar accepts multi-account Secrets names and rejects unsafe
   assert.equal(isValidApiKeyEnvVar('BIGMODEL_API_KEY=bad'), false);
 });
 
-test('PIPELINE_STAGE_STEPS is the single 40-step source used by the settings table', async () => {
+test('PIPELINE_STAGE_STEPS is the single 41-step source used by the settings table', async () => {
   const { PIPELINE_STAGE_STEPS, PIPELINE_STAGE_ORDER, PIPELINE_STAGE_NAMES, MODEL_STEP_CATALOG } =
     await import('./pipelineLogic');
-  assert.equal(PIPELINE_STAGE_STEPS.length, 40);
-  // 编号 0..39 各出现一次（3–6 幕间巡检挂在统筹段，0–2 批次初始化挂在出卡段展示）
+  assert.equal(PIPELINE_STAGE_STEPS.length, 41);
+  // 编号 0..40 各出现一次（3–6 幕间巡检挂在统筹段，0–2 批次初始化挂在出卡段展示）
   const nos = PIPELINE_STAGE_STEPS.map((s) => s.no).sort((a, b) => a - b);
-  assert.deepEqual(nos, Array.from({ length: 40 }, (_, i) => i));
+  assert.deepEqual(nos, Array.from({ length: 41 }, (_, i) => i));
   for (const step of PIPELINE_STAGE_STEPS) {
     assert.ok(step.title.trim().length > 0);
     assert.ok(step.detail.trim().length > 0);
@@ -515,9 +690,15 @@ test('PIPELINE_STAGE_STEPS is the single 40-step source used by the settings tab
     counts.set(step.stage, (counts.get(step.stage) ?? 0) + 1);
   }
   assert.equal(counts.get('arc'), 4);
-  assert.equal(counts.get('card'), 18);
+  assert.equal(counts.get('card'), 19);
   assert.equal(counts.get('draft'), 9);
   assert.equal(counts.get('reviewLedger'), 9);
+  // 第 21 步＝新人物立卡：卡定稿（第 20 步）之后、card-only 结束判定之前（作者 2026-12-18 同意「加一行、后面顺延一号」）
+  assert.equal(PIPELINE_STAGE_STEPS.find((s) => s.no === 20)?.title, '提取标题并更新章节记录');
+  assert.equal(PIPELINE_STAGE_STEPS.find((s) => s.no === 21)?.stepId, 'character-card-create');
+  assert.equal(PIPELINE_STAGE_STEPS.find((s) => s.no === 22)?.title, 'card-only 结束判定');
+  assert.equal(PIPELINE_STAGE_STEPS.find((s) => s.stepId === 'draft-write')?.no, 25);
+  assert.equal(PIPELINE_STAGE_STEPS.find((s) => s.stepId === 'review-blind')?.no, 32);
 
   // 四个大阶段都有名称与展示顺序
   assert.deepEqual(PIPELINE_STAGE_ORDER, ['arc', 'card', 'draft', 'reviewLedger']);
@@ -535,9 +716,127 @@ test('PIPELINE_STAGE_STEPS is the single 40-step source used by the settings tab
   // 步骤名字只存总表一份：目录每个 stepId 都能在表里查到非空名字（读屏标签用表名）
   for (const id of catalogIds) {
     const row = PIPELINE_STAGE_STEPS.find((s) => s.stepId === id);
-    assert.ok(row, `目录 stepId ${id} 在 40 步表中无对应行`);
+    assert.ok(row, `目录 stepId ${id} 在 41 步表中无对应行`);
     assert.ok(row.title.trim().length > 0);
   }
+});
+
+test('第 21 步新人物立卡：提示词只给三样材料与体例样例；回复两种形态；入库前把关', () => {
+  const prompt = buildCharacterCardPrompt({
+    name: '纳迪娅',
+    chapterNum: '15',
+    cardLines: ['- 纳迪娅——盐道车队调度（首现），敲车窗报人数'],
+    planLines: ['| 15 | **会合**——宋也认出是盐道北段调度纳迪娅的车队呼号 |'],
+    proseExcerpts: [],
+    exemplarCard: '# 孙可可 · 人物卡（卷一在场·全量档案）\n\n①**想要（外在目标）**：查清登记册上的亏空。',
+    forbidNames: ['伊莲'],
+  });
+  assert.match(prompt, /「纳迪娅」还没有人物卡/);
+  assert.match(prompt, /只写一行「不立卡：<一句话理由>」/);
+  assert.match(prompt, /材料没有的，这一栏写「待补」/);
+  assert.match(prompt, /不许脑补身世、经历、关系、台词/);
+  assert.match(prompt, /样例卡里那个人物的内容一个字都不能带进来/);
+  assert.match(prompt, /废名旧名：伊莲/);
+  assert.match(prompt, /### 以前各章正文里写到他的段落\n（无）/);
+  assert.match(prompt, /- 纳迪娅——盐道车队调度（首现），敲车窗报人数/);
+  assert.ok(
+    prompt.indexOf('## 样例卡（只看体例）') < prompt.indexOf('# 孙可可 · 人物卡'),
+    '样例卡在提示词末尾',
+  );
+
+  // 回复两种形态：首行「不立卡：理由」＝路人；其余＝人物卡全文
+  assert.deepEqual(parseCharacterCardReply('不立卡：只出现一次的守夜人\n'), {
+    kind: 'skip',
+    reason: '只出现一次的守夜人',
+  });
+  assert.deepEqual(parseCharacterCardReply('\n不立卡： 路人\n后面不该有的话'), {
+    kind: 'skip',
+    reason: '路人',
+  });
+  assert.equal(parseCharacterCardReply('# 纳迪娅 · 人物卡\n①…').kind, 'card');
+
+  // 入库把关
+  const filler = '把车队一个不少地带到盐道北段的换水点。'.repeat(12);
+  const good = `# 纳迪娅 · 人物卡（卷一在场·全量档案）\n\n①**想要（外在目标）**：${filler}\n②**怕／内在缺陷**：待补`;
+  assert.equal(validateCharacterCard(good, '纳迪娅', ['伊莲']), null);
+  assert.match(validateCharacterCard('', '纳迪娅', []) ?? '', /空内容/);
+  assert.match(validateCharacterCard('# 纳迪娅\n太短', '纳迪娅', []) ?? '', /太短/);
+  assert.match(validateCharacterCard('没有标题行\n' + filler, '纳迪娅', []) ?? '', /缺标题行/);
+  assert.match(validateCharacterCard(`${good}\n③〈待填〉`, '纳迪娅', []) ?? '', /尖括号/);
+  assert.match(validateCharacterCard(good.replace(/纳迪娅/g, 'X'), '纳迪娅', []) ?? '', /没有出现人物名/);
+  assert.match(validateCharacterCard(`${good}\n⑥**关系**：伊莲的旧部`, '纳迪娅', ['伊莲']) ?? '', /废名：伊莲/);
+  const almostAllTbd = `# 纳迪娅 · 人物卡（卷一在场·全量档案）\n${Array.from(
+    { length: 8 },
+    (_, i) => `⑧**栏目${i}**：待补。这一栏材料里没有写，等以后有了再补上，现在不编。`,
+  ).join('\n')}`;
+  assert.match(validateCharacterCard(almostAllTbd, '纳迪娅', []) ?? '', /待补/);
+
+  // 文件名：只去路径符号与空白
+  assert.equal(characterCardFileName('纳迪娅'), '纳迪娅.md');
+  assert.equal(characterCardFileName('老 王/../\\x'), '老王x.md');
+  assert.equal(characterCardFileName('///'), null);
+});
+
+test('视角安排：卡面出场栏第一行四选一；没写的按单视角（旧卡都算单视角）', () => {
+  const card = (line: string | null) =>
+    ['## 出场', '', ...(line ? [line] : []), '', '- 孙可可——主角视角', ''].join('\n');
+  assert.deepEqual(readPovArrangement(card('视角安排：按场景切换（场1 孙可可／场2 宋也）')), {
+    kind: 'scene-switch',
+    declared: true,
+    text: '按场景切换（场1 孙可可／场2 宋也）',
+  });
+  assert.equal(readPovArrangement(card('视角安排：客观视角')).kind, 'objective');
+  assert.equal(readPovArrangement(card('视角安排：单视角跨场景')).kind, 'single-multi-scene');
+  assert.equal(readPovArrangement(card('视角安排：单视角')).kind, 'single');
+  // 没写＝单视角（第 01–12 章的旧卡都没有这一行）
+  assert.deepEqual(readPovArrangement(card(null)), { kind: 'single', declared: false, text: '' });
+  // 必须行首就是「视角安排：」；人物行里带「视角」二字不算
+  assert.equal(readPovArrangement('- 孙可可——视角人物').declared, false);
+
+  // 盲审第 2 问与 F 级口径跟着卡面视角安排走，不再写死「主视角」
+  const blindPrompt = buildStandaloneReaderReviewPrompt({
+    chapterNum: '12',
+    draftText: '正文',
+    cardMarkdown: card('视角安排：按场景切换（场1 孙可可／场2 宋也）'),
+  });
+  assert.match(blindPrompt, /视角是否照卡面「视角安排」写的/);
+  assert.match(blindPrompt, /按场景切换的章，一场里有没有出现两个视角、换视角有没有换场/);
+  assert.match(blindPrompt, /明显违背卡面视角安排/);
+  assert.doesNotMatch(blindPrompt, /越出主 POV/);
+});
+
+test('卡面固定字段名按模板纠正：全角斜杠、半角等号、多余空格都掰回模板写法，内容与其它行不动', () => {
+  const card = [
+    '> 规划依据：承接上一章',
+    '**资料指针**',
+    '',
+    '- 人物档案集 = projects/x/characters/（一人一卡）',
+    '- 写破／不写破＝不揭示底层机制',
+    '- 世界观读单=projects/x/worldbuilding/世界观.md',
+    '- 勿引旧版 ＝ 旧版大纲',
+    '- 写破 / 不写破 ＝ 带空格的变体',
+    '- 人物档案集备份＝不是固定字段，不动',
+    '- 写破/不写破＝本来就是对的',
+    '普通一行 写破／不写破＝不在行首，不动',
+  ].join('\n');
+  // 真跑实证：模型把「写破/不写破」写成全角斜杠，结构机检只认半角，一字之差判「固定字段缺失」
+  assert.equal(
+    normalizeCardPointerLabels(card),
+    [
+      '> 规划依据：承接上一章',
+      '**资料指针**',
+      '',
+      '- 人物档案集＝projects/x/characters/（一人一卡）',
+      '- 写破/不写破＝不揭示底层机制',
+      '- 世界观读单＝projects/x/worldbuilding/世界观.md',
+      '- 勿引旧版＝旧版大纲',
+      '- 写破/不写破＝带空格的变体',
+      '- 人物档案集备份＝不是固定字段，不动',
+      '- 写破/不写破＝本来就是对的',
+      '普通一行 写破／不写破＝不在行首，不动',
+    ].join('\n'),
+  );
+  assert.equal(normalizeCardPointerLabels('没有指针行的卡'), '没有指针行的卡');
 });
 
 test('step catalog is complete and resolveStepAssign reads concrete per-step values', () => {
@@ -601,11 +900,13 @@ test('legacy config migrates into a concrete per-step profile', () => {
   assert.equal(steps['card-revise']?.profileId, 'agnes-1');
   assert.equal(steps['review-blind']?.profileId, 'agnes-1');
   assert.equal(steps['fact-summary']?.profileId, 'agnes-1');
-  // 未指派步骤物化为当时的主模型（activeProfileId = 第一个档案 agnes-1），参数用目录推荐
+  // 未指派步骤物化为当时的主模型（activeProfileId = 第一个档案 agnes-1），参数用目录推荐；
+  // 新加进目录的步骤（第 21 步新人物立卡）在旧配置里没有记录，同样物化、不留空指派
   assert.equal(steps['draft-write']?.profileId, 'agnes-1');
   assert.equal(steps['draft-write']?.temperature, 0.8);
-  // 全表无任何间接引用：12 步 profileId 全部非空
-  assert.equal(Object.keys(steps).length, 12);
+  assert.equal(steps['character-card-create']?.profileId, 'agnes-1');
+  // 全表无任何间接引用：13 步 profileId 全部非空
+  assert.equal(Object.keys(steps).length, 13);
   for (const step of Object.values(steps)) {
     assert.notEqual(step?.profileId, '');
   }
