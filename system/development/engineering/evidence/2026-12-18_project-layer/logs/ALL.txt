@@ -1,20 +1,20 @@
 == 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
-REPO=/tmp/pl-wt5
-HEAD=7e08d5efc1f19c47b2874247c0344cee3e0bced4  fix(evidence): PL_MIN_TESTS 必须是正整数——不许把单测下限调成 0 或非数字（写手席 #14 三审 P2-1）
+REPO=/tmp/pl-wt8
+HEAD=e49231a32a690e9a9b625f4d4b9467b17a678a4b  fix(evidence): 001 快照不是 12 章时开跑前拒跑——不让「拿错 001」等到接口核对才报三处 FAIL
 git status --porcelain：干净（被测＝HEAD 这一个提交）
 改动前代码目录＝/tmp/project-layer-verify/base-code（代码树摘要 387aeb5c55242e32447ad7ee6063637acb0497ce0112cb34919e053d94e6f869）
 001 快照来源＝/Users/jack/myProject/aiStudio/projects/001_空心纪元
 == tsc ==
 tsc rc=0
 == unit ==
-./src/lib/activeProject.test.ts :: # tests 3 # pass 3 # fail 0  rc=0
+./src/lib/activeProject.test.ts :: # tests 5 # pass 5 # fail 0  rc=0
 ./src/lib/boardLayout.test.ts :: # tests 8 # pass 8 # fail 0  rc=0
 ./src/lib/devBoardLogic.test.ts :: # tests 6 # pass 6 # fail 0  rc=0
 ./src/lib/githubIssues.test.ts :: # tests 2 # pass 2 # fail 0  rc=0
 ./src/lib/pipelineLogic.test.ts :: # tests 32 # pass 32 # fail 0  rc=0
 ./src/lib/projectIdentity.test.ts :: # tests 6 # pass 6 # fail 0  rc=0
 ./src/lib/projectPrompts.test.ts :: # tests 2 # pass 2 # fail 0  rc=0
-./src/lib/projectRegistry.test.ts :: # tests 6 # pass 6 # fail 0  rc=0
+./src/lib/projectRegistry.test.ts :: # tests 8 # pass 8 # fail 0  rc=0
 ./src/lib/projectScaffold.test.ts :: # tests 7 # pass 7 # fail 0  rc=0
 ./src/lib/studioRules.test.ts :: # tests 13 # pass 13 # fail 0  rc=0
 ./src/lib/webWriter.test.ts :: # tests 12 # pass 12 # fail 0  rc=0
@@ -22,11 +22,11 @@ tsc rc=0
 单测：找到 12 份测试文件（要求不少于 12 份），没过的 0 份
 == workspace-copy ==
 副本已建好：/tmp/project-layer-verify/ws/new（被测）  /tmp/project-layer-verify/ws/base（对照）
-被测副本代码树摘要（/tmp/project-layer-verify/ws/new，不含 projects/）＝bee541da4f4d6b8cbe795df3a039d06428cd5d465f7802c5c00793308c19fe32
+被测副本代码树摘要（/tmp/project-layer-verify/ws/new，不含 projects/）＝06aeed3d34343c80df28f3b9b25414165801e5919b86db8267400fef9bd35726
 001 快照摘要：被测副本 6c703fa74b77322aac884c072a57e14f39706d1c2b4069db5b8f430299fca9e9／对照副本 6c703fa74b77322aac884c072a57e14f39706d1c2b4069db5b8f430299fca9e9（两份应当相同）
 == 端口守卫自证：端口上有监听者时拒跑并点名 ==
-HARNESS ERROR Error: 端口 3211 已被进程 76208 占用：先停掉它再跑，否则会连到别的服务上、读数不可信
-    at assertPortsFree (/private/tmp/pl-wt5/system/development/engineering/evidence/2026-12-18_project-layer/api-check.ts:66:24)
+HARNESS ERROR Error: 端口 3211 已被进程 10723 占用：先停掉它再跑，否则会连到别的服务上、读数不可信
+    at assertPortsFree (/private/tmp/pl-wt8/system/development/engineering/evidence/2026-12-18_project-layer/api-check.ts:69:24)
 port-guard rc=2（应当是 2：拒跑）
 == api-check ==
 api-check  ws=/tmp/project-layer-verify/ws
@@ -100,8 +100,14 @@ PASS  C10 切换请求先到、启动随后到：启动被拒并点名「正在�
 PASS  C11 新建项目的请求先到、启动随后到：新建不自动切过去，批次与界面都在 001 上  |  新建 200 "switched":false｜启动 200｜界面当前 001_空心纪元｜批次读到起止 13–13｜已写 12 章
 PASS  C8 启动被预检拦下后闸要放开：批次没在跑，切换照常通  |  独立盲审与正文执笔指向了同一个模型——判官会跟着…｜之后切换 200
 
+== E. 认不出当前项目时不猜 ==
+PASS  E1 本机设置文件被删→说「认不出」并给出原因，9 个读接口一律拒绝，流水线启动不了，盘上一个字不写  |  清单 200 当前=（认不出）｜总览 409｜读接口拒绝 9/9｜启动 400｜本机设置与 projects/一字未动
+PASS  E2 本机设置被写坏（不是合法的 JSON）→说「认不出」并给出原因，9 个读接口一律拒绝，流水线启动不了，盘上一个字不写  |  清单 200 当前=（认不出）｜总览 409｜读接口拒绝 9/9｜启动 400｜本机设置与 projects/一字未动
+PASS  E3 工作台正指着的书被手删了文件夹→说「认不出」并给出原因，9 个读接口一律拒绝，流水线启动不了，盘上一个字不写  |  清单 200 当前=（认不出）｜总览 409｜读接口拒绝 9/9｜启动 400｜本机设置与 projects/一字未动
+PASS  E4 在顶栏重选一本后恢复正常：本机设置落盘、清单认了、总览读的是选的那本  |  切换 200｜清单当前 001_空心纪元｜总览 200 001_空心纪元
+
 SUMMARY api-check: ALL PASS
-api-check rc=0  通过 62 项  没过 0 项
+api-check rc=0  通过 66 项  没过 0 项
 == 检测器自证：启动与切换的并发窗口那几条，撤掉修法必须都报出来 ==
 已撤掉修法：启动中／切换中不再被报告，第二个启动也不再被拦（改的是副本里的代码，下次建副本会还原）
 PASS  C7〔撤掉修法〕 批次刚启动、预检还没做完时切项目→拒绝并点名「正在启动」，本机设置一字不变  |  启动 200｜切换 200 （切走了）｜设置被改了
@@ -112,6 +118,15 @@ PASS  C10〔撤掉修法〕 切换请求先到、启动随后到：启动被拒�
 
 SUMMARY start-window（撤掉修法后的检测器自证：五条都该报出来，报出来＝PASS）: ALL PASS
 start-window --revert-fix rc=0
+== 检测器自证：认不出当前项目时不猜那几条，撤掉修法必须都报出来 ==
+已撤掉修法：认不出当前项目时又去猜编号最小的那本（改的是副本里的代码，下次建副本会还原）
+PASS  E1〔撤掉修法〕 本机设置文件被删→说「认不出」并给出原因，9 个读接口一律拒绝，流水线启动不了，盘上一个字不写  |  清单 200 当前=001_空心纪元｜总览 200｜读接口拒绝 0/9｜启动 200｜本机设置与 projects/有变化
+PASS  E2〔撤掉修法〕 本机设置被写坏（不是合法的 JSON）→说「认不出」并给出原因，9 个读接口一律拒绝，流水线启动不了，盘上一个字不写  |  清单 200 当前=001_空心纪元｜总览 200｜读接口拒绝 0/9｜启动 200｜本机设置与 projects/有变化
+PASS  E3〔撤掉修法〕 工作台正指着的书被手删了文件夹→说「认不出」并给出原因，9 个读接口一律拒绝，流水线启动不了，盘上一个字不写  |  清单 200 当前=001_空心纪元｜总览 200｜读接口拒绝 0/9｜启动 200｜本机设置与 projects/有变化
+PASS  E4 在顶栏重选一本后恢复正常：本机设置落盘、清单认了、总览读的是选的那本  |  切换 200｜清单当前 001_空心纪元｜总览 200 001_空心纪元
+
+SUMMARY project-unresolved（撤掉修法后的检测器自证：三条都该报出来，报出来＝PASS）: ALL PASS
+project-unresolved --revert-fix rc=0
 == 执行器等价（001 副本上第 13 章全闭环：改动前 vs 当前） ==
 capture（改动前）rc=0  SUMMARY capture: ALL PASS
 capture（当前）rc=0  SUMMARY capture: ALL PASS
@@ -315,3 +330,4 @@ SUMMARY fresh: ALL PASS
   preflight：rc=0  通过 3 项  没过 0 项
 网页写手通道回归合计：通过 54 项  没过 0 项；没过的场景 0 个
 == run_all：全过 ==
+run_all rc=0

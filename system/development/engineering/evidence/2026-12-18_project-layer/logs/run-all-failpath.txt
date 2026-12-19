@@ -1,33 +1,52 @@
-# 一键脚本的失败路径自证（写手席 #14 一审 P2-2、二审 P2、三审 P2-1／P2-2）
+# 一键脚本的失败路径自证（写手席 #14 一审 P2-2、二审 P2、三审 P2-1／P2-2；本轮加探针六）
 #
 # 做法是故意弄坏一处再跑 run_all.sh：必须以非零退出、停在那一步、不往下跑。
 #
-# 被测＝提交 7e08d5efc1f19c47b2874247c0344cee3e0bced4（干净检出 /tmp/pl-wt5，其下 0996085、0e46b4c 等是前两轮返修）。
-# 被测的 run_all.sh 与该提交里的那一份逐字节相同，sha256 2c74c4db26f7bac4…。
+# 被测＝提交 e49231a32a690e9a9b625f4d4b9467b17a678a4b（干净检出 /tmp/pl-wt7）。整条提交链接在分支已有的 c0389fc 之后：
+# ff659ef、c7e4a4d 是三审返修，7585650 是「认不出当前项目时不猜」的产品代码，c27597c 是它的核对与自证，e49231a 是「拿错 001 开跑前拒跑」。
+# 被测的 run_all.sh 与该提交里的那一份逐字节相同，sha256 4dc09de93165967b9d2454849bfe4bd7a1c5e66a5b60aaa5a229338c4b67dbb2。
 #
-# 每条探针都记了脚本自己打的「被测代码的归属」几行：HEAD 都是 7e08d5e；「git status --porcelain」里列的就是探针自己
+# 每条探针都记了脚本自己打的「被测代码的归属」几行：HEAD 都是 e49231a；「git status --porcelain」里列的就是探针自己
 # 故意弄出来的那处改动（放进去的失败单测／类型错误文件，或挪走的 12 份测试文件）——那正是被测的东西，不是别的未提交改动。
-# 弄完即复原：探针一、二的文件删掉；探针三至五挪走的测试文件原样放回，与提交版逐个比对相同。
+# 弄完即复原：探针一、二的文件删掉；探针三至五挪走的测试文件原样放回，复原后工作区里只剩脚本自己写的 logs/tested-tree.diff。
+# 探针一至五、对照用的是主工作区那份 12 章的 001（PL_PROJECT_SRC）；探针六故意不指，拿检出里提交的那份（15 章）。
+# 探针的沙箱根另指（PL_WS=/tmp/pl-probe-ws/ws），探针都在起服务之前就停了，不占端口。
 #
-# 这份自证先后抓到过三处残留：
+# 这份自证先后抓到过四处残留：
 #   1. 单测文件早先按 'src/**/*.test.ts' 找，git 的这个通配匹配不到直接放在 src/ 下的测试文件——探针一的第一版被静默跳过、
 #      整套跑完退出 0。改成「磁盘上现存的 *.test.ts／*.test.tsx」。
 #   2. 「找得到几份」早先按 git 的索引数，测试文件被挪走但 git 还没记下删除时数出来是满的——探针三的第一版没抓住。
 #      改成按磁盘上现存的文件数。
 #   3. 「最少几份」早先没校验取值，设成非数字或 0 时零单测又能蒙混过去——三审指出后加了校验，探针四、五就是它的自证。
+#   4. 这一轮做探针时自己踩的：没指 PL_PROJECT_SRC，脚本拿了检出里提交的 001（15 章），类型检查、单测、建副本、起服务都过了，
+#      十二分钟后在接口核对里 C6／C7b／C11 报「已写 15 章」——原因不在被测代码，是快照拿错了。
+#      改成开跑前先数正文份数，不是 12 章直接拒；探针六就是它的自证。
+
 
 ## 探针一：src/ 直下加一份必然失败的单测 src/zz-failpath-probe.test.ts
 
-== 被测代码的归属 ==
-HEAD=7e08d5efc1f19c47b2874247c0344cee3e0bced4
+== 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
+REPO=/tmp/pl-wt7
+HEAD=e49231a32a690e9a9b625f4d4b9467b17a678a4b  fix(evidence): 001 快照不是 12 章时开跑前拒跑——不让「拿错 001」等到接口核对才报三处 FAIL
 git status --porcelain：有未提交改动——这次测的不是纯提交，是 HEAD 加上下面这份 diff：
     ?? src/zz-failpath-probe.test.ts
+    未跟踪文件（不在 diff 里，另列）：
+      src/zz-failpath-probe.test.ts
+diff 已存 logs/tested-tree.diff（0 行）sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+改动前代码目录＝/tmp/project-layer-verify/base-code（代码树摘要 387aeb5c55242e32447ad7ee6063637acb0497ce0112cb34919e053d94e6f869）
+001 快照来源＝/Users/jack/myProject/aiStudio/projects/001_空心纪元
 == tsc ==
 tsc rc=0
 == unit ==
 ./src/zz-failpath-probe.test.ts :: not ok 1 - 故意失败 # tests 1 # pass 0 # fail 1  rc=1
+      TAP version 13
+      # Subtest: 故意失败
       not ok 1 - 故意失败
-        location: '/private/tmp/pl-wt5/src/zz-failpath-probe.test.ts:4:1'
+        ---
+        duration_ms: 1.578804
+        type: 'test'
+        location: '/private/tmp/pl-wt7/src/zz-failpath-probe.test.ts:4:1'
+        failureType: 'testCodeFailure'
         error: '故意失败：一键脚本必须以非零退出'
 单测：找到 13 份测试文件（要求不少于 12 份），没过的 1 份
 单测有 1 份没过
@@ -35,19 +54,26 @@ run_all 退出码＝1（停在单测那一步；后面建副本、起服务的�
 
 ## 探针二：加一个类型错误 src/zz-type-probe.ts
 
-== 被测代码的归属 ==
-HEAD=7e08d5efc1f19c47b2874247c0344cee3e0bced4
+== 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
+REPO=/tmp/pl-wt7
+HEAD=e49231a32a690e9a9b625f4d4b9467b17a678a4b  fix(evidence): 001 快照不是 12 章时开跑前拒跑——不让「拿错 001」等到接口核对才报三处 FAIL
 git status --porcelain：有未提交改动——这次测的不是纯提交，是 HEAD 加上下面这份 diff：
     ?? src/zz-type-probe.ts
+    未跟踪文件（不在 diff 里，另列）：
+      src/zz-type-probe.ts
+diff 已存 logs/tested-tree.diff（0 行）sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+改动前代码目录＝/tmp/project-layer-verify/base-code（代码树摘要 387aeb5c55242e32447ad7ee6063637acb0497ce0112cb34919e053d94e6f869）
+001 快照来源＝/Users/jack/myProject/aiStudio/projects/001_空心纪元
 == tsc ==
-src/zz-type-probe.ts(2,14): error TS2322: Type 'string' is not assignable to type 'number'.
+src/zz-type-probe.ts(3,9): error TS2322: Type 'string' is not assignable to type 'number'.
 tsc rc=1
 run_all 退出码＝1（停在类型检查那一步；单测与后面的步骤都没有跑）
 
 ## 探针三：把 12 份测试文件全部挪走（磁盘上一份都不剩），不设 PL_MIN_TESTS（默认 12）
 
-== 被测代码的归属 ==
-HEAD=7e08d5efc1f19c47b2874247c0344cee3e0bced4
+== 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
+REPO=/tmp/pl-wt7
+HEAD=e49231a32a690e9a9b625f4d4b9467b17a678a4b  fix(evidence): 001 快照不是 12 章时开跑前拒跑——不让「拿错 001」等到接口核对才报三处 FAIL
 git status --porcelain：有未提交改动——这次测的不是纯提交，是 HEAD 加上下面这份 diff：
      D src/lib/activeProject.test.ts
      D src/lib/boardLayout.test.ts
@@ -61,6 +87,11 @@ git status --porcelain：有未提交改动——这次测的不是纯提交，�
      D src/lib/studioRules.test.ts
      D src/lib/webWriter.test.ts
      D src/lib/workspaceParser.test.ts
+diff 已存 logs/tested-tree.diff（3277 行）sha256=95eeded5074c6b8612327735c5ee488d6924162aa961d59bf0bd000d6124ac91
+改动前代码目录＝/tmp/project-layer-verify/base-code（代码树摘要 387aeb5c55242e32447ad7ee6063637acb0497ce0112cb34919e053d94e6f869）
+001 快照来源＝/Users/jack/myProject/aiStudio/projects/001_空心纪元
+== tsc ==
+tsc rc=0
 == unit ==
 单测：只找到 0 份测试文件，少于要求的 12 份——有测试没被找到，不能算全过
 run_all 退出码＝1（停在单测那一步：只找到 0 份测试文件，少于要求的 12 份）
@@ -69,8 +100,9 @@ run_all 退出码＝1（停在单测那一步：只找到 0 份测试文件，�
 
 # 三审 P2-1：改之前 [ "$unit_count" -lt "$unit_min" ] 报整数表达式错误、整个条件被当成假，零单测会继续往下跑
 
-== 被测代码的归属 ==
-HEAD=7e08d5efc1f19c47b2874247c0344cee3e0bced4
+== 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
+REPO=/tmp/pl-wt7
+HEAD=e49231a32a690e9a9b625f4d4b9467b17a678a4b  fix(evidence): 001 快照不是 12 章时开跑前拒跑——不让「拿错 001」等到接口核对才报三处 FAIL
 git status --porcelain：有未提交改动——这次测的不是纯提交，是 HEAD 加上下面这份 diff：
      D src/lib/activeProject.test.ts
      D src/lib/boardLayout.test.ts
@@ -84,6 +116,11 @@ git status --porcelain：有未提交改动——这次测的不是纯提交，�
      D src/lib/studioRules.test.ts
      D src/lib/webWriter.test.ts
      D src/lib/workspaceParser.test.ts
+diff 已存 logs/tested-tree.diff（3277 行）sha256=95eeded5074c6b8612327735c5ee488d6924162aa961d59bf0bd000d6124ac91
+改动前代码目录＝/tmp/project-layer-verify/base-code（代码树摘要 387aeb5c55242e32447ad7ee6063637acb0497ce0112cb34919e053d94e6f869）
+001 快照来源＝/Users/jack/myProject/aiStudio/projects/001_空心纪元
+== tsc ==
+tsc rc=0
 == unit ==
 PL_MIN_TESTS 必须是正整数，现在是「abc」——不许把单测下限调成 0 或非数字
 run_all 退出码＝2（停在单测那一步：PL_MIN_TESTS 必须是正整数）
@@ -92,8 +129,9 @@ run_all 退出码＝2（停在单测那一步：PL_MIN_TESTS 必须是正整数�
 
 # 三审 P2-1：改之前直接放行
 
-== 被测代码的归属 ==
-HEAD=7e08d5efc1f19c47b2874247c0344cee3e0bced4
+== 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
+REPO=/tmp/pl-wt7
+HEAD=e49231a32a690e9a9b625f4d4b9467b17a678a4b  fix(evidence): 001 快照不是 12 章时开跑前拒跑——不让「拿错 001」等到接口核对才报三处 FAIL
 git status --porcelain：有未提交改动——这次测的不是纯提交，是 HEAD 加上下面这份 diff：
      D src/lib/activeProject.test.ts
      D src/lib/boardLayout.test.ts
@@ -107,15 +145,44 @@ git status --porcelain：有未提交改动——这次测的不是纯提交，�
      D src/lib/studioRules.test.ts
      D src/lib/webWriter.test.ts
      D src/lib/workspaceParser.test.ts
+diff 已存 logs/tested-tree.diff（3277 行）sha256=95eeded5074c6b8612327735c5ee488d6924162aa961d59bf0bd000d6124ac91
+改动前代码目录＝/tmp/project-layer-verify/base-code（代码树摘要 387aeb5c55242e32447ad7ee6063637acb0497ce0112cb34919e053d94e6f869）
+001 快照来源＝/Users/jack/myProject/aiStudio/projects/001_空心纪元
+== tsc ==
+tsc rc=0
 == unit ==
 PL_MIN_TESTS 必须是正整数，现在是「0」——不许把单测下限调成 0 或非数字
 run_all 退出码＝2（停在单测那一步：PL_MIN_TESTS 必须是正整数）
 
+## 探针六：拿错 001——不指 PL_PROJECT_SRC，脚本用了检出里提交的那份（第 13–16 章清除前的 15 章）
+
+# 改之前：一路跑到接口核对才报 C6／C7b／C11 三处 FAIL（「已写 15 章」），要等十二分钟，原因却不在被测代码
+
+001 快照不是 12 章（数到 15 份正文）：这套核对按「第 13 章是第一个空缺章」设计。用 PL_PROJECT_SRC 指到第 13–16 章清除后的那份 001（现在是 /tmp/pl-wt7/projects/001_空心纪元）
+run_all 退出码＝2（停在开跑前：类型检查都还没跑，直接拒并说明该指哪一份）
+
 ## 对照：测试文件都在（12 份），PL_MIN_TESTS=13（要求多于现有的）
 
-== 被测代码的归属 ==
-HEAD=7e08d5efc1f19c47b2874247c0344cee3e0bced4
+== 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
+REPO=/tmp/pl-wt7
+HEAD=e49231a32a690e9a9b625f4d4b9467b17a678a4b  fix(evidence): 001 快照不是 12 章时开跑前拒跑——不让「拿错 001」等到接口核对才报三处 FAIL
 git status --porcelain：干净（被测＝HEAD 这一个提交）
+改动前代码目录＝/tmp/project-layer-verify/base-code（代码树摘要 387aeb5c55242e32447ad7ee6063637acb0497ce0112cb34919e053d94e6f869）
+001 快照来源＝/Users/jack/myProject/aiStudio/projects/001_空心纪元
+== tsc ==
+tsc rc=0
 == unit ==
+./src/lib/activeProject.test.ts :: # tests 5 # pass 5 # fail 0  rc=0
+./src/lib/boardLayout.test.ts :: # tests 8 # pass 8 # fail 0  rc=0
+./src/lib/devBoardLogic.test.ts :: # tests 6 # pass 6 # fail 0  rc=0
+./src/lib/githubIssues.test.ts :: # tests 2 # pass 2 # fail 0  rc=0
+./src/lib/pipelineLogic.test.ts :: # tests 32 # pass 32 # fail 0  rc=0
+./src/lib/projectIdentity.test.ts :: # tests 6 # pass 6 # fail 0  rc=0
+./src/lib/projectPrompts.test.ts :: # tests 2 # pass 2 # fail 0  rc=0
+./src/lib/projectRegistry.test.ts :: # tests 8 # pass 8 # fail 0  rc=0
+./src/lib/projectScaffold.test.ts :: # tests 7 # pass 7 # fail 0  rc=0
+./src/lib/studioRules.test.ts :: # tests 13 # pass 13 # fail 0  rc=0
+./src/lib/webWriter.test.ts :: # tests 12 # pass 12 # fail 0  rc=0
+./src/lib/workspaceParser.test.ts :: # tests 4 # pass 4 # fail 0  rc=0
 单测：只找到 12 份测试文件，少于要求的 13 份——有测试没被找到，不能算全过
 run_all 退出码＝1（停在单测那一步：找到 12 份，少于要求的 13 份）
