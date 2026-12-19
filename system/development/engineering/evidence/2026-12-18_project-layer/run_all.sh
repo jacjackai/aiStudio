@@ -59,13 +59,23 @@ echo "tsc rc=$rc"
 
 echo "== unit =="
 # 测试文件按「仓库里所有 *.test.ts」找：早先写成 'src/**/*.test.ts'，git 的这个通配匹配不到直接放在 src/ 下的测试文件——
-# 那里的失败单测会被静默跳过（失败路径自证时真抓到过，见 logs/run-all-failpath.txt）
+# 那里的失败单测会被静默跳过（失败路径自证时真抓到过，见 logs/run-all-failpath.txt）。
+# 一份都没找到也算不过（写手席 #14 二审）：测试文件被删光或改了名时，循环一次都不跑，不能算「单测全过」。
+# 「找得到几份」按磁盘上现存的文件数（不按 git 的索引）：已被删掉但 git 还没记下删除的测试文件，索引里仍算「在」，
+# 那样数出来是满的、实际一份都跑不了——零单测自证时真抓到过，见 logs/run-all-failpath.txt 的探针三。
+# PL_MIN_TESTS＝最少要找到几份（默认 12＝现有测试文件的数目，少一份就说明有测试没被找到）
 unit_bad=0
-for f in $(git ls-files -co --exclude-standard | grep -E '\.test\.tsx?$' | sort); do
+unit_count=0
+unit_min="${PL_MIN_TESTS:-12}"
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  unit_count=$((unit_count + 1))
   npx tsx --test "$f" > "$W/out-unit.log" 2>&1; rc=$?
   echo "$f :: $(grep -E '^# (tests|pass|fail)|^not ok' "$W/out-unit.log" | tr '\n' ' ') rc=$rc"
   if [ "$rc" -ne 0 ]; then unit_bad=$((unit_bad + 1)); sed -n '1,40p' "$W/out-unit.log" | sed 's/^/      /'; fi
-done
+done < <(find . -type f \( -name '*.test.ts' -o -name '*.test.tsx' \) ! -path './node_modules/*' ! -path './.git/*' | LC_ALL=C sort)
+if [ "$unit_count" -lt "$unit_min" ]; then echo "单测：只找到 $unit_count 份测试文件，少于要求的 $unit_min 份——有测试没被找到，不能算全过"; exit 1; fi
+echo "单测：找到 $unit_count 份测试文件（要求不少于 $unit_min 份），没过的 $unit_bad 份"
 if [ "$unit_bad" -ne 0 ]; then echo "单测有 $unit_bad 份没过"; exit 1; fi
 
 echo "== workspace-copy =="
@@ -91,7 +101,7 @@ cat "$W/out-api-check.log"
 echo "api-check rc=$rc  通过 $(grep -c '^PASS' "$W/out-api-check.log") 项  没过 $(grep -c '^FAIL' "$W/out-api-check.log") 项"
 [ "$rc" -eq 0 ] || exit "$rc"
 
-echo "== 检测器自证：启动窗口那几条，撤掉修法必须都报出来 =="
+echo "== 检测器自证：启动与切换的并发窗口那几条，撤掉修法必须都报出来 =="
 PL_WS="$V" npx tsx "$HERE/api-check.ts" start-window --revert-fix > "$HERE/logs/start-window-tamper.txt" 2>&1; rc=$?
 cat "$HERE/logs/start-window-tamper.txt"
 echo "start-window --revert-fix rc=$rc"

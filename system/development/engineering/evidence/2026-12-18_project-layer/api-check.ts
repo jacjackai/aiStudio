@@ -178,7 +178,51 @@ async function startWindowChecks(settingPath: string, expectBug: boolean): Promi
   rec(`C7c${tag} 同一段窗口里新建项目：照常建，但不自动切过去，本机设置一字不变`, expectBug ? bug7c : fixed7c,
     `启动 ${pair[0]?.status}｜新建 ${pair[1]?.status} ${(pair[1]?.raw ?? '').match(/"switched":(true|false)/)?.[0] ?? errOf(pair[1]?.raw ?? '')}｜设置${kept ? '没变' : '被改了'}`);
   await stopBatch();
+  await new Promise((r) => setTimeout(r, expectBug ? 2000 : 0)); // 撤掉修法时会跑出两批，多等一会儿让落单的那一批先停下
+
+  // 写手席 #14 二审 P1-1：两个启动请求背靠背。修法在：第二个被拒（正在启动），只有一个批次；缺陷的样子：两个都进了
+  await post(NEW, '/api/projects/switch', { dir: P1 });
+  const two = await pipelineRequests(3211, [
+    { method: 'POST', path: '/api/studio/pipeline/start', body: {} },
+    { method: 'POST', path: '/api/studio/pipeline/start', body: {} },
+  ]);
+  const st9 = (await get(NEW, '/api/studio/pipeline/status')).body.runState ?? {};
+  const fixed9 = two[0]?.status === 200 && two[1]?.status === 400 && errOf(two[1]?.raw ?? '').includes('正在启动') && typeof st9.runId === 'string' && st9.runId.startsWith('run-');
+  const bug9 = two[0]?.status === 200 && two[1]?.status === 200;
+  rec(`C9${tag} 两个启动请求几乎同时到：只有先到的进得来，后到的被拒并点名「正在启动」`, expectBug ? bug9 : fixed9,
+    `第一个 ${two[0]?.status}｜第二个 ${two[1]?.status} ${errOf(two[1]?.raw ?? '') || '（也进了）'}｜进了的启动 ${two.filter((r) => r.status === 200).length} 个`);
+  await stopBatch();
+
+  // 写手席 #14 二审 P1-2：切换请求先到（已过「有没有批次在跑」的检查、正在落盘），启动随后到。
+  // 修法在：启动被拒（正在切换项目），切换照常完成，没有批次在跑；缺陷的样子：启动也进了——批次认在旧书上（001 的起止章），界面却已是 002
+  const pair10 = await pipelineRequests(3211, [
+    { method: 'POST', path: '/api/projects/switch', body: { dir: P2 } },
+    { method: 'POST', path: '/api/studio/pipeline/start', body: {} },
+  ]);
+  const cur10 = (await get(NEW, '/api/projects')).body.current?.dir;
+  const st10 = (await get(NEW, '/api/studio/pipeline/status')).body.runState ?? {};
+  const pinned10 = (await get(NEW, '/api/studio/pipeline/config')).body;
+  const fixed10 = pair10[0]?.status === 200 && pair10[1]?.status === 400 && errOf(pair10[1]?.raw ?? '').includes('正在切换项目') && cur10 === P2 && st10.status !== 'running';
+  const bug10 = pair10[0]?.status === 200 && pair10[1]?.status === 200 && cur10 === P2 && pinned10?.config?.startChapter === 13;
+  rec(`C10${tag} 切换请求先到、启动随后到：启动被拒并点名「正在切换项目」，切换照常完成，没有批次在跑`, expectBug ? bug10 : fixed10,
+    `切换 ${pair10[0]?.status}｜启动 ${pair10[1]?.status} ${errOf(pair10[1]?.raw ?? '') || '（也进了）'}｜界面当前 ${cur10}｜批次读到起止 ${pinned10?.config?.startChapter}–${pinned10?.config?.endChapter}｜状态 ${st10.status}`);
+  if (st10.status === 'running') await stopBatch();
+  await post(NEW, '/api/projects/switch', { dir: P1 });
   if (expectBug) return;
+
+  // 新建项目的请求先到（正在落盘），启动随后到：新建不自动切过去，批次与界面都在 001 上。
+  // 不管谁先谁后，「界面上的书」与「批次认的书」都得是同一本
+  const pair11 = await pipelineRequests(3211, [
+    { method: 'POST', path: '/api/projects', body: { title: `新建先行时建的书${String(Date.now() % 1e6)}` } },
+    { method: 'POST', path: '/api/studio/pipeline/start', body: {} },
+  ]);
+  const cur11 = (await get(NEW, '/api/projects')).body.current?.dir;
+  const pinned11 = (await get(NEW, '/api/studio/pipeline/config')).body;
+  rec('C11 新建项目的请求先到、启动随后到：新建不自动切过去，批次与界面都在 001 上',
+    pair11[0]?.status === 200 && /"switched":false/.test(pair11[0]?.raw ?? '') && pair11[1]?.status === 200 && cur11 === P1 && pinned11?.config?.startChapter === 13 && pinned11?.progress?.doneChapters?.length === 12,
+    `新建 ${pair11[0]?.status} ${(pair11[0]?.raw ?? '').match(/"switched":(true|false)/)?.[0] ?? errOf(pair11[0]?.raw ?? '')}｜启动 ${pair11[1]?.status}｜界面当前 ${cur11}｜批次读到起止 ${pinned11?.config?.startChapter}–${pinned11?.config?.endChapter}｜已写 ${pinned11?.progress?.doneChapters?.length} 章`);
+  await stopBatch();
+
   // 预检被拦下要把闸放开：把盲审指到与执笔同一份模型，启动会被「判官≠写手」拦下，之后切换照常通
   const cfgPath = `${NEW_DIR}/projects/${P1}/ledger/studio_runner_config.json`;
   const good = fs.readFileSync(cfgPath, 'utf-8');
@@ -490,18 +534,27 @@ async function main(): Promise<void> {
   console.log(`\nSUMMARY api-check: ${fails === 0 ? 'ALL PASS' : `${fails} FAIL`}`);
 }
 
-// 只测启动窗口：全量跑完之后，在同一份副本上把修法撤掉再跑一遍（--revert-fix），C7 三条必须报出来
+// 只测启动与切换的并发窗口：全量跑完之后，在同一份副本上把修法撤掉再跑一遍（--revert-fix），C7 三条与 C9、C10 必须都报出来
 async function startWindowOnly(): Promise<void> {
   const expectBug = process.argv.includes('--revert-fix');
   assertPortsFree();
   if (expectBug) {
-    // 撤修法＝拿走启动闸那一行（预检期间不再报告 starting）。撤不掉就直接停：不许静默地测了个寂寞
+    // 撤修法＝把两道闸的四处关键代码拿走（启动中／切换中不再被报告，入口也不再拦第二个启动）。
+    // 任何一处找不到就直接停：不许静默地测了个寂寞
     const file = `${NEW_DIR}/src/lib/serverPipelineRunner.ts`;
-    const src = fs.readFileSync(file, 'utf-8');
-    const line = "    if (this.starting) return 'starting';\n";
-    if (!src.includes(line)) throw new Error(`撤修法失败：在 ${file} 里没找到「${line.trim()}」——修法变了，这个自证要跟着改`);
-    fs.writeFileSync(file, src.replace(line, ''), 'utf-8');
-    console.log('已撤掉修法：busyReason 不再报告 starting（改的是副本里的代码，下次建副本会还原）');
+    let src = fs.readFileSync(file, 'utf-8');
+    const cuts: Array<[string, string]> = [
+      ["    if (this.switching) return 'switching';\n", ''],
+      ["    if (this.starting) return 'starting';\n", ''],
+      ["    if (this.switching) {\n      throw new Error('正在切换项目，等切换完成再启动');\n    }\n", ''],
+      ["    if (this.starting || this.runState.status === 'running') {", "    if (this.runState.status === 'running') {"],
+    ];
+    for (const [from, to] of cuts) {
+      if (!src.includes(from)) throw new Error(`撤修法失败：在 ${file} 里没找到「${from.trim()}」——修法变了，这个自证要跟着改`);
+      src = src.replace(from, to);
+    }
+    fs.writeFileSync(file, src, 'utf-8');
+    console.log('已撤掉修法：启动中／切换中不再被报告，第二个启动也不再被拦（改的是副本里的代码，下次建副本会还原）');
   }
   const cfgPath = `${NEW_DIR}/projects/${P1}/ledger/studio_runner_config.json`;
   const settingPath = `${NEW_DIR}/studio.local.json`;
@@ -521,7 +574,7 @@ async function startWindowOnly(): Promise<void> {
     for (const p of procs) p.kill('SIGTERM');
     fs.writeFileSync(cfgPath, cfgBackup, 'utf-8');
   }
-  console.log(`\nSUMMARY start-window${expectBug ? '（撤掉修法后的检测器自证：三条都该报出来，报出来＝PASS）' : ''}: ${fails === 0 ? 'ALL PASS' : `${fails} FAIL`}`);
+  console.log(`\nSUMMARY start-window${expectBug ? '（撤掉修法后的检测器自证：五条都该报出来，报出来＝PASS）' : ''}: ${fails === 0 ? 'ALL PASS' : `${fails} FAIL`}`);
 }
 
 const MODE = process.argv[2] ?? 'all';
