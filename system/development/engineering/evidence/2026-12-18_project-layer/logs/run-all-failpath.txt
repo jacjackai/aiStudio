@@ -1,7 +1,10 @@
-# 一键脚本的失败路径自证（写手席 #14 P2-2）
-# 故意弄坏一处再跑 run_all.sh：必须以非零退出、停在那一步、不往下跑。两个探针文件跑完即删。
-# 这份自证本身抓到过一处残留：单测文件早先按 'src/**/*.test.ts' 找，git 的这个通配匹配不到直接放在 src/ 下的测试文件——
-# 第一版探针被静默跳过、整套跑完退出 0。改成「仓库里所有 *.test.ts」之后，才是下面的结果。
+# 一键脚本的失败路径自证（写手席 #14 一审 P2-2、二审 P2）
+# 故意弄坏一处再跑 run_all.sh：必须以非零退出、停在那一步、不往下跑。探针一、二的文件跑完即删；探针三挪走的测试文件跑完原样放回。
+# 这份自证本身抓到过两处残留：
+#   1. 单测文件早先按 'src/**/*.test.ts' 找，git 的这个通配匹配不到直接放在 src/ 下的测试文件——
+#      探针一的第一版被静默跳过、整套跑完退出 0。改成「仓库里所有 *.test.ts」之后，才是下面的结果。
+#   2. 「找得到几份」早先按 git 的索引数，见文末探针三。
+# 探针一、二在 31b3656 加未提交返修的代码上做；探针三在 cb4c1ce 加未提交返修的代码上做。
 
 ## 探针一：src/ 直下加一份必然失败的单测 src/zz-failpath-probe.test.ts
 
@@ -37,3 +40,32 @@ HEAD=31b365613a52a389c5fdfa9858fef28b4e48dca1  test(evidence): 项目层改造�
 src/zz-type-probe.ts(2,14): error TS2322: Type 'string' is not assignable to type 'number'.
 tsc rc=1
 run_all 退出码＝1（停在类型检查那一步；单测与后面的步骤都没有跑）
+
+## 探针三（写手席 #14 二审 P2）：把 12 份测试文件全部挪走（磁盘上一份都不剩），再跑 run_all.sh
+
+== 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
+HEAD=cb4c1cece49529086f8c26f7c60c3678aaae93eb  test(evidence): 项目层返修后在干净提交上复跑——记录 86ca8af 上的运行结果
+     M server.ts
+     D src/lib/activeProject.test.ts
+     D src/lib/boardLayout.test.ts
+     D src/lib/devBoardLogic.test.ts
+     D src/lib/githubIssues.test.ts
+     D src/lib/pipelineLogic.test.ts
+     D src/lib/projectIdentity.test.ts
+     D src/lib/projectPrompts.test.ts
+     D src/lib/projectRegistry.test.ts
+     D src/lib/projectScaffold.test.ts
+     M src/lib/serverPipelineRunner.ts
+     D src/lib/studioRules.test.ts
+     D src/lib/webWriter.test.ts
+     D src/lib/workspaceParser.test.ts
+     M system/development/engineering/evidence/2026-12-18_project-layer/api-check.ts
+     M system/development/engineering/evidence/2026-12-18_project-layer/run_all.sh
+== tsc ==
+== unit ==
+单测：只找到 0 份测试文件，少于要求的 12 份——有测试没被找到，不能算全过
+run_all 退出码＝1（停在单测那一步：只找到 0 份测试文件，少于要求的 12 份）；测试文件随后原样放回，与提交版逐个比对相同
+
+# 探针三的第一版没抓住：当时「找得到几份」按 git 的索引数，测试文件被挪走但 git 还没记下删除，索引里仍算「在」，数出来是满的；
+# 实际跑的那 12 份全部报「文件不存在」，脚本以「12 份没过」停下——结论对、理由错，真要是零份就会被当成「0 份全过」。
+# 改成按磁盘上现存的文件数，才是上面的结果。
