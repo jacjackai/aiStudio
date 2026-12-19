@@ -5,7 +5,8 @@
 #   例如：git worktree add /tmp/project-layer-verify/base-code <改造前的提交>
 #   只在 /tmp/project-layer-verify 下建沙箱副本，不碰真实项目；模型调用一个不发（密钥全是占位值）。
 #   环境变量：PL_WS（沙箱根，默认 /tmp/project-layer-verify/ws）、
-#             PL_PROJECT_SRC（001 快照来源，默认本仓库的 001——被测代码检出得干净时，项目数据可以另指主工作区当前的那份）。
+#             PL_PROJECT_SRC（001 快照来源，默认本仓库的 001——被测代码检出得干净时，项目数据可以另指主工作区当前的那份；
+#                           必须是「第 13 章为第一个空缺章」的 12 章那份，不是的话开跑前就拒跑）。
 #   3210／3211 两个端口上不能有监听者（api-check 自己会查并点名占用者）。前置：PATH 上要有 node／npx、python3、lsof。
 # 日志头一段记下「测的是哪份代码」：HEAD、git status --porcelain、有未提交改动时把 diff 存档并记哈希、被测副本的代码树摘要。
 # 任何一步失败（类型检查、单测、capture、接口核对、比对、第二本书、各项自证）都立刻以非零退出——
@@ -20,6 +21,11 @@ W="$(cd "$V/.." && pwd)"
 PROJECT_SRC="${PL_PROJECT_SRC:-$REPO/projects/001_空心纪元}"
 [ -d "$BASE/src/lib" ] && [ -f "$BASE/server.ts" ] || { echo "改动前代码目录不完整：$BASE"; exit 2; }
 [ -d "$PROJECT_SRC/manuscript" ] || { echo "001 源目录不完整：$PROJECT_SRC"; exit 2; }
+# 这套核对围着「第 13 章＝第一个空缺章」设计：001 快照必须是第 13–16 章清除后的 12 章（capture 拿第 12 章当夹具、
+# 批次从第 13 章起跑，C6／C7b／C11 核对「已写 12 章」）。拿别的份数来跑，要等十二分钟才在接口核对里报三处 FAIL，
+# 原因却不在被测代码——开跑前就查，不对直接拒
+chapters_n=$(find "$PROJECT_SRC/manuscript" -type f -name '第*章.md' | wc -l | tr -d ' ')
+[ "$chapters_n" -eq 12 ] || { echo "001 快照不是 12 章（数到 ${chapters_n} 份正文）：这套核对按「第 13 章是第一个空缺章」设计。用 PL_PROJECT_SRC 指到第 13–16 章清除后的那份 001（现在是 ${PROJECT_SRC}）"; exit 2; }
 cd "$REPO" || exit 2
 CAP="$HERE/capture-001.ts"
 mkdir -p "$HERE/logs"
