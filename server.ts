@@ -319,13 +319,15 @@ async function startServer() {
     res.json({ ok: true, workspace: 'gpt-novel', port: PORT });
   });
 
-  // 批次占着当前项目时（启动中、在跑、暂停），切换项目与新建后的自动切换都被拒——按占用的原因说清楚怎么办
-  const busyMessage = (reason: 'starting' | 'running' | 'paused'): string =>
-    reason === 'starting'
-      ? '有批次正在启动，等它跑起来或启动失败后再切换项目'
-      : reason === 'paused'
-        ? '有批次暂停中，先停止再切换项目'
-        : '有批次正在跑，先停止再切换项目';
+  // 当前项目正被占着的原因（切换中、批次启动中、在跑、暂停）：再要切换项目或新建后自动切换时，按原因说清楚怎么办
+  const busyMessage = (reason: 'switching' | 'starting' | 'running' | 'paused'): string =>
+    reason === 'switching'
+      ? '正在切换项目，稍后再试'
+      : reason === 'starting'
+        ? '有批次正在启动，等它跑起来或启动失败后再切换项目'
+        : reason === 'paused'
+          ? '有批次暂停中，先停止再切换项目'
+          : '有批次正在跑，先停止再切换项目';
 
   // 项目发现、当前项目与下一个空编号（顶栏项目选择器）
   app.get('/api/projects', async (_req, res) => {
@@ -346,16 +348,17 @@ async function startServer() {
   });
 
   // 切换当前项目：批次启动中、在跑或暂停时不许切（运行状态在内存里，跟着发起它的那个项目）。
-  // 启动预检要等网络与文件，那几秒里状态还没变成 running——只认 running 的话，这一段就成了能切走的窗口
+  // 启动预检要等网络与文件，那几秒里状态还没变成 running——只认 running 的话，这一段就成了能切走的窗口。
+  // 反过来也有窗口：这里查过「没批次在跑」之后，到本机设置落盘之间还有异步等待，那段时间里来的启动会认在旧书上。
+  // 所以先占切换闸（第一个异步等待之前），占到才往下改设置；占不到就按原因拒
   app.post('/api/projects/switch', async (req, res) => {
     const dir = typeof req.body?.dir === 'string' ? req.body.dir.trim() : '';
     if (!dir) {
       res.status(400).json({ ok: false, error: '缺少项目目录名' });
       return;
     }
-    const busy = pipelineManager.busyReason();
-    if (busy) {
-      res.status(409).json({ ok: false, error: busyMessage(busy) });
+    if (!pipelineManager.beginProjectSwitch()) {
+      res.status(409).json({ ok: false, error: busyMessage(pipelineManager.busyReason() ?? 'running') });
       return;
     }
     try {
@@ -364,6 +367,8 @@ async function startServer() {
       res.json({ ok: true, projects, current: projects.find((p) => p.dir === dir) ?? null });
     } catch (error) {
       res.status(400).json({ ok: false, error: error instanceof Error ? error.message : '切换项目失败' });
+    } finally {
+      pipelineManager.endProjectSwitch();
     }
   });
 
@@ -406,8 +411,15 @@ async function startServer() {
         { authorRedlinesDefaultRel: AUTHOR_REDLINES_DEFAULT_REL },
       );
       await appendProjectIndexLine(created.projectDir);
-      const switched = pipelineManager.busyReason() === null;
-      if (switched) await setCurrentProjectDir(REPO_ROOT, created.projectDir);
+      // 建好记为当前项目：同样先占切换闸——占不到（有批次启动中／在跑／暂停，或另一次切换没落盘）就只建不切
+      const switched = pipelineManager.beginProjectSwitch();
+      if (switched) {
+        try {
+          await setCurrentProjectDir(REPO_ROOT, created.projectDir);
+        } finally {
+          pipelineManager.endProjectSwitch();
+        }
+      }
       const projects = await listProjects(REPO_ROOT);
       res.json({
         ok: true,

@@ -225,6 +225,10 @@ export class ServerPipelineManager {
   private activeProject: { paths: ProjectPaths; book: BookIdentity; povNames: string[] } | null = null;
   // 启动闸：startRun 一进门就落闩，启动成功转由 running 状态接管，预检被拦下则在 finally 里抬闩
   private starting = false;
+  // 切换闸：切换当前项目（含新建后的自动切换）一进门就落闩、本机设置落盘后抬闩。
+  // 「有没有批次在跑」只是一次查询，查完到设置落盘之间还有异步等待——那段时间里来的启动会认在旧书上，界面却显示新书。
+  // 启动与切换共用这两道闸：谁先落闩，另一个就被拒
+  private switching = false;
   private runState: PipelineRunState = {
     runId: null,
     status: 'idle',
@@ -1092,17 +1096,39 @@ export class ServerPipelineManager {
     return { ok: true, waitedMs: Date.now() - Date.parse(wait.since) };
   }
 
-  // 流水线正占着当前项目的原因：启动中（预检还没做完）、在跑、暂停；空闲时为 null。
-  // 切换项目与新建后的自动切换都以它为准——哪一种状态下都不能让批次写到别的书上去。
-  public busyReason(): 'starting' | 'running' | 'paused' | null {
+  // 流水线正占着当前项目的原因：切换中、启动中（预检还没做完）、在跑、暂停；空闲时为 null。
+  // 切换项目、新建后的自动切换、启动流水线都以它为准——哪一种状态下都不能让批次写到别的书上去。
+  public busyReason(): 'switching' | 'starting' | 'running' | 'paused' | null {
+    if (this.switching) return 'switching';
     if (this.starting) return 'starting';
     const status = this.runState.status;
     return status === 'running' || status === 'paused' ? status : null;
   }
 
+  // 切换当前项目的闸：要在第一个异步等待之前调用，占到了才允许往下改本机设置；改完（或改失败）调 endProjectSwitch 抬闩。
+  // 占不到＝有批次启动中／在跑／暂停，或者另一次切换还没落盘——调用方按 busyReason() 说明原因
+  public beginProjectSwitch(): boolean {
+    if (this.busyReason()) return false;
+    this.switching = true;
+    return true;
+  }
+
+  public endProjectSwitch(): void {
+    this.switching = false;
+  }
+
   public async startRun(overrideConfig?: Partial<PipelineRunnerConfig>): Promise<PipelineRunState> {
-    if (this.runState.status === 'running') {
-      throw new Error('流水线任务正在运行中，请等待当前章节完成或先停止任务。');
+    // 检查与落闩之间没有异步等待：两个启动请求几乎同时到时，只有先到的那个进得来；切换还没落盘时启动也进不来。
+    // 批次暂停待复核后再点启动是允许的（那是恢复，不是另起一批）
+    if (this.switching) {
+      throw new Error('正在切换项目，等切换完成再启动');
+    }
+    if (this.starting || this.runState.status === 'running') {
+      throw new Error(
+        this.starting
+          ? '流水线任务正在启动，等预检做完再试'
+          : '流水线任务正在运行中，请等待当前章节完成或先停止任务。',
+      );
     }
     // 启动闸：一进门（第一个异步等待之前）就落闩。启动预检要等网络与文件，这段时间里切项目、
     // 新建后自动切换一律拒绝，已认定的当前项目也不再重认——否则批次会在「页面已经切走」之后写回原来那本书
