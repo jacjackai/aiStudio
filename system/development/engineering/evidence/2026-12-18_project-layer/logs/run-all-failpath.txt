@@ -1,51 +1,54 @@
-# 一键脚本的失败路径自证（写手席 #14 一审 P2-2、二审 P2）
-# 故意弄坏一处再跑 run_all.sh：必须以非零退出、停在那一步、不往下跑。探针一、二的文件跑完即删；探针三挪走的测试文件跑完原样放回。
-# 这份自证本身抓到过两处残留：
-#   1. 单测文件早先按 'src/**/*.test.ts' 找，git 的这个通配匹配不到直接放在 src/ 下的测试文件——
-#      探针一的第一版被静默跳过、整套跑完退出 0。改成「仓库里所有 *.test.ts」之后，才是下面的结果。
-#   2. 「找得到几份」早先按 git 的索引数，见文末探针三。
-# 探针一、二在 31b3656 加未提交返修的代码上做；探针三在 cb4c1ce 加未提交返修的代码上做。
+# 一键脚本的失败路径自证（写手席 #14 一审 P2-2、二审 P2、三审 P2-1／P2-2）
+#
+# 做法是故意弄坏一处再跑 run_all.sh：必须以非零退出、停在那一步、不往下跑。
+#
+# 被测＝提交 7e08d5efc1f19c47b2874247c0344cee3e0bced4（干净检出 /tmp/pl-wt5，其下 0996085、0e46b4c 等是前两轮返修）。
+# 被测的 run_all.sh 与该提交里的那一份逐字节相同，sha256 2c74c4db26f7bac4…。
+#
+# 每条探针都记了脚本自己打的「被测代码的归属」几行：HEAD 都是 7e08d5e；「git status --porcelain」里列的就是探针自己
+# 故意弄出来的那处改动（放进去的失败单测／类型错误文件，或挪走的 12 份测试文件）——那正是被测的东西，不是别的未提交改动。
+# 弄完即复原：探针一、二的文件删掉；探针三至五挪走的测试文件原样放回，与提交版逐个比对相同。
+#
+# 这份自证先后抓到过三处残留：
+#   1. 单测文件早先按 'src/**/*.test.ts' 找，git 的这个通配匹配不到直接放在 src/ 下的测试文件——探针一的第一版被静默跳过、
+#      整套跑完退出 0。改成「磁盘上现存的 *.test.ts／*.test.tsx」。
+#   2. 「找得到几份」早先按 git 的索引数，测试文件被挪走但 git 还没记下删除时数出来是满的——探针三的第一版没抓住。
+#      改成按磁盘上现存的文件数。
+#   3. 「最少几份」早先没校验取值，设成非数字或 0 时零单测又能蒙混过去——三审指出后加了校验，探针四、五就是它的自证。
 
 ## 探针一：src/ 直下加一份必然失败的单测 src/zz-failpath-probe.test.ts
 
-== 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
-HEAD=31b365613a52a389c5fdfa9858fef28b4e48dca1  test(evidence): 项目层改造取证包——接口核对、001 执行器等价比对、第二本书真跑
+== 被测代码的归属 ==
+HEAD=7e08d5efc1f19c47b2874247c0344cee3e0bced4
+git status --porcelain：有未提交改动——这次测的不是纯提交，是 HEAD 加上下面这份 diff：
     ?? src/zz-failpath-probe.test.ts
 == tsc ==
 tsc rc=0
 == unit ==
-src/lib/activeProject.test.ts :: # tests 3 # pass 3 # fail 0  rc=0
-src/lib/boardLayout.test.ts :: # tests 8 # pass 8 # fail 0  rc=0
-src/lib/devBoardLogic.test.ts :: # tests 6 # pass 6 # fail 0  rc=0
-src/lib/githubIssues.test.ts :: # tests 2 # pass 2 # fail 0  rc=0
-src/lib/pipelineLogic.test.ts :: # tests 32 # pass 32 # fail 0  rc=0
-src/lib/projectIdentity.test.ts :: # tests 6 # pass 6 # fail 0  rc=0
-src/lib/projectPrompts.test.ts :: # tests 2 # pass 2 # fail 0  rc=0
-src/lib/projectRegistry.test.ts :: # tests 6 # pass 6 # fail 0  rc=0
-src/lib/projectScaffold.test.ts :: # tests 7 # pass 7 # fail 0  rc=0
-src/lib/studioRules.test.ts :: # tests 13 # pass 13 # fail 0  rc=0
-src/lib/webWriter.test.ts :: # tests 12 # pass 12 # fail 0  rc=0
-src/lib/workspaceParser.test.ts :: # tests 4 # pass 4 # fail 0  rc=0
-src/zz-failpath-probe.test.ts :: not ok 1 - 故意失败 # tests 1 # pass 0 # fail 1  rc=1
-    not ok 1 - 故意失败
+./src/zz-failpath-probe.test.ts :: not ok 1 - 故意失败 # tests 1 # pass 0 # fail 1  rc=1
+      not ok 1 - 故意失败
+        location: '/private/tmp/pl-wt5/src/zz-failpath-probe.test.ts:4:1'
+        error: '故意失败：一键脚本必须以非零退出'
+单测：找到 13 份测试文件（要求不少于 12 份），没过的 1 份
 单测有 1 份没过
 run_all 退出码＝1（停在单测那一步；后面建副本、起服务的步骤都没有跑）
 
 ## 探针二：加一个类型错误 src/zz-type-probe.ts
 
-== 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
-HEAD=31b365613a52a389c5fdfa9858fef28b4e48dca1  test(evidence): 项目层改造取证包——接口核对、001 执行器等价比对、第二本书真跑
+== 被测代码的归属 ==
+HEAD=7e08d5efc1f19c47b2874247c0344cee3e0bced4
+git status --porcelain：有未提交改动——这次测的不是纯提交，是 HEAD 加上下面这份 diff：
     ?? src/zz-type-probe.ts
 == tsc ==
 src/zz-type-probe.ts(2,14): error TS2322: Type 'string' is not assignable to type 'number'.
 tsc rc=1
 run_all 退出码＝1（停在类型检查那一步；单测与后面的步骤都没有跑）
 
-## 探针三（写手席 #14 二审 P2）：把 12 份测试文件全部挪走（磁盘上一份都不剩），再跑 run_all.sh
+## 探针三：把 12 份测试文件全部挪走（磁盘上一份都不剩），不设 PL_MIN_TESTS（默认 12）
 
-== 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
-HEAD=cb4c1cece49529086f8c26f7c60c3678aaae93eb  test(evidence): 项目层返修后在干净提交上复跑——记录 86ca8af 上的运行结果
-     M server.ts
+== 被测代码的归属 ==
+HEAD=7e08d5efc1f19c47b2874247c0344cee3e0bced4
+git status --porcelain：有未提交改动——这次测的不是纯提交，是 HEAD 加上下面这份 diff：
      D src/lib/activeProject.test.ts
      D src/lib/boardLayout.test.ts
      D src/lib/devBoardLogic.test.ts
@@ -55,17 +58,64 @@ HEAD=cb4c1cece49529086f8c26f7c60c3678aaae93eb  test(evidence): 项目层返修�
      D src/lib/projectPrompts.test.ts
      D src/lib/projectRegistry.test.ts
      D src/lib/projectScaffold.test.ts
-     M src/lib/serverPipelineRunner.ts
      D src/lib/studioRules.test.ts
      D src/lib/webWriter.test.ts
      D src/lib/workspaceParser.test.ts
-     M system/development/engineering/evidence/2026-12-18_project-layer/api-check.ts
-     M system/development/engineering/evidence/2026-12-18_project-layer/run_all.sh
-== tsc ==
 == unit ==
 单测：只找到 0 份测试文件，少于要求的 12 份——有测试没被找到，不能算全过
-run_all 退出码＝1（停在单测那一步：只找到 0 份测试文件，少于要求的 12 份）；测试文件随后原样放回，与提交版逐个比对相同
+run_all 退出码＝1（停在单测那一步：只找到 0 份测试文件，少于要求的 12 份）
 
-# 探针三的第一版没抓住：当时「找得到几份」按 git 的索引数，测试文件被挪走但 git 还没记下删除，索引里仍算「在」，数出来是满的；
-# 实际跑的那 12 份全部报「文件不存在」，脚本以「12 份没过」停下——结论对、理由错，真要是零份就会被当成「0 份全过」。
-# 改成按磁盘上现存的文件数，才是上面的结果。
+## 探针四：测试文件全部挪走，PL_MIN_TESTS=abc
+
+# 三审 P2-1：改之前 [ "$unit_count" -lt "$unit_min" ] 报整数表达式错误、整个条件被当成假，零单测会继续往下跑
+
+== 被测代码的归属 ==
+HEAD=7e08d5efc1f19c47b2874247c0344cee3e0bced4
+git status --porcelain：有未提交改动——这次测的不是纯提交，是 HEAD 加上下面这份 diff：
+     D src/lib/activeProject.test.ts
+     D src/lib/boardLayout.test.ts
+     D src/lib/devBoardLogic.test.ts
+     D src/lib/githubIssues.test.ts
+     D src/lib/pipelineLogic.test.ts
+     D src/lib/projectIdentity.test.ts
+     D src/lib/projectPrompts.test.ts
+     D src/lib/projectRegistry.test.ts
+     D src/lib/projectScaffold.test.ts
+     D src/lib/studioRules.test.ts
+     D src/lib/webWriter.test.ts
+     D src/lib/workspaceParser.test.ts
+== unit ==
+PL_MIN_TESTS 必须是正整数，现在是「abc」——不许把单测下限调成 0 或非数字
+run_all 退出码＝2（停在单测那一步：PL_MIN_TESTS 必须是正整数）
+
+## 探针五：测试文件全部挪走，PL_MIN_TESTS=0
+
+# 三审 P2-1：改之前直接放行
+
+== 被测代码的归属 ==
+HEAD=7e08d5efc1f19c47b2874247c0344cee3e0bced4
+git status --porcelain：有未提交改动——这次测的不是纯提交，是 HEAD 加上下面这份 diff：
+     D src/lib/activeProject.test.ts
+     D src/lib/boardLayout.test.ts
+     D src/lib/devBoardLogic.test.ts
+     D src/lib/githubIssues.test.ts
+     D src/lib/pipelineLogic.test.ts
+     D src/lib/projectIdentity.test.ts
+     D src/lib/projectPrompts.test.ts
+     D src/lib/projectRegistry.test.ts
+     D src/lib/projectScaffold.test.ts
+     D src/lib/studioRules.test.ts
+     D src/lib/webWriter.test.ts
+     D src/lib/workspaceParser.test.ts
+== unit ==
+PL_MIN_TESTS 必须是正整数，现在是「0」——不许把单测下限调成 0 或非数字
+run_all 退出码＝2（停在单测那一步：PL_MIN_TESTS 必须是正整数）
+
+## 对照：测试文件都在（12 份），PL_MIN_TESTS=13（要求多于现有的）
+
+== 被测代码的归属 ==
+HEAD=7e08d5efc1f19c47b2874247c0344cee3e0bced4
+git status --porcelain：干净（被测＝HEAD 这一个提交）
+== unit ==
+单测：只找到 12 份测试文件，少于要求的 13 份——有测试没被找到，不能算全过
+run_all 退出码＝1（停在单测那一步：找到 12 份，少于要求的 13 份）

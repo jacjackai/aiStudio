@@ -1,6 +1,6 @@
 == 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
-REPO=/tmp/pl-wt4
-HEAD=0e46b4c054f509606669c638f48d25f6a4563cc8  test(evidence): 启动与切换的并发窗口核对＋零单测即失败（写手席 #14 二审 P1／P2）
+REPO=/tmp/pl-wt5
+HEAD=7e08d5efc1f19c47b2874247c0344cee3e0bced4  fix(evidence): PL_MIN_TESTS 必须是正整数——不许把单测下限调成 0 或非数字（写手席 #14 三审 P2-1）
 git status --porcelain：干净（被测＝HEAD 这一个提交）
 改动前代码目录＝/tmp/project-layer-verify/base-code（代码树摘要 387aeb5c55242e32447ad7ee6063637acb0497ce0112cb34919e053d94e6f869）
 001 快照来源＝/Users/jack/myProject/aiStudio/projects/001_空心纪元
@@ -23,10 +23,10 @@ tsc rc=0
 == workspace-copy ==
 副本已建好：/tmp/project-layer-verify/ws/new（被测）  /tmp/project-layer-verify/ws/base（对照）
 被测副本代码树摘要（/tmp/project-layer-verify/ws/new，不含 projects/）＝bee541da4f4d6b8cbe795df3a039d06428cd5d465f7802c5c00793308c19fe32
-001 快照摘要：被测副本 3cc0afcb206dd0fad6f78a28771afd43d371511be82e4f46a96203ea3c368c9b／对照副本 3cc0afcb206dd0fad6f78a28771afd43d371511be82e4f46a96203ea3c368c9b（两份应当相同）
+001 快照摘要：被测副本 6c703fa74b77322aac884c072a57e14f39706d1c2b4069db5b8f430299fca9e9／对照副本 6c703fa74b77322aac884c072a57e14f39706d1c2b4069db5b8f430299fca9e9（两份应当相同）
 == 端口守卫自证：端口上有监听者时拒跑并点名 ==
-HARNESS ERROR Error: 端口 3211 已被进程 58749 占用：先停掉它再跑，否则会连到别的服务上、读数不可信
-    at assertPortsFree (/private/tmp/pl-wt4/system/development/engineering/evidence/2026-12-18_project-layer/api-check.ts:66:24)
+HARNESS ERROR Error: 端口 3211 已被进程 76208 占用：先停掉它再跑，否则会连到别的服务上、读数不可信
+    at assertPortsFree (/private/tmp/pl-wt5/system/development/engineering/evidence/2026-12-18_project-layer/api-check.ts:66:24)
 port-guard rc=2（应当是 2：拒跑）
 == api-check ==
 api-check  ws=/tmp/project-layer-verify/ws
