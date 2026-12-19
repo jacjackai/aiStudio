@@ -1,3 +1,5 @@
+import type { BookIdentity } from './projectIdentity.ts';
+
 export interface BeatItem {
   beat: number;
   act: string;
@@ -339,22 +341,55 @@ export function summarizeCardCast(
   };
 }
 
+// 初始化卡要用的本书信息：由工作台按当前项目备齐，哪本书都从它自己的文件与配置里取
+export interface CardProjectContext {
+  book: BookIdentity;
+  charactersDirRel: string; // projects/<项目>/characters
+  worldRel: string; // projects/<项目>/worldbuilding/世界观.md
+  povNames: string[]; // 项目配置的「POV 人物表」
+  worldAnchorLine: string; // 世界观文件里摘出的一句话；还没写世界观就是空
+}
+
+// 世界观锚点：优先取「一句话世界观」那一行，没有就取正文第一句实句；年代有就冠在前面。
+// 只有指引和「待填」的空世界观返回空串——不让占位话进卡。
+export function extractWorldAnchorLine(worldText: string, era: string): string {
+  const lines = worldText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  let text = '';
+  const oneLiner = lines.find((l) => /^[-*]?\s*\*\*一句话世界观\*\*\s*[:：]/.test(l));
+  if (oneLiner) {
+    text = oneLiner.replace(/^[-*]?\s*\*\*一句话世界观\*\*\s*[:：]\s*/, '').replace(/\*\*/g, '').trim();
+  } else {
+    const isBoilerplate = (l: string): boolean =>
+      l.startsWith('#') || l.startsWith('>') || l.startsWith('```') || l.startsWith('|') ||
+      /^[-*]?\s*\*\*/.test(l) || /^[-*]?\s*\*[^*]+\*[:：]/.test(l) ||
+      /^(（?\(?待填\)?）?|UNKNOWN|待作者确认|工作台|起稿)/.test(l);
+    text = lines.find((l) => !isBoilerplate(l) && Array.from(l).length >= 8) ?? '';
+  }
+  text = text.replace(/[。；;]\s*$/, '').trim();
+  if (!text) return '';
+  const chars = Array.from(text);
+  const clipped = chars.length > 110 ? `${chars.slice(0, 110).join('')}…` : text;
+  return era ? `${era}：${clipped}` : clipped;
+}
+
 export function buildChapterCardFromBeats(params: {
   chapterNum: string;
   workingTitle: string;
   selectedBeats: BeatItem[];
   prevChapterSummary?: string;
+  project: CardProjectContext;
 }): string {
-  const { chapterNum, workingTitle, selectedBeats, prevChapterSummary } = params;
+  const { chapterNum, workingTitle, selectedBeats, prevChapterSummary, project } = params;
+  const volumeName = project.book.volumeName;
   const title = workingTitle.trim() || `第${chapterNum}章工作标题`;
   const beatLabels = selectedBeats.map((b) => `拍 ${b.beat}（${b.title}）`);
   const beatRange =
-    beatLabels.length > 0 ? beatLabels.join(' ＋ ') : '第一卷规划待指定拍';
+    beatLabels.length > 0 ? beatLabels.join(' ＋ ') : `${volumeName}规划待指定拍`;
 
   const combinedBeatSummary =
     selectedBeats.length > 0
       ? selectedBeats.map((b) => b.summary).join('；')
-      : '待结合第一卷规划补充本章核心事件骨头。';
+      : `待结合${volumeName}规划补充本章核心事件骨头。`;
   const combinedWeight =
     selectedBeats.length > 0
       ? selectedBeats.map((b) => b.weightPoint).join('；')
@@ -369,7 +404,7 @@ export function buildChapterCardFromBeats(params: {
     : '本卷起始或承接上一章末的现场局面';
 
   const overviewDraft =
-    `${combinedBeatSummary}。本章围绕${beatRange}推进，过程兼顾生活现场的烟火气、主角主动撬动眼前筹码的选择，以及自然刺入日常的世界异常细节，章末形成「${combinedWeight}」的局面落点。`.slice(
+    `${combinedBeatSummary.replace(/。$/, '')}。本章围绕${beatRange}推进，过程兼顾生活现场的烟火气、主角主动撬动眼前筹码的选择，以及自然刺入日常的世界异常细节，章末形成「${combinedWeight}」的局面落点。`.slice(
       0,
       248,
     );
@@ -386,7 +421,7 @@ export function buildChapterCardFromBeats(params: {
       redlines: false,
       end_state: false,
       reviewed_by: 'novel-chapter-planner',
-      source_ref: `outline/第一卷规划.md ${beatRange}`,
+      source_ref: `${project.book.volumePlanRel} ${beatRange}`,
     },
   });
 
@@ -403,27 +438,27 @@ ${overviewDraft}
 
 ## 出场
 
-- 孙可可——本章核心在场视角人物（请按实际拍点增补或调整在场人物）。
-- 梅姨——红砖院货栈掌事（请按实际拍点增删或增补其余在场人物）。
+- ${project.povNames[0] ?? '〈视角人物〉'}——本章核心在场视角人物（请按实际拍点增补或调整在场人物）。
+- ${project.povNames[1] ?? '〈其余在场人物〉'}——（请补一句身份；按实际拍点增删或增补其余在场人物）。
 
 ## 红线（≤4 行）
 
 1. 全书常驻：〈废名旧名清单〉
-2. 保持科幻悬疑由细节与逻辑推进，不作空洞设定说教。
-3. 本章专属：不提前泄露后续幕级真相与未知索引来源。
+2. 保持类型基调由细节与逻辑推进，不作空洞设定说教。
+3. 本章专属：不提前泄露后续幕级真相与核心谜底。
 
 ## 执行边界与创作自由
 
 本卡约束分三类：**必须满足**＝红线、固定字段及明确事实；**只规定结果**＝规划依据与场景发动机规定的推进结果，不规定台词、动作顺序或具体场景；**背景参考**＝样例只解释语境，不要求照抄动作、台词或场景。除此之外由写手自定。
 
 **世界观锚点**
-- 2526 年「空而不毁」：四百年预制公寓外墙风化，配给大屏与旧光纤依然运转；居民腕戴登记环，交易用配给点数与电池、净水片等实物，主食称「日块」。
+- ${project.worldAnchorLine || '（待补：世界观写成后，这里自动带一句话）'}
 
 **资料指针**
-- 人物档案集＝projects/001_空心纪元/characters/；一人一卡、全量档案；写手只读「出场」栏实际出场者的人物卡
+- 人物档案集＝${project.charactersDirRel}/；一人一卡、全量档案；写手只读「出场」栏实际出场者的人物卡
 - 写破/不写破＝由本卡红线／规划依据逐章裁定
-- 世界观读单＝projects/001_空心纪元/worldbuilding/世界观.md
-- 勿引旧版＝严禁沿用已清理之旧场子、旧版废线与退役废名`;
+- 世界观读单＝${project.worldRel}
+- 勿引旧版＝严禁沿用已废弃的旧设定、旧版线索与退役废名`;
 }
 
 export function buildDefaultDraftSkeleton(
@@ -436,7 +471,7 @@ export function buildDefaultDraftSkeleton(
 
 export const ARC_CHECKPOINT_QUESTIONS: string[] = [
   '节奏换挡：最近 3–5 章有没有连着紧绷不喘气，或连着只过日子？场景结构与收尾有起伏吗？',
-  '破局多样：主角团是不是连续靠同一把钥匙（如技术插屏读数）破局，还是交错动用了肉搏、诈唬、人情与代价换时间？',
+  '破局多样：主角团是不是连续靠同一把钥匙破局，还是交错动用了肉搏、诈唬、人情与代价换时间？',
   '人物轮转：有谁连着几章沦为工具人？关键关系弧线与反派压迫感真正往前推了吗？',
   '悬念兑现：最老的悬念线在这批章里有局部兑现或扭转深化吗（既不干吊，也不一口气泄光）？',
   '代价折旧：前几章留下的伤痛、物资缺口或信任裂缝，是否真实限制了后续行动（防满血重启）？',

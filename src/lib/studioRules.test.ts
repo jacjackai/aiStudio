@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ARC_CHECKPOINT_QUESTIONS,
   buildChapterCardFromBeats,
+  extractWorldAnchorLine,
   evaluateArcCheckpoint,
   extractAbsentCharacters,
   summarizeCardCast,
@@ -61,7 +63,16 @@ test('lintChapterDraft counts non-ASCII-whitespace characters and detects banned
 });
 
 test('buildChapterCardFromBeats generates v2 card and lintChapterCard validates sections', () => {
+  // 初始化卡只认项目自己备齐的信息：另一本书的项目上下文，卡面不得带出《空心纪元》的人物与路径
+  const project = {
+    book: { title: '试写书', volumeName: '第一卷', genre: '武侠悬疑', era: '大明永乐年间', volumePlanRel: 'outline/第一卷规划.md' },
+    charactersDirRel: 'projects/002_试写书/characters',
+    worldRel: 'projects/002_试写书/worldbuilding/世界观.md',
+    povNames: ['沈砚', '阿萝'],
+    worldAnchorLine: '大明永乐年间：锦衣卫的缇骑四出，江湖门派各自结寨自保',
+  };
   const card = buildChapterCardFromBeats({
+    project,
     chapterNum: '01',
     workingTitle: '水喝完再走',
     selectedBeats: [
@@ -82,8 +93,64 @@ test('buildChapterCardFromBeats generates v2 card and lintChapterCard validates 
   const lint = lintChapterCard(card, ['伊莲']);
   assert.deepEqual(lint.missingSections, []);
   assert.equal(lint.forbidHitsOutsideRedline.length, 0);
-  const present = extractPresentCharacters(card, ['孙可可', '梅姨', '宋也']);
-  assert.deepEqual(present, ['孙可可', '梅姨']);
+  // 出场栏前两行取自项目的视角人物表；资料指针与世界观锚点都指向这本书自己的文件
+  const present = extractPresentCharacters(card, ['沈砚', '阿萝', '宋也']);
+  assert.deepEqual(present, ['沈砚', '阿萝']);
+  assert.match(card, /人物档案集＝projects\/002_试写书\/characters\//);
+  assert.match(card, /世界观读单＝projects\/002_试写书\/worldbuilding\/世界观\.md/);
+  assert.match(card, /\*\*世界观锚点\*\*\n- 大明永乐年间：锦衣卫的缇骑四出/);
+  assert.match(card, /"source_ref":"outline\/第一卷规划\.md 拍 1（回乡炸钩）"/);
+  assert.doesNotMatch(card, /孙可可|梅姨|001_空心纪元|空而不毁|未知索引|旧场子/);
+});
+
+test('初始化卡：没配视角人物、没写世界观时留占位，不编内容', () => {
+  const card = buildChapterCardFromBeats({
+    project: {
+      book: { title: '新书', volumeName: '第一卷', genre: '', era: '', volumePlanRel: 'outline/第一卷规划.md' },
+      charactersDirRel: 'projects/003_新书/characters',
+      worldRel: 'projects/003_新书/worldbuilding/世界观.md',
+      povNames: [],
+      worldAnchorLine: '',
+    },
+    chapterNum: '01',
+    workingTitle: '',
+    selectedBeats: [],
+  });
+  assert.match(card, /- 〈视角人物〉——本章核心在场视角人物/);
+  assert.match(card, /- 〈其余在场人物〉——/);
+  assert.match(card, /第一卷规划待指定拍/);
+  assert.match(card, /\*\*世界观锚点\*\*\n- （待补：世界观写成后，这里自动带一句话）/);
+  assert.doesNotMatch(card, /孙可可|梅姨|2526/);
+});
+
+test('extractWorldAnchorLine：优先「一句话世界观」，年代冠前，只有指引的空世界观返回空串', () => {
+  const world = [
+    '# 《某书》世界观',
+    '',
+    '> 本文为世界观的单一现行权威版本。',
+    '',
+    '## 一、一句话世界观与故事年代',
+    '',
+    '- **故事年代**：约 **3000 年**。',
+    '- **一句话世界观**：**海平面吞掉了旧大陆，人们在沉城上重建了秩序**。',
+  ].join('\n');
+  assert.equal(extractWorldAnchorLine(world, '3000 年'), '3000 年：海平面吞掉了旧大陆，人们在沉城上重建了秩序');
+  assert.equal(extractWorldAnchorLine(world, ''), '海平面吞掉了旧大陆，人们在沉城上重建了秩序');
+  // 没有那一行时取正文第一句实句（指引、标题、引用都不算）
+  assert.equal(extractWorldAnchorLine('# 甲\n\n> 引文。\n\n## 设定\n\n旧大陆沉了以后，幸存者迁到山上。\n', ''), '旧大陆沉了以后，幸存者迁到山上');
+  // 新项目模板：标题、指引与「（待填）」都算空
+  const template = '# 《某书》世界观\n\n工作台每次出卡都会把本文件全文提供给规划模型。\n\n（待填）\n';
+  assert.equal(extractWorldAnchorLine(template, '3000 年'), '');
+  // 超长的一句截到 110 字并加省略号
+  const long = '- **一句话世界观**：' + '甲'.repeat(130);
+  const clipped = extractWorldAnchorLine(long, '');
+  assert.equal(Array.from(clipped).length, 111);
+  assert.ok(clipped.endsWith('…'));
+});
+
+test('幕间五问不带任何一本书的专名', () => {
+  assert.doesNotMatch(ARC_CHECKPOINT_QUESTIONS.join('\n'), /读屏|插屏|孙可可|空心/);
+  assert.equal(ARC_CHECKPOINT_QUESTIONS.length, 5);
 });
 
 test('extractPresentCharacters 只认普通出场行，extractAbsentCharacters 收齐全部「不出场」点名行', () => {

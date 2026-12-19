@@ -26,5 +26,11 @@ __pycache__/
 # 依赖安装目录：运行态，永不入库
 node_modules/
 
-# 独立模式连写的覆盖前备份快照（本机留存，不入库）
-projects/001_空心纪元/.history/
+# 独立模式连写的覆盖前备份快照（本机留存，不入库）——每个项目自己一份
+projects/*/.history/
+
+# 工作台「当前项目」是本机设置（projects/ 之外、仓库根），不跨机器共享、不进版本库
+studio.local.json
+
+# 新建项目先写临时目录再整体改名落地；中途崩溃留下的半成品不入库
+projects/.creating-*/

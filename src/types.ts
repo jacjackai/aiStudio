@@ -1,3 +1,5 @@
+import type { CardProjectContext } from './lib/studioRules.ts';
+
 export type TabKey =
   | 'overview'
   | 'dev'
@@ -27,11 +29,37 @@ export interface PipelineConfig {
   pov_names?: string;
 }
 
+export interface ProjectSummary {
+  dir: string;
+  code: string;
+  title: string;
+}
+
+export interface ProjectsResponse {
+  ok: boolean;
+  projects: ProjectSummary[];
+  current: ProjectSummary;
+  // 当前项目是怎么定下来的：本机设置／唯一项目／编号最小
+  source: 'setting' | 'only-one' | 'lowest-code';
+  note: string;
+  nextCode: string;
+}
+
 export interface WorkspaceSummary {
+  projectDir: string;
   projectTitle: string;
   projectCode: string;
+  volumeName: string;
   genre: string;
   era: string;
+  currentProjectNote: string;
+  // 仓库相对路径：界面跳转与显示都用这几条，不在前端另拼
+  volumePlanPath: string;
+  worldPath: string;
+  draftsDir: string;
+  cardsDir: string;
+  // 按拍点出初始化卡时要用的本书信息：服务端按当前项目备齐，界面原样转交
+  cardContext: CardProjectContext;
   pipelineConfig: PipelineConfig;
   statusMarkdown: string;
   counts: {
@@ -59,6 +87,8 @@ export interface CharacterItem {
   summary: string;
   lineCount: number;
   content: string;
+  // 仓库相对路径
+  path: string;
 }
 
 export interface ChapterPara {

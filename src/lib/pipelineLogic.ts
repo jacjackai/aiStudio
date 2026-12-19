@@ -17,6 +17,7 @@ import type {
   WritingProfile,
   WritingProfileQa,
 } from '../types';
+import type { BookIdentity } from './projectIdentity.ts';
 import { ensureWebWriterProfiles, findWebWriter, isWebWriterProfile } from './webWriter.ts';
 import { CHARACTER_CARD_SKIP_MARK } from './studioRules.ts';
 
@@ -179,8 +180,8 @@ export const DEFAULT_LLM_PROFILE: LlmModelProfile = {
 };
 
 export const DEFAULT_RUNNER_CONFIG: PipelineRunnerConfig = {
-  startChapter: 12,
-  endChapter: 15,
+  startChapter: 1,
+  endChapter: 4,
   mode: 'full',
   workMode: 'collaborative',
   arcCheckpointPolicy: 'auto-calibrate',
@@ -1390,17 +1391,20 @@ export function buildArcCalibrationPrompt(params: {
   recentSummaries: string;
   volumePlanText: string;
   lastCheckpointChapter: number;
+  book: BookIdentity;
 }): string {
-  return `你现在担任长篇科幻悬疑小说《空心纪元》的【宏观与中观校准编辑（novel-spine-architect）】。
+  // 类型口径有就带上（读项目配置的「类型」），没有就只说是哪本书
+  const genreClause = params.book.genre ? `（${params.book.genre}）` : '';
+  return `你现在担任小说《${params.book.title}》${genreClause}的【宏观与中观校准编辑（novel-spine-architect）】。
 我们即将推进第 ${params.chapterNum} 章，距离上次幕间巡检（第 ${String(params.lastCheckpointChapter).padStart(2, '0')} 章）已到周期。
-请对照《第一卷规划》与最近几章事实记录，跑一次轻量化「幕间五问巡检」：
+请对照《${params.book.volumeName}规划》与最近几章事实记录，跑一次轻量化「幕间五问巡检」：
 
 ${params.questions.map((q, idx) => `${idx + 1}. ${q}`).join('\n')}
 
 ## 最近几章已确立事实与脉络
 ${params.recentSummaries}
 
-## 《第一卷规划》相关段落
+## 《${params.book.volumeName}规划》相关段落
 ${params.volumePlanText}
 
 请严格用 JSON 返回（不要多余解释）：
@@ -1500,7 +1504,6 @@ export function normalizeCardPointerLabels(cardMarkdown: string): string {
 // 每个项目一份（projects/<项目>/ledger/author_redlines.md），系统层另有一份默认模板。
 // 项目里还没有这份文件时，流水线开工前照系统模板自动生成——新建项目不必手写；已有的一字不动。
 export const AUTHOR_REDLINES_FILENAME = 'author_redlines.md';
-export const AUTHOR_REDLINES_REL = `projects/001_空心纪元/ledger/${AUTHOR_REDLINES_FILENAME}`;
 export const AUTHOR_REDLINES_DEFAULT_REL = 'system/templates/author_redlines.default.md';
 
 // 这次出卡用哪份红线文件全文、要不要在项目里落盘生成：
@@ -1517,7 +1520,7 @@ export function resolveAuthorRedlinesSource(
 
 // ==================== 视角安排 ====================
 // 卡面「出场」栏第一行写明本章视角安排（出卡提示词要求的固定行式，卡面没写的按单视角——旧卡都算单视角）：
-//   视角安排：单视角 ｜ 视角安排：单视角跨场景 ｜ 视角安排：按场景切换（场1 孙可可／场2 宋也） ｜ 视角安排：客观视角
+//   视角安排：单视角 ｜ 视角安排：单视角跨场景 ｜ 视角安排：按场景切换（场1 人物甲／场2 人物乙） ｜ 视角安排：客观视角
 // 下游各步（自省、修卡、执笔、反省、盲审、机检定位）都「按卡上写的走」：每场只有一个视角人物，场内不越视角。
 export type PovArrangementKind = 'single' | 'single-multi-scene' | 'scene-switch' | 'objective';
 export function readPovArrangement(cardMarkdown: string): { kind: PovArrangementKind; declared: boolean; text: string } {
@@ -1544,11 +1547,12 @@ export interface CharacterCardMaterials {
   proseExcerpts: string[]; // 以前各章正文里写到此人的段落
   exemplarCard: string; // 现有人物卡一张：只看体例，内容不许带进来
   forbidNames: string[];
+  book: BookIdentity; // 这本书的书名与卷名
 }
 
 export function buildCharacterCardPrompt(params: CharacterCardMaterials): string {
   const list = (items: string[], empty: string) => (items.length > 0 ? items.join('\n') : empty);
-  return `你现在是小说《空心纪元》的人物档案师。第 ${params.chapterNum} 章的章节卡定稿后发现一个新出场的人物「${params.name}」还没有人物卡，请你给他立一张（一人一卡、全量档案）。
+  return `你现在是小说《${params.book.title}》的人物档案师。第 ${params.chapterNum} 章的章节卡定稿后发现一个新出场的人物「${params.name}」还没有人物卡，请你给他立一张（一人一卡、全量档案）。
 
 ## 一、先判断他该不该立卡
 - 该立卡：有故事性、会影响主角的选择、身份或立场值得记下、以后大概率还会出场。
@@ -1559,7 +1563,7 @@ export function buildCharacterCardPrompt(params: CharacterCardMaterials): string
 ### 本文章节卡里写到他的地方
 ${list(params.cardLines, '（无）')}
 
-### 第一卷规划里写到他的拍点
+### ${params.book.volumeName}规划里写到他的拍点
 ${list(params.planLines, '（无）')}
 
 ### 以前各章正文里写到他的段落
@@ -1682,6 +1686,7 @@ export function buildCardGenerationPrompt(params: {
   cardTemplateRules: string;
   cardTemplateSkeleton: string;
   plannerCardRules: string;
+  book: BookIdentity;
 }): string {
   const depsJson = JSON.stringify({
     artifact_id: `chapter-card-${params.chapterNum}`,
@@ -1698,7 +1703,7 @@ export function buildCardGenerationPrompt(params: {
       redlines: true,
       end_state: true,
       reviewed_by: 'novel-chapter-planner',
-      source_ref: `outline/第一卷规划.md 第${params.chapterNum}章`,
+      source_ref: `${params.book.volumePlanRel} 第${params.chapterNum}章`,
     },
   });
 
@@ -1719,7 +1724,7 @@ export function buildCardGenerationPrompt(params: {
       ? `\n## 作者红线（已拼进文末骨架的红线段）\n红线段里作者的常驻红线（共 ${params.authorRedlines.length} 条）逐字原样保留、不改写不删减；你只写「本章专属」那一行（或几行），不要自行增删任何常驻红线。\n`
       : '';
 
-  return `你现在是小说规划师（novel-chapter-planner），请为《空心纪元》第 ${params.chapterNum} 章产出标准 Markdown 章节卡（v2）。
+  return `你现在是小说规划师（novel-chapter-planner），请为《${params.book.title}》第 ${params.chapterNum} 章产出标准 Markdown 章节卡（v2）。
 卡面的段落结构、各段写法与体例，一律以文末的「规划师技能条款」和「卡模板」为准：照模板的段落写，不要另创小标题清单或字段式写法。
 
 ## 脚本与下游机检依赖项（必须 100% 满足）
@@ -1730,20 +1735,20 @@ export function buildCardGenerationPrompt(params: {
 4. 除红线第 1 行外，**绝对不能**出现废名（${params.forbidNames.join('、')}）或占位符 \`〈\` \`〉\`（骨架里的尖括号占位一律替换成实内容）。
 
 ## 出场栏（在模板基础上加严的三条）
-- **出场栏第一行写明本章视角安排**（单独一行、不带「-」、不用「——」），四选一：\`视角安排：单视角\`／\`视角安排：单视角跨场景\`／\`视角安排：按场景切换（场1 孙可可／场2 宋也）\`／\`视角安排：客观视角\`。默认用单视角；卷规划拍点、幕间备忘或本章情形明确需要时才用另外三种——同一视角人物跨几个场景用「单视角跨场景」；视角人物不在场、耳目到不了的事又必须当场呈现，才用「按场景切换」，并在括号里列出每一场的视角人物；刻意抽离、只看不入的过场章才用「客观视角」。
-- 视角人物在人物行里标注（例如「孙可可——主角视角，…」；按场景切换的章，每个视角人物都标出他管哪几场）。凡不是当前场景视角人物的人，一律只写可观察动作与台词，**严禁写进他们的内心活动**；客观视角的章，所有人都不写内心。任何安排下，视角人物此刻不知道的事不得被要求提前写出（越视角泄底）。
+- **出场栏第一行写明本章视角安排**（单独一行、不带「-」、不用「——」），四选一：\`视角安排：单视角\`／\`视角安排：单视角跨场景\`／\`视角安排：按场景切换（场1 人物甲／场2 人物乙）\`／\`视角安排：客观视角\`。默认用单视角；卷规划拍点、幕间备忘或本章情形明确需要时才用另外三种——同一视角人物跨几个场景用「单视角跨场景」；视角人物不在场、耳目到不了的事又必须当场呈现，才用「按场景切换」，并在括号里列出每一场的视角人物；刻意抽离、只看不入的过场章才用「客观视角」。
+- 视角人物在人物行里标注（例如「人物名——主角视角，…」；按场景切换的章，每个视角人物都标出他管哪几场）。凡不是当前场景视角人物的人，一律只写可观察动作与台词，**严禁写进他们的内心活动**；客观视角的章，所有人都不写内心。任何安排下，视角人物此刻不知道的事不得被要求提前写出（越视角泄底）。
 - 在册人物（有人物卡的）：${params.allCharacterNames.join('、')}；本章确需首现的新人物照样列入，按模板标（首现）。
 - 在册之外的新人物：有故事性、会影响主角选择、以后还会出场的，正常列入——卡定稿后系统会自动给他立人物卡；只是过场路人的（只出场一次、没有故事），在该行末尾标「（${CHARACTER_CARD_SKIP_MARK}）」。没有名字的群像（「众人」「押车队员」之类）不要单列出场行。
 - 不出场的关键角色单独一行写 \`- 角色名不出场\`（只写名字，不要加括号说明，也不得出现任何本章出场人物的名字）。
 
 ## 活跃关键物件
-凡本章取用、转移或损毁「当前活跃关键物件」，须在卡面交代清楚该物件的去向与结果，不能留到后章凭空出现。写法：揉进梗概或本章专属红线那几句话里（如「黄铜扳手随老人下葬」）；**不单列物件清单、卡面不出现账本编号（O01 这类代号）、不写成逐步动作清单**——卡是给写手读的故事指令，不是对账单。
+凡本章取用、转移或损毁「当前活跃关键物件」，须在卡面交代清楚该物件的去向与结果，不能留到后章凭空出现。写法：揉进梗概或本章专属红线那几句话里（如用一句话交代「某件关键物件本章落到谁手里、是留是弃」）；**不单列物件清单、卡面不出现账本编号（O01 这类代号）、不写成逐步动作清单**——卡是给写手读的故事指令，不是对账单。
 
 ## 模板填写说明不进卡
 卡模板里尖括号〈〉内的文字（如世界观锚点那行的「抄作品层底盘表 1—2 行正向样例…」）是写给规划师的填写指引：按它的意思写出本章内容即可，指引原句不得出现在卡面——世界观锚点直接写 1—2 行本章用得上的具体世界物件与场景，不带「抄…样例」之类的括注。
 
 ## 规划真源参考
-- 对应第一卷规划拍点：
+- 对应${params.book.volumeName}规划拍点：
 ${params.beatHint}
 - 上一章核心事实摘要：
 ${params.prevFactSummary}
@@ -1904,6 +1909,7 @@ export function buildDraftWritePrompt(params: {
   charMax?: number;
   absentKeywords: string[];
   activeObjectsSummary?: string;
+  book: BookIdentity;
 }): string {
   const writerCard = stripGlobalRedlinesForWriter(params.cardMarkdown);
   const minChars = params.charMin ?? 2000;
@@ -1932,7 +1938,7 @@ ${params.activeObjectsSummary || '（暂无活跃跨章物件登记）'}
 ## 在场人物档案
 ${params.characterProfiles}
 
-## 2526 年世界观物质底盘
+## ${params.book.era}世界观物质底盘
 ${params.worldExcerpt}
 
 ## 上一章全文（务必严密承接细节与伤势）
@@ -1955,7 +1961,7 @@ export function buildDraftRethinkPrompt(params: {
 
   return `你现在担任写后冷静反省编辑，请对刚刚写出的第 ${params.chapterNum} 章初稿逐一回答「写后反省四问」并核查「卡面合规底线」：
 1. 阻力够硌牙吗？（关键情报、道具或退路是不是白送或脚边捡到？）
-2. 手艺撞车了吗？（和前文比有没有再用同一人＋同套读屏仪破局？配角有没有变工具人？）
+2. 手艺撞车了吗？（和前文比有没有再用同一人＋同一套手段破局？配角有没有变工具人？）
 3. 节奏有呼吸和反差吗？（是否全程硬赶过场，对话是否沦为连续问答/电报串，或章末套路收尾？）
 4. 字面口癖扎堆了吗？（比如单章连用 4 个以上「猛地 / 死死 / 硬生生 / 一下子」，或者出现时间线口误/错字？）
 5. **视角与卡面必满足核对**：正文是否照卡面「视角安排」写的——该单视角（或客观视角）的有没有写进旁人内心；按场景切换的是不是每场只有一个视角、换视角是否换了场；有没有视角人物还不知道的事被提前写出？卡面「必须满足」的核心事实、伤势折旧与关键物件交接是否全部真实落地？
@@ -2030,8 +2036,9 @@ ${params.draftText}
 export function buildFactSummaryPrompt(params: {
   chapterNum: string;
   draftText: string;
+  book: BookIdentity;
 }): string {
-  return `请用 90–140 字的客观事件摘要，概括《空心纪元》第 ${params.chapterNum} 章实际发生的核心推进、人物伤势/位置变化与关键物件流向（供 \`planning_state.json\` 的 \`facts\` 登记使用）。只输出这一段摘要文字本身，不要标题或引号包裹。
+  return `请用 90–140 字的客观事件摘要，概括《${params.book.title}》第 ${params.chapterNum} 章实际发生的核心推进、人物伤势/位置变化与关键物件流向（供 \`planning_state.json\` 的 \`facts\` 登记使用）。只输出这一段摘要文字本身，不要标题或引号包裹。
 
 ${params.draftText}`;
 }
@@ -2087,8 +2094,9 @@ export function buildStandaloneReaderReviewPrompt(params: {
   chapterNum: string;
   draftText: string;
   cardMarkdown: string;
+  book: BookIdentity;
 }): string {
-  return `你现在以独立普通读者与盲审把关人的视角（只审不改），审读《空心纪元》第 ${params.chapterNum} 章正文，完成三项核查：
+  return `你现在以独立普通读者与盲审把关人的视角（只审不改），审读《${params.book.title}》第 ${params.chapterNum} 章正文，完成三项核查：
 1. **顺不顺（阻力与节奏）**：这章推进有没有靠巧合白送过关？节奏有没有卡顿或注水？
 2. **人活不活（声线与视角）**：主要人物说话像不像各自本人？视角是否照卡面「视角安排」写的——该单视角（或客观视角）的章有没有写进旁人内心；按场景切换的章，一场里有没有出现两个视角、换视角有没有换场；有没有视角人物还不知道的事被提前写出？
 3. **勾不勾人（章末变化与记忆点）**：这一章打完后，局势发生了什么不可逆变化？最让人记住的一幕是什么？
@@ -2284,6 +2292,7 @@ export function buildStateChangePrompt(params: {
   cardMarkdown: string;
   activeObjectsSummary: string;
   chapterEmergences: Array<{ emergence_id: string; summary: string; source_locator?: string }>;
+  book: BookIdentity;
 }): string {
   const emSection =
     params.chapterEmergences.length > 0
@@ -2292,7 +2301,7 @@ export function buildStateChangePrompt(params: {
           .join('\n')
       : '（本章暂无待处置涌现条目）';
 
-  return `你现在担任小说规划与状态审计席，请对照《空心纪元》第 ${params.chapterNum} 章带行号的正文，梳理本章真正发生并已落入正文的「7 类人物与世界状态变化」，用于写入 \`ledger/state_changes/chapter-${params.chapterNum}.md\` 与全书状态快照 \`outline/state-snapshot.json\`。
+  return `你现在担任小说规划与状态审计席，请对照《${params.book.title}》第 ${params.chapterNum} 章带行号的正文，梳理本章真正发生并已落入正文的「7 类人物与世界状态变化」，用于写入 \`ledger/state_changes/chapter-${params.chapterNum}.md\` 与全书状态快照 \`outline/state-snapshot.json\`。
 
 ## 7 个状态类别（必须逐项判定）
 - \`knowledge\`：角色新获知的情报/真相/误判纠正
@@ -2656,7 +2665,7 @@ export const PIPELINE_STAGE_STEPS: PipelineStepDescriptor[] = [
   { no: 2, stage: 'card', title: '读取规划状态与涌现记录', detail: '每章动笔前读取规划状态与涌现记录，统计未处理涌现数量', actorKey: 'code', actorLabel: '代码' },
   { no: 7, stage: 'card', title: '读取上一章正文', detail: '取上一章正文末尾 1400 字', actorKey: 'code', actorLabel: '代码' },
   { no: 8, stage: 'card', title: '读取世界观', detail: '读世界观全文（质感锚点、口吻、季节余波一并喂给模型）', actorKey: 'code', actorLabel: '代码' },
-  { no: 9, stage: 'card', title: '第一卷规划定位当前拍与下一拍', detail: '读取第一卷规划并定位拍点', actorKey: 'code', actorLabel: '代码' },
+  { no: 9, stage: 'card', title: '卷规划定位当前拍与下一拍', detail: '读取卷规划并定位拍点', actorKey: 'code', actorLabel: '代码' },
   { no: 10, stage: 'card', title: '读取并格式化物件账', detail: '生成活跃物件摘要', actorKey: 'code', actorLabel: '代码' },
   { no: 11, stage: 'card', title: '判断是否生成章节卡', detail: 'full / card-only 模式、卡为空、或指定章强制重出时生成', actorKey: 'code', actorLabel: '代码' },
   { no: 12, stage: 'card', title: '条件备份已有章节卡', detail: '开启覆盖前备份时先备份', actorKey: 'code', actorLabel: '代码', other: '覆盖前快照开关见上方「方案全局策略」' },
@@ -2675,7 +2684,7 @@ export const PIPELINE_STAGE_STEPS: PipelineStepDescriptor[] = [
   { no: 23, stage: 'draft', title: '条件备份正文', detail: '开启覆盖前备份时先备份现有稿', actorKey: 'code', actorLabel: '代码' },
   { no: 24, stage: 'draft', title: '读在场人物卡与回避词', detail: '读出场人物档案全文与不出场回避清单', actorKey: 'code', actorLabel: '代码' },
   { no: 25, stage: 'draft', title: '正文执笔', detail: '把章节卡写成完整正文', actorKey: 'model', actorLabel: '正文写手', stepId: 'draft-write' },
-  { no: 26, stage: 'draft', title: '写入正文文件', detail: '落盘 manuscript/第一卷/第NN章.md', actorKey: 'code', actorLabel: '代码' },
+  { no: 26, stage: 'draft', title: '写入正文文件', detail: '落盘正文目录/第NN章.md', actorKey: 'code', actorLabel: '代码' },
   { no: 27, stage: 'draft', title: '诊断三件套与接缝检查', detail: 'POV 时序/对话形状/物件流转定位 + 章间接缝候选', actorKey: 'check', actorLabel: '机检', other: '定位非判官不阻断，信号喂给写后反省' },
   { no: 28, stage: 'draft', title: '写后反省四问', detail: '挑阻力/重复/POV/口癖问题', actorKey: 'model', actorLabel: '正文写手', stepId: 'draft-rethink' },
   { no: 29, stage: 'draft', title: '按反省定点微调', detail: 'needsRevise 时外科修文，禁整章重写', actorKey: 'model', actorLabel: '正文写手', stepId: 'draft-revise' },

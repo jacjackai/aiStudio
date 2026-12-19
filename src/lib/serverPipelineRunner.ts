@@ -21,7 +21,6 @@ import {
   ALLOWED_API_KEY_ENV_VARS,
   applyObjectLedgerUpdates,
   AUTHOR_REDLINES_DEFAULT_REL,
-  AUTHOR_REDLINES_FILENAME,
   buildArcCalibrationPrompt,
   buildCardGenerationPrompt,
   buildCardRevisePrompt,
@@ -87,6 +86,12 @@ import {
   stripWebWrapper,
   webWriterThinkingOn,
 } from './webWriter.ts';
+import { loadActiveProjectPaths } from './activeProject.ts';
+import {
+  resolveBookIdentity,
+  type BookIdentity,
+  type ProjectPaths,
+} from './projectIdentity.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -122,25 +127,7 @@ function normalizeWebWriterTarget(input: { runId?: unknown; chapter?: unknown; s
   };
 }
 
-const PROJECT_REL = 'projects/001_空心纪元';
-const CONFIG_REL = `${PROJECT_REL}/ledger/pipeline_config.json`;
-const RUNNER_CONFIG_REL = `${PROJECT_REL}/ledger/studio_runner_config.json`;
-const PLANNING_STATE_REL = `${PROJECT_REL}/ledger/planning_state.json`;
-const OBJECT_LEDGER_REL = `${PROJECT_REL}/ledger/objects.json`;
-const EMERGENCE_REL = `${PROJECT_REL}/ledger/emergence_registry.json`;
-const REVIEW_RECORDS_REL = `${PROJECT_REL}/ledger/review_records`;
-const STATE_CHANGES_REL = `${PROJECT_REL}/ledger/state_changes`;
-const EVENTS_REL = `${PROJECT_REL}/ledger/events.jsonl`;
-const LEDGER_JSON_REL = `${PROJECT_REL}/ledger/ledger.json`;
-const RUNS_REL = `${PROJECT_REL}/ledger/runs`;
-const STATUS_REL = `${PROJECT_REL}/STATUS.md`;
-const HISTORY_REL = `${PROJECT_REL}/.history`;
-const CARDS_REL = `${PROJECT_REL}/outline/章节卡`;
-const KEYWORDS_REL = `${PROJECT_REL}/outline/keywords`;
-const DRAFTS_REL = `${PROJECT_REL}/manuscript/第一卷`;
-const PLAN_REL = `${PROJECT_REL}/outline/第一卷规划.md`;
-const WORLD_REL = `${PROJECT_REL}/worldbuilding/世界观.md`;
-const CHARS_REL = `${PROJECT_REL}/characters`;
+// 流水线读写的路径不写死在模块里：全部由「当前项目」派生，见 ServerPipelineManager.useCurrentProject。
 
 function mapThinkingLevel(level: PipelineThinkingLevel): ThinkingLevel {
   switch (level) {
@@ -233,8 +220,9 @@ export class ServerPipelineManager {
   // 调用层降级标记（撤 JSON/降推理档）暂存区：invokeOpenAiCompatible 写入，
   // executeBatch 的 callStep 包装器在每次调用后收割进本章 diagnosticNotes——降级必须可查，不许静默。
   private pendingDiagnostics: string[] = [];
-  // 作者红线文件跟着项目走（项目目录＋固定文件名），不再在别处另写一份路径
-  private readonly authorRedlinesRel = `${PROJECT_REL}/ledger/${AUTHOR_REDLINES_FILENAME}`;
+  // 当前项目：流水线读写的全部路径都由它派生（项目目录＋项目自己的管线配置）。
+  // 批次在跑或暂停期间固定为开跑时认定的那一套——顶栏这时切不了项目，手改本机设置也不会把半批活儿挪到别的书上。
+  private activeProject: { paths: ProjectPaths; book: BookIdentity; povNames: string[] } | null = null;
   private runState: PipelineRunState = {
     runId: null,
     status: 'idle',
@@ -245,6 +233,47 @@ export class ServerPipelineManager {
 
   constructor(repoRoot: string) {
     this.repoRoot = repoRoot;
+  }
+
+  private get paths(): ProjectPaths {
+    if (!this.activeProject) {
+      throw new Error('流水线还没认定当前项目：入口方法要先调用 useCurrentProject()');
+    }
+    return this.activeProject.paths;
+  }
+
+  // 提示词里提这本书时用的书目信息（书名、卷名、类型、年代、卷规划路径）
+  private get book(): BookIdentity {
+    if (!this.activeProject) {
+      throw new Error('流水线还没认定当前项目：入口方法要先调用 useCurrentProject()');
+    }
+    return this.activeProject.book;
+  }
+
+  // 认定当前项目：空闲时每次入口调用都重新认（顶栏切换后流水线跟着换项目）；
+  // 批次在跑或暂停时沿用开跑时认定的那一套
+  private async useCurrentProject(): Promise<void> {
+    if (
+      this.activeProject &&
+      (this.runState.status === 'running' || this.runState.status === 'paused')
+    ) {
+      return;
+    }
+    const { pipelineCfg, paths } = await loadActiveProjectPaths(this.repoRoot);
+    this.activeProject = {
+      paths,
+      book: resolveBookIdentity(paths.projectDir, pipelineCfg),
+      povNames: String(pipelineCfg.pov_names ?? '')
+        .split(',')
+        .map((name) => name.trim())
+        .filter(Boolean),
+    };
+  }
+
+  // 去掉 projects/<项目>/ 前缀的路径：给脚本参数与登记记录用
+  private projectPath(repoRel: string): string {
+    const prefix = `${this.paths.projectRel}/`;
+    return repoRel.startsWith(prefix) ? repoRel.slice(prefix.length) : repoRel;
   }
 
   public getEnvStatuses(): EnvVarKeyStatus[] {
@@ -297,9 +326,10 @@ export class ServerPipelineManager {
     suggestedStartChapter: number;
     doneChapters: number[];
   }> {
+    await this.useCurrentProject();
     const doneChapters: number[] = [];
     for (let n = 1; n <= 99; n += 1) {
-      const rel = `${DRAFTS_REL}/第${String(n).padStart(2, '0')}章.md`;
+      const rel = `${this.paths.draftsRel}/第${String(n).padStart(2, '0')}章.md`;
       const text = await this.readOptional(rel);
       if (!text?.trim()) break;
       doneChapters.push(n);
@@ -716,7 +746,7 @@ export class ServerPipelineManager {
     const [templateRaw, plannerRaw, projectRedlines, defaultRedlines] = await Promise.all([
       this.readOptional(CARD_SKILL_SOURCES.cardTemplateRel),
       this.readOptional(CARD_SKILL_SOURCES.plannerSkillRel),
-      this.readOrNull(this.authorRedlinesRel),
+      this.readOrNull(this.paths.authorRedlinesRel),
       this.readOrNull(AUTHOR_REDLINES_DEFAULT_REL),
     ]);
     const plannerCardRules = extractPlannerCardRules(plannerRaw);
@@ -741,13 +771,13 @@ export class ServerPipelineManager {
   // 只在预检全部通过、本批确定启动之后调用——被拦下的启动不留任何文件改动。
   private async ensureAuthorRedlinesFile(): Promise<boolean> {
     const [projectFile, defaultFile] = await Promise.all([
-      this.readOrNull(this.authorRedlinesRel),
+      this.readOrNull(this.paths.authorRedlinesRel),
       this.readOrNull(AUTHOR_REDLINES_DEFAULT_REL),
     ]);
     const { provision } = resolveAuthorRedlinesSource(projectFile, defaultFile);
     if (provision === null) return false;
-    await fs.mkdir(path.dirname(this.abs(this.authorRedlinesRel)), { recursive: true });
-    await fs.writeFile(this.abs(this.authorRedlinesRel), provision, 'utf-8');
+    await fs.mkdir(path.dirname(this.abs(this.paths.authorRedlinesRel)), { recursive: true });
+    await fs.writeFile(this.abs(this.paths.authorRedlinesRel), provision, 'utf-8');
     return true;
   }
 
@@ -769,13 +799,15 @@ export class ServerPipelineManager {
   }
 
   public async loadConfig(): Promise<PipelineRunnerConfig> {
-    const raw = await this.readOptional(RUNNER_CONFIG_REL);
-    const draftFiles = await fs.readdir(this.abs(DRAFTS_REL)).catch(() => []);
+    await this.useCurrentProject();
+    const raw = await this.readOptional(this.paths.runnerConfigRel);
+    const draftFiles = await fs.readdir(this.abs(this.paths.draftsRel)).catch(() => []);
     const nums = draftFiles
       .map((f) => f.match(/^第(\d{2})章\.md$/)?.[1])
       .filter((n): n is string => Boolean(n))
       .map((n) => Number(n));
-    const nextChapter = nums.length > 0 ? Math.min(99, Math.max(...nums) + 1) : 12;
+    // 还没有正文的新项目从第 1 章写起
+    const nextChapter = nums.length > 0 ? Math.min(99, Math.max(...nums) + 1) : 1;
 
     if (!raw) {
       return normalizeRunnerConfig(
@@ -853,9 +885,9 @@ export class ServerPipelineManager {
       }
     }
 
-    await fs.mkdir(path.dirname(this.abs(RUNNER_CONFIG_REL)), { recursive: true });
+    await fs.mkdir(path.dirname(this.abs(this.paths.runnerConfigRel)), { recursive: true });
     await fs.writeFile(
-      this.abs(RUNNER_CONFIG_REL),
+      this.abs(this.paths.runnerConfigRel),
       `${JSON.stringify(merged, null, 2)}\n`,
       'utf-8',
     );
@@ -909,7 +941,7 @@ export class ServerPipelineManager {
     chapterNum: string,
   ): Promise<string> {
     const runId = this.runState.runId ?? 'run-unknown';
-    const dirRel = `${RUNS_REL}/${runId}-ch${chapterNum}/web`;
+    const dirRel = `${this.paths.runsRel}/${runId}-ch${chapterNum}/web`;
     const requestPath = `${dirRel}/${call.stepId}.request.md`;
     const responsePath = `${dirRel}/${call.stepId}.response.md`;
     const entry = findWebWriter(call.llm.modelId);
@@ -1117,7 +1149,7 @@ export class ServerPipelineManager {
     // 被拦下的启动不留任何文件改动；生成这件事记进首章诊断，作者在工作台上看得见
     if (await this.ensureAuthorRedlinesFile()) {
       this.pendingDiagnostics.push(
-        `作者红线文件：项目里没有，已按系统默认模板生成（${this.authorRedlinesRel}）`,
+        `作者红线文件：项目里没有，已按系统默认模板生成（${this.paths.authorRedlinesRel}）`,
       );
     }
 
@@ -1178,8 +1210,8 @@ export class ServerPipelineManager {
     const kind = rel.includes('章节卡') ? 'card' : 'draft';
     const safeModel = modelId.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 40) || 'model';
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-    const snapRel = `${HISTORY_REL}/${kind}_${baseName}.${safeModel}.${stamp}.md`;
-    await fs.mkdir(this.abs(HISTORY_REL), { recursive: true });
+    const snapRel = `${this.paths.historyRel}/${kind}_${baseName}.${safeModel}.${stamp}.md`;
+    await fs.mkdir(this.abs(this.paths.historyRel), { recursive: true });
     await fs.writeFile(this.abs(snapRel), existing, 'utf-8');
     return snapRel;
   }
@@ -1219,7 +1251,7 @@ export class ServerPipelineManager {
     const povName = this.extractPovFromCard(cardMarkdown, allCharacterNames);
     const exemplarName = allCharacterNames.includes(povName) ? povName : allCharacterNames[0];
     const exemplarCard = exemplarName
-      ? await this.readOptional(`${CHARS_REL}/${exemplarName}.md`)
+      ? await this.readOptional(`${this.paths.charsRel}/${exemplarName}.md`)
       : '';
     if (!exemplarCard.trim()) {
       diagnosticNotes.push(
@@ -1228,11 +1260,11 @@ export class ServerPipelineManager {
       return;
     }
 
-    const planLinesAll = (await this.readOptional(PLAN_REL)).split(/\r?\n/);
+    const planLinesAll = (await this.readOptional(this.paths.planRel)).split(/\r?\n/);
     const chapterIndex = Number(chapterNum);
     const proseByChapter: string[] = [];
     for (let n = 1; n < chapterIndex && n <= 99; n++) {
-      const t = await this.readOptional(`${DRAFTS_REL}/第${String(n).padStart(2, '0')}章.md`);
+      const t = await this.readOptional(`${this.paths.draftsRel}/第${String(n).padStart(2, '0')}章.md`);
       if (t.trim()) proseByChapter.push(t);
     }
     const cardLinesAll = cardMarkdown.split(/\r?\n/);
@@ -1261,8 +1293,9 @@ export class ServerPipelineManager {
         diagnosticNotes.push(`新人物立卡：${c.name} 的名字做不成文件名，未立卡`);
         continue;
       }
-      const targetRel = `${CHARS_REL}/${fileName}`;
+      const targetRel = `${this.paths.charsRel}/${fileName}`;
       const prompt = buildCharacterCardPrompt({
+        book: this.book,
         name: c.name,
         chapterNum,
         cardLines,
@@ -1310,7 +1343,7 @@ export class ServerPipelineManager {
         continue;
       }
       const cardText = parsed.text.trim();
-      await fs.mkdir(this.abs(CHARS_REL), { recursive: true });
+      await fs.mkdir(this.abs(this.paths.charsRel), { recursive: true });
       await fs.writeFile(this.abs(targetRel), `${cardText}\n`, 'utf-8');
       allCharacterNames.push(c.name);
       diagnosticNotes.push(
@@ -1339,7 +1372,11 @@ export class ServerPipelineManager {
       }
     }
     if (out.length === 0) {
-      out.push(allCharacterNames.includes('孙可可') ? '孙可可' : (allCharacterNames[0] ?? '孙可可'));
+      // 兜底视角人物：项目配置「POV 人物表」的第一位（得在名册里），没配就取名册第一位；两样都没有就不兜底
+      const configured = this.activeProject?.povNames[0];
+      const fallback =
+        configured && allCharacterNames.includes(configured) ? configured : allCharacterNames[0];
+      if (fallback) out.push(fallback);
     }
     return out;
   }
@@ -1380,7 +1417,7 @@ export class ServerPipelineManager {
         redlines: true,
         end_state: true,
         reviewed_by: 'novel-chapter-planner',
-        source_ref: `outline/第一卷规划.md 拍 ${numInt}`,
+        source_ref: `${this.book.volumePlanRel} 拍 ${numInt}`,
       },
     };
     if (marker?.[1]) {
@@ -1417,7 +1454,7 @@ export class ServerPipelineManager {
     }
     stateObj.artifacts = artifacts;
     await fs.writeFile(
-      this.abs(PLANNING_STATE_REL),
+      this.abs(this.paths.planningStateRel),
       `${JSON.stringify(stateObj, null, 2)}\n`,
       'utf-8',
     );
@@ -1443,7 +1480,7 @@ export class ServerPipelineManager {
       'system/review/prefill_card_constants.py',
       cardRel,
       '--config',
-      CONFIG_REL,
+      this.paths.configRel,
     ]);
     const cardMarkdown = await fs.readFile(this.abs(cardRel), 'utf-8');
 
@@ -1474,7 +1511,7 @@ export class ServerPipelineManager {
     const dispatchRes = await this.runPython([
       'system/review/check_dispatch.py',
       '--config',
-      CONFIG_REL,
+      this.paths.configRel,
       '--retired',
       forbidNames.join(','),
       cardRel,
@@ -1482,7 +1519,7 @@ export class ServerPipelineManager {
     const depsRes = await this.runPython([
       'system/review/check_planning_dependencies.py',
       '--state',
-      PLANNING_STATE_REL,
+      this.paths.planningStateRel,
       '--card',
       cardRel,
       '--chapter',
@@ -1582,7 +1619,7 @@ export class ServerPipelineManager {
         'system/review/check_object_state.py',
         draftRel,
         '--ledger',
-        OBJECT_LEDGER_REL,
+        this.paths.objectLedgerRel,
         '--json',
       ]);
       try {
@@ -1659,7 +1696,7 @@ export class ServerPipelineManager {
     chapterTitle: string,
     passed: boolean,
   ): Promise<void> {
-    const raw = await this.readOptional(STATUS_REL);
+    const raw = await this.readOptional(this.paths.statusRel);
     if (!raw.trim()) return;
     const today = new Date().toISOString().slice(0, 10);
     const cleanTitle = chapterTitle.replace(/^第\d+章[\s　]*/, '').trim() || chapterTitle;
@@ -1672,7 +1709,7 @@ export class ServerPipelineManager {
       `- **已完成**：第 ${num} 章《${cleanTitle}》出卡、卡面自省、正文热写、写后反省及联动机检（状态：${passed ? 'PASS' : '待复核'}）。`,
     );
     if (updated !== raw) {
-      await fs.writeFile(this.abs(STATUS_REL), updated, 'utf-8');
+      await fs.writeFile(this.abs(this.paths.statusRel), updated, 'utf-8');
     }
   }
 
@@ -1702,7 +1739,7 @@ export class ServerPipelineManager {
     const objectsCall = stepCall('object-ledger');
     const stateChangeCall = stepCall('state-change');
 
-    const cfgRaw = await this.readOptional(CONFIG_REL);
+    const cfgRaw = await this.readOptional(this.paths.configRel);
     const pipelineCfg = cfgRaw ? (JSON.parse(cfgRaw) as Record<string, unknown>) : {};
     const forbidNames = String(pipelineCfg.forbid_names ?? '')
       .split(',')
@@ -1715,7 +1752,7 @@ export class ServerPipelineManager {
       config.targetWordRange,
     );
 
-    const charFiles = (await fs.readdir(this.abs(CHARS_REL)).catch(() => []))
+    const charFiles = (await fs.readdir(this.abs(this.paths.charsRel)).catch(() => []))
       .filter((f) => f.endsWith('.md') && f !== 'README.md')
       .sort();
     const allCharacterNames = charFiles.map((f) => f.replace(/\.md$/, ''));
@@ -1771,7 +1808,7 @@ export class ServerPipelineManager {
         }
       };
 
-      const stateRaw = await this.readOptional(PLANNING_STATE_REL);
+      const stateRaw = await this.readOptional(this.paths.planningStateRel);
       const stateObj = (stateRaw ? JSON.parse(stateRaw) : {}) as {
         last_arc_checkpoint_chapter?: number;
         arc_checkpoint_interval?: number;
@@ -1784,7 +1821,7 @@ export class ServerPipelineManager {
       }
       const diagnosticNotes: string[] = [];
 
-      const emRaw = await this.readOptional(EMERGENCE_REL);
+      const emRaw = await this.readOptional(this.paths.emergenceRel);
       const emEntries = emRaw
         ? ((JSON.parse(emRaw) as { entries?: Array<Record<string, unknown>> }).entries ?? [])
         : [];
@@ -1819,12 +1856,13 @@ export class ServerPipelineManager {
         // Stage 1: 幕间校准（arc-calibrate，按方案该步骤的模型/参数执行）
         this.runState.currentStage = `第 ${num} 章前自动执行幕间五问巡检（${arcCall.llm.modelId}）`;
         this.updateChapterRecord(num, { stage: '自动跑幕间五问巡检' });
-        const planText = await this.readOptional(PLAN_REL);
+        const planText = await this.readOptional(this.paths.planRel);
         const recentFacts = (stateObj.facts ?? [])
           .slice(-5)
           .map((f) => `- ${f.fact_id}: ${f.claim}`)
           .join('\n');
         const arcPrompt = buildArcCalibrationPrompt({
+          book: this.book,
           chapterNum: num,
           questions: ARC_CHECKPOINT_QUESTIONS,
           recentSummaries: recentFacts || '（暂无历史事实记录）',
@@ -1840,7 +1878,7 @@ export class ServerPipelineManager {
         diagnosticNotes.push(parsedArc.note);
         stateObj.last_arc_checkpoint_chapter = Math.max(0, numInt - 1);
         await fs.writeFile(
-          this.abs(PLANNING_STATE_REL),
+          this.abs(this.paths.planningStateRel),
           `${JSON.stringify(stateObj, null, 2)}\n`,
           'utf-8',
         );
@@ -1848,29 +1886,29 @@ export class ServerPipelineManager {
       }
 
       const prevNumStr = String(Math.max(1, numInt - 1)).padStart(2, '0');
-      const prevDraftRel = numInt > 1 ? `${DRAFTS_REL}/第${prevNumStr}章.md` : undefined;
+      const prevDraftRel = numInt > 1 ? `${this.paths.draftsRel}/第${prevNumStr}章.md` : undefined;
       const prevDraft = prevDraftRel ? await this.readOptional(prevDraftRel) : '';
-      const worldAnchorText = await this.readOptional(WORLD_REL);
-      const planText = await this.readOptional(PLAN_REL);
+      const worldAnchorText = await this.readOptional(this.paths.worldRel);
+      const planText = await this.readOptional(this.paths.planRel);
       const beats = parseVolumeOneBeats(planText);
       const targetBeat = beats.find((b) => b.beat === numInt);
       const beatHint = targetBeat
         ? `拍 ${targetBeat.beat}（${targetBeat.title}）：${targetBeat.summary}｜发动机：${targetBeat.engine}｜承重拍点：${targetBeat.weightPoint}`
-        : `第 ${num} 章（请紧扣《第一卷规划》上下拍点自然延展）`;
+        : `第 ${num} 章（请紧扣《${this.book.volumeName}规划》上下拍点自然延展）`;
       const nextBeat = beats.find((b) => b.beat === numInt + 1);
       const nextBeatHint = nextBeat
         ? `下一拍 ${nextBeat.beat}（${nextBeat.title}）：${nextBeat.summary}｜承重拍点：${nextBeat.weightPoint}`
         : '（暂无明确下一拍摘要）';
 
-      const objectsRaw = await this.readOptional(OBJECT_LEDGER_REL);
+      const objectsRaw = await this.readOptional(this.paths.objectLedgerRel);
       let activeObjects = normalizeObjectLedger(
         objectsRaw ? JSON.parse(objectsRaw) : [],
       );
       const activeObjectsSummary = formatObjectLedgerForPrompt(activeObjects);
 
-      const cardRel = `${CARDS_REL}/第${num}章.md`;
-      const kwRel = `${KEYWORDS_REL}/第${num}章.txt`;
-      const draftRel = `${DRAFTS_REL}/第${num}章.md`;
+      const cardRel = `${this.paths.cardsRel}/第${num}章.md`;
+      const kwRel = `${this.paths.keywordsRel}/第${num}章.txt`;
+      const draftRel = `${this.paths.draftsRel}/第${num}章.md`;
 
       // Stage 2: 出卡 + 卡检 + 卡面自省（card-generate / card-self-review / card-revise 各按方案执行）
       let cardMarkdown = await this.readOptional(cardRel);
@@ -1893,7 +1931,7 @@ export class ServerPipelineManager {
         // 出卡时卡还没生成：在场人物取「上一章卡的出场栏 ∪ 本章拍点里点到名的人」，推不出则喂全量人物卡。
         // 不喂上一章正文——正文不是卡，提取器认不出人（曾因此回退成全量人物卡都喂）
         const prevCardForCast = await this.readOptional(
-          `${CARDS_REL}/第${String(numInt - 1).padStart(2, '0')}章.md`,
+          `${this.paths.cardsRel}/第${String(numInt - 1).padStart(2, '0')}章.md`,
         );
         const cardTimePresent = extractPlannerCast(
           prevCardForCast ?? '',
@@ -1903,7 +1941,7 @@ export class ServerPipelineManager {
         const cardProfileBlocks = await Promise.all(
           (cardTimePresent.length > 0 ? cardTimePresent : allCharacterNames).map(
             async (name) => {
-              const p = await this.readOptional(`${CHARS_REL}/${name}.md`);
+              const p = await this.readOptional(`${this.paths.charsRel}/${name}.md`);
               return p ? p.trim() : '';
             },
           ),
@@ -1913,7 +1951,7 @@ export class ServerPipelineManager {
         for (let back = Math.min(4, numInt - 1); back >= 1; back--) {
           const n = numInt - back;
           const brief = await this.readOptional(
-            `${CARDS_REL}/第${String(n).padStart(2, '0')}章.md`,
+            `${this.paths.cardsRel}/第${String(n).padStart(2, '0')}章.md`,
           );
           if (!brief?.trim()) continue;
           const lines = brief.split(/\r?\n/);
@@ -1927,6 +1965,7 @@ export class ServerPipelineManager {
         }
         const cardSkill = await this.loadCardSkillSources();
         const cardPrompt = buildCardGenerationPrompt({
+          book: this.book,
           chapterNum: num,
           beatHint,
           prevFactSummary: prevFact,
@@ -1940,10 +1979,10 @@ export class ServerPipelineManager {
           priorFactIds,
           activeObjectsSummary,
           sourcePaths: [
-            `人物卡目录＝${CHARS_REL}/`,
-            `世界观＝${WORLD_REL}`,
-            `分卷规划＝${PLAN_REL}`,
-            `章节卡目录＝${CARDS_REL}/`,
+            `人物卡目录＝${this.paths.charsRel}/`,
+            `世界观＝${this.paths.worldRel}`,
+            `分卷规划＝${this.paths.planRel}`,
+            `章节卡目录＝${this.paths.cardsRel}/`,
           ],
           ...cardSkill,
         });
@@ -2115,7 +2154,7 @@ export class ServerPipelineManager {
       const profileBlocks = await Promise.all(
         (presentNames.length > 0 ? presentNames : allCharacterNames.slice(0, 4)).map(
           async (name) => {
-            const p = await this.readOptional(`${CHARS_REL}/${name}.md`);
+            const p = await this.readOptional(`${this.paths.charsRel}/${name}.md`);
             return p ? p.trim() : '';
           },
         ),
@@ -2127,6 +2166,7 @@ export class ServerPipelineManager {
         .filter(Boolean);
 
       const writePrompt = buildDraftWritePrompt({
+        book: this.book,
         chapterNum: num,
         cardMarkdown,
         characterProfiles: profileBlocks.filter(Boolean).join('\n\n'),
@@ -2216,7 +2256,7 @@ export class ServerPipelineManager {
           '--names',
           allCharacterNames.join(','),
           '--config',
-          CONFIG_REL,
+          this.paths.configRel,
         ]);
         const ok = v.exitCode === 0 && integ.exitCode === 0;
         const output =
@@ -2295,6 +2335,7 @@ export class ServerPipelineManager {
       const reviewBlindOnce = async (): Promise<void> => {
         try {
           const reviewRaw = await callStep(blindCall, buildStandaloneReaderReviewPrompt({
+              book: this.book,
               chapterNum: num,
               draftText,
               cardMarkdown,
@@ -2417,18 +2458,18 @@ export class ServerPipelineManager {
       this.runState.currentStage = `第 ${num} 章：审稿记录落盘与涌现登记`;
       this.updateChapterRecord(num, { stage: '审稿记录落盘与涌现登记' });
       const artifactId = this.extractArtifactIdFromCard(cardMarkdown, num);
-      const reviewRecordRel = `${REVIEW_RECORDS_REL}/${artifactId}.json`;
-      await fs.mkdir(this.abs(REVIEW_RECORDS_REL), { recursive: true });
+      const reviewRecordRel = `${this.paths.reviewRecordsRel}/${artifactId}.json`;
+      await fs.mkdir(this.abs(this.paths.reviewRecordsRel), { recursive: true });
       const reviewRecordDoc = {
         format_version: 1,
         review_scope: 'manuscript_review',
         source: 'web-studio',
         chapter: num,
         artifact_id: artifactId,
-        prose_path: `manuscript/第一卷/第${num}章.md`,
+        prose_path: this.projectPath(draftRel),
         body_state: 'present',
         body_sha256: proseSha256,
-        card_path: `outline/章节卡/第${num}章.md`,
+        card_path: this.projectPath(cardRel),
         card_sha256: cardSha256,
         review_id: `review-${this.runState.runId}-ch${num}`,
         reviewer: blindCall.llm.modelId,
@@ -2448,9 +2489,9 @@ export class ServerPipelineManager {
         '--record',
         reviewRecordRel,
         '--registry',
-        EMERGENCE_REL,
+        this.paths.emergenceRel,
         '--project-root',
-        PROJECT_REL,
+        this.paths.projectRel,
         '--prose',
         draftRel,
         '--chapter',
@@ -2459,9 +2500,9 @@ export class ServerPipelineManager {
       const checkEmRes = await this.runPython([
         'system/review/check_emergence_registry.py',
         '--registry',
-        EMERGENCE_REL,
+        this.paths.emergenceRel,
         '--project-root',
-        PROJECT_REL,
+        this.paths.projectRel,
       ]);
       mergedDiagnostics.push(
         `审稿记录与涌现索引：${blindResult.emergences.length} 项涌现｜sync rc=${syncEmRes.exitCode}｜check rc=${checkEmRes.exitCode}`,
@@ -2470,7 +2511,7 @@ export class ServerPipelineManager {
       // Step 34: 事实摘要落盘
       this.runState.currentStage = `第 ${num} 章：沉淀事实摘要（${factsCall.llm.modelId}）`;
       this.updateChapterRecord(num, { stage: '沉淀事实摘要' });
-      const factSummary = await callStep(factsCall, buildFactSummaryPrompt({ chapterNum: num, draftText }),
+      const factSummary = await callStep(factsCall, buildFactSummaryPrompt({ chapterNum: num, draftText, book: this.book }),
       );
       const factId = `F${String(numInt).padStart(3, '0')}`;
       const facts = Array.isArray(stateObj.facts) ? stateObj.facts : [];
@@ -2507,7 +2548,7 @@ export class ServerPipelineManager {
         if (objUpdates.length > 0) {
           activeObjects = applyObjectLedgerUpdates(activeObjects, objUpdates, numInt);
           await fs.writeFile(
-            this.abs(OBJECT_LEDGER_REL),
+            this.abs(this.paths.objectLedgerRel),
             `${JSON.stringify(activeObjects, null, 2)}\n`,
             'utf-8',
           );
@@ -2525,7 +2566,7 @@ export class ServerPipelineManager {
       // Step 36: 人物状态变化记录
       this.runState.currentStage = `第 ${num} 章：生成人物状态变化记录（${stateChangeCall.llm.modelId}）`;
       this.updateChapterRecord(num, { stage: '生成人物状态变化记录' });
-      const latestEmRaw = await this.readOptional(EMERGENCE_REL);
+      const latestEmRaw = await this.readOptional(this.paths.emergenceRel);
       const latestEmEntries = latestEmRaw
         ? ((JSON.parse(latestEmRaw) as { entries?: Array<Record<string, unknown>> }).entries ?? [])
         : [];
@@ -2545,6 +2586,7 @@ export class ServerPipelineManager {
       let stateChangeRaw = '';
       try {
         stateChangeRaw = await callStep(stateChangeCall, buildStateChangePrompt({
+          book: this.book,
             chapterNum: num,
             numberedDraftLines,
             cardMarkdown,
@@ -2565,19 +2607,19 @@ export class ServerPipelineManager {
       let scCheckRes = { exitCode: -1, output: '' };
       let snapshotRc = -1;
       let parsedStateChange: ReturnType<typeof parseStateChangeJson> | null = null;
-      const stateChangeRel = `${STATE_CHANGES_REL}/chapter-${num}.md`;
+      const stateChangeRel = `${this.paths.stateChangesRel}/chapter-${num}.md`;
       if (stateChangeFailed) {
         mergedDiagnostics.push(`状态变化生成失败（fail-closed，本章待复核）：${stateChangeFailed}`);
         this.runState.currentStage = `第 ${num} 章：状态变化生成失败，待复核`;
         this.updateChapterRecord(num, { stage: '状态变化生成失败，待复核' });
       } else {
         parsedStateChange = parseStateChangeJson(stateChangeRaw, num, draftLines.length);
-        await fs.mkdir(this.abs(STATE_CHANGES_REL), { recursive: true });
+        await fs.mkdir(this.abs(this.paths.stateChangesRel), { recursive: true });
         const stateChangeMd = buildStateChangeMarkdown({
           chapterNum: num,
-          proseRelPath: `manuscript/第一卷/第${num}章.md`,
+          proseRelPath: this.projectPath(draftRel),
           proseSha256,
-          cardRelPath: `outline/章节卡/第${num}章.md`,
+          cardRelPath: this.projectPath(cardRel),
           cardSha256,
           parsed: parsedStateChange,
           chapterEmergences,
@@ -2590,7 +2632,7 @@ export class ServerPipelineManager {
         scCheckRes = await this.runPython([
           'system/review/check_state_change_record.py',
           '--project-root',
-          PROJECT_REL,
+          this.paths.projectRel,
           '--record',
           stateChangeRel,
           '--body',
@@ -2598,7 +2640,7 @@ export class ServerPipelineManager {
           '--card',
           cardRel,
           '--registry',
-          EMERGENCE_REL,
+          this.paths.emergenceRel,
           '--chapter',
           num,
         ]);
@@ -2606,7 +2648,7 @@ export class ServerPipelineManager {
           const snapRes = await this.runPython([
             'system/review/update_state_snapshot.py',
             '--project-root',
-            PROJECT_REL,
+            this.paths.projectRel,
             '--record',
             stateChangeRel,
             '--body',
@@ -2614,7 +2656,7 @@ export class ServerPipelineManager {
             '--card',
             cardRel,
             '--registry',
-            EMERGENCE_REL,
+            this.paths.emergenceRel,
             '--chapter',
             num,
           ]);
@@ -2682,13 +2724,13 @@ export class ServerPipelineManager {
         // 输出不可解析＝终验的幽灵回指项不可采信
       }
 
-      const draftDirFiles = (await fs.readdir(this.abs(DRAFTS_REL)).catch(() => []))
+      const draftDirFiles = (await fs.readdir(this.abs(this.paths.draftsRel)).catch(() => []))
         .filter((f) => /^第\d+章\.md$/.test(f) && f !== `第${num}章.md`)
         .sort();
       const siblingDrafts = await Promise.all(
         draftDirFiles.map(async (f) => ({
           file: f,
-          text: await this.readOptional(`${DRAFTS_REL}/${f}`),
+          text: await this.readOptional(`${this.paths.draftsRel}/${f}`),
         })),
       );
       const ngramOverlaps = findCrossChapterNgramOverlaps(draftText, siblingDrafts, 12);
@@ -2721,7 +2763,7 @@ export class ServerPipelineManager {
         blindOk;
 
       const chapterRunId = `${this.runState.runId}-ch${num}`;
-      const evidenceDirRel = `${RUNS_REL}/${chapterRunId}`;
+      const evidenceDirRel = `${this.paths.runsRel}/${chapterRunId}`;
       const evidenceRel = `${evidenceDirRel}/evidence.json`;
       await fs.mkdir(this.abs(evidenceDirRel), { recursive: true });
       const evidencePayload = {
@@ -2855,7 +2897,7 @@ export class ServerPipelineManager {
       detail?: Record<string, unknown>;
     }>,
   ): Promise<void> {
-    const ledgerDirAbs = path.dirname(this.abs(EVENTS_REL));
+    const ledgerDirAbs = path.dirname(this.abs(this.paths.eventsRel));
     await fs.mkdir(ledgerDirAbs, { recursive: true });
     const now = new Date().toISOString();
     const linesToAppend = events
@@ -2871,10 +2913,10 @@ export class ServerPipelineManager {
       )
       .join('\n');
     if (linesToAppend) {
-      await fs.appendFile(this.abs(EVENTS_REL), `${linesToAppend}\n`, 'utf-8');
+      await fs.appendFile(this.abs(this.paths.eventsRel), `${linesToAppend}\n`, 'utf-8');
     }
 
-    const rawEvents = await this.readOptional(EVENTS_REL);
+    const rawEvents = await this.readOptional(this.paths.eventsRel);
     const projected: Record<string, Record<string, unknown>> = {};
     for (const line of rawEvents.split(/\r?\n/)) {
       const trimmed = line.trim();
@@ -2949,8 +2991,8 @@ export class ServerPipelineManager {
       }
     }
 
-    const tmpPath = `${this.abs(LEDGER_JSON_REL)}.tmp`;
+    const tmpPath = `${this.abs(this.paths.ledgerJsonRel)}.tmp`;
     await fs.writeFile(tmpPath, `${JSON.stringify(projected, null, 2)}\n`, 'utf-8');
-    await fs.rename(tmpPath, this.abs(LEDGER_JSON_REL));
+    await fs.rename(tmpPath, this.abs(this.paths.ledgerJsonRel));
   }
 }

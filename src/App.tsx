@@ -4,10 +4,11 @@ import type {
   ChapterItem,
   CharacterItem,
   DocIndexItem,
+  ProjectSummary,
   TabKey,
   WorkspaceSummary,
 } from './types';
-import { TopBar } from './components/TopBar';
+import { NEW_PROJECT_OPTION, TopBar } from './components/TopBar';
 import { OverviewPanel } from './components/OverviewPanel';
 import { DevBoardPanel } from './components/DevBoardPanel';
 import { DevIdeasPanel } from './components/DevIdeasPanel';
@@ -17,8 +18,16 @@ import { CharactersPanel } from './components/CharactersPanel';
 import { ReaderPanel } from './components/ReaderPanel';
 import { DocsPanel } from './components/DocsPanel';
 import { SettingsPanel } from './components/SettingsPanel';
+import { NewProjectDialog } from './components/NewProjectDialog';
 
-const NOTES_STORAGE_PREFIX = 'gpt_novel_note_v1_';
+// 逐章批注存在浏览器里，键里带项目目录——换一本书不串批注
+const NOTES_STORAGE_PREFIX = 'gpt_novel_note_v2_';
+// 第一版的键只有章号（那时只有一本书）：首次加载时把它们归到当时的项目名下，旧键原样保留
+const LEGACY_NOTES_PREFIX = 'gpt_novel_note_v1_';
+const NOTES_MIGRATED_FLAG = 'gpt_novel_note_v2_migrated';
+
+const noteStorageKey = (projectDir: string, chapterKey: string): string =>
+  `${NOTES_STORAGE_PREFIX}${projectDir}_${chapterKey}`;
 
 export function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
@@ -27,6 +36,9 @@ export function App() {
   const [workspace, setWorkspace] = useState<WorkspaceSummary | null>(null);
   const [workspaceLoading, setWorkspaceLoading] = useState(true);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [nextCode, setNextCode] = useState('');
+  const [newProjectOpen, setNewProjectOpen] = useState(false);
 
   const [characters, setCharacters] = useState<CharacterItem[]>([]);
   const [charactersLoading, setCharactersLoading] = useState(false);
@@ -38,18 +50,16 @@ export function App() {
   const [chaptersError, setChaptersError] = useState<string | null>(null);
 
   const [docs, setDocs] = useState<DocIndexItem[]>([]);
-  const [selectedDocPath, setSelectedDocPath] = useState(
-    'projects/001_空心纪元/outline/第一卷规划.md',
-  );
+  const [selectedDocPath, setSelectedDocPath] = useState('');
 
-  const [notes, setNotes] = useState<Record<string, string>>(() => {
+  // 浏览器里存着的全部批注（按存储键），当前项目的批注由此派生
+  const [notesByStorageKey, setNotesByStorageKey] = useState<Record<string, string>>(() => {
     const initial: Record<string, string> = {};
     try {
       for (let i = 0; i < window.localStorage.length; i += 1) {
         const key = window.localStorage.key(i);
-        if (key && key.startsWith(NOTES_STORAGE_PREFIX)) {
-          const chId = key.slice(NOTES_STORAGE_PREFIX.length);
-          initial[chId] = window.localStorage.getItem(key) ?? '';
+        if (key && (key.startsWith(NOTES_STORAGE_PREFIX) || key.startsWith(LEGACY_NOTES_PREFIX))) {
+          initial[key] = window.localStorage.getItem(key) ?? '';
         }
       }
     } catch {
@@ -62,16 +72,23 @@ export function App() {
     setWorkspaceLoading(true);
     setWorkspaceError(null);
     try {
-      const [wsRes, docsRes] = await Promise.all([
+      const [wsRes, docsRes, projectsRes] = await Promise.all([
         fetch('/api/workspace'),
         fetch('/api/docs-index'),
+        fetch('/api/projects'),
       ]);
       if (!wsRes.ok) throw new Error('workspace failed');
       const wsData = (await wsRes.json()) as WorkspaceSummary;
       setWorkspace(wsData);
+      setSelectedDocPath((prev) => prev || wsData.volumePlanPath);
       if (docsRes.ok) {
         const docsData = (await docsRes.json()) as { docs: DocIndexItem[] };
         setDocs(docsData.docs);
+      }
+      if (projectsRes.ok) {
+        const list = (await projectsRes.json()) as { projects: ProjectSummary[]; nextCode: string };
+        setProjects(list.projects);
+        setNextCode(list.nextCode ?? '');
       }
     } catch {
       setWorkspaceError('无法连接工作区服务，请刷新重试。');
@@ -120,13 +137,48 @@ export function App() {
     void loadChapters();
   }, [loadWorkspace, loadCharacters, loadChapters]);
 
+  // 一次性迁移：第一版批注（键里只有章号）归到首次加载时的当前项目名下，旧键原样保留
+  useEffect(() => {
+    if (!workspace) return;
+    try {
+      if (window.localStorage.getItem(NOTES_MIGRATED_FLAG) !== null) return;
+      const moved: Record<string, string> = {};
+      for (const [key, value] of Object.entries(notesByStorageKey)) {
+        if (!key.startsWith(LEGACY_NOTES_PREFIX)) continue;
+        const nextKey = noteStorageKey(workspace.projectDir, key.slice(LEGACY_NOTES_PREFIX.length));
+        if (window.localStorage.getItem(nextKey) === null) {
+          window.localStorage.setItem(nextKey, value);
+          moved[nextKey] = value;
+        }
+      }
+      window.localStorage.setItem(NOTES_MIGRATED_FLAG, workspace.projectDir);
+      if (Object.keys(moved).length > 0) {
+        setNotesByStorageKey((prev) => ({ ...prev, ...moved }));
+      }
+    } catch {
+      // ignore storage access issues
+    }
+  }, [workspace, notesByStorageKey]);
+
+  const notes = useMemo(() => {
+    const out: Record<string, string> = {};
+    if (!workspace) return out;
+    const prefix = `${NOTES_STORAGE_PREFIX}${workspace.projectDir}_`;
+    for (const [key, value] of Object.entries(notesByStorageKey)) {
+      if (key.startsWith(prefix)) out[key.slice(prefix.length)] = value;
+    }
+    return out;
+  }, [notesByStorageKey, workspace]);
+
   const handleChangeNote = (chapterKey: string, value: string) => {
-    setNotes((prev) => ({ ...prev, [chapterKey]: value }));
+    if (!workspace) return;
+    const key = noteStorageKey(workspace.projectDir, chapterKey);
+    setNotesByStorageKey((prev) => ({ ...prev, [key]: value }));
     try {
       if (value.trim() === '') {
-        window.localStorage.removeItem(NOTES_STORAGE_PREFIX + chapterKey);
+        window.localStorage.removeItem(key);
       } else {
-        window.localStorage.setItem(NOTES_STORAGE_PREFIX + chapterKey, value);
+        window.localStorage.setItem(key, value);
       }
     } catch {
       // ignore storage errors
@@ -144,7 +196,7 @@ export function App() {
       title: ch.title,
     }));
     return formatReviewNotesMarkdown(
-      workspace?.projectTitle ?? '《空心纪元》',
+      workspace?.projectTitle ?? '未命名项目',
       chapterMeta,
       notes,
       new Date().toLocaleString('zh-CN'),
@@ -157,9 +209,40 @@ export function App() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `空心纪元_审阅批注_${new Date().toISOString().slice(0, 10)}.md`;
+    const bookName = (workspace?.projectTitle ?? '项目').replace(/[《》]/g, '');
+    link.download = `${bookName}_审阅批注_${new Date().toISOString().slice(0, 10)}.md`;
     link.click();
     URL.revokeObjectURL(url);
+  };
+
+  // 切换项目：服务端落下本机设置后整页重读——各页、流水线、开发面板都按新项目重新取数
+  const handleSwitchProject = async (dir: string) => {
+    if (dir === NEW_PROJECT_OPTION) {
+      setNewProjectOpen(true);
+      return;
+    }
+    if (!workspace || dir === workspace.projectDir) return;
+    if (activeTab === 'settings' && settingsDirty) {
+      if (!window.confirm('系统配置有未保存的改动，切换项目将丢弃这些改动。仍要切换吗？')) {
+        return;
+      }
+      setSettingsDirty(false);
+    }
+    try {
+      const res = await fetch('/api/projects/switch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dir }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        window.alert(data.error ?? '切换项目失败');
+        return;
+      }
+      window.location.reload();
+    } catch {
+      window.alert('无法连接工作区服务，切换项目失败');
+    }
   };
 
   const handleCopyAllNotes = async (): Promise<boolean> => {
@@ -204,6 +287,9 @@ export function App() {
         onSelectTab={handleTab}
         onExportNotes={handleExportNotes}
         annotatedCount={annotatedCount}
+        projects={projects}
+        currentProjectDir={workspace?.projectDir ?? null}
+        onSwitchProject={handleSwitchProject}
       />
 
       {/* 开发面板是横移看板，要全出血宽（自带纸感背景与内边距），不走常规内容容器 */}
@@ -285,6 +371,10 @@ export function App() {
           <SettingsPanel onDirtyChange={setSettingsDirty} />
         )}
       </main>
+
+      {newProjectOpen && (
+        <NewProjectDialog nextCode={nextCode} onClose={() => setNewProjectOpen(false)} />
+      )}
     </div>
   );
 }

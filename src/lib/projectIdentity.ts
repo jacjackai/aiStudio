@@ -184,3 +184,32 @@ export function resolveProjectIdentity(
     era: configText(cfg, 'era'),
   };
 }
+
+// 提示词与初始化卡里要提这本书时用的书目信息：全部由项目目录名与项目配置派生，哪本书都从这里取。
+export interface BookIdentity {
+  title: string;
+  volumeName: string;
+  genre: string;
+  era: string;
+  // 卷规划在项目内的相对路径（不带 projects/<项目>/ 前缀），登记与提示词里引用
+  volumePlanRel: string;
+}
+
+export function resolveBookIdentity(
+  projectDir: string,
+  cfg: ProjectPipelineConfig | null | undefined,
+): BookIdentity {
+  const identity = resolveProjectIdentity(projectDir, cfg);
+  const volumePlan = configuredRelativePath(
+    cfg,
+    'volume_plan',
+    'outline/' + identity.volumeName + '规划.md',
+  );
+  return {
+    title: identity.title,
+    volumeName: identity.volumeName,
+    genre: identity.genre,
+    era: identity.era,
+    volumePlanRel: volumePlan,
+  };
+}

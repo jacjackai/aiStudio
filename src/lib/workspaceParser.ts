@@ -86,22 +86,22 @@ export function parseCharacterMarkdown(
   const headerSlice = lines.slice(0, 8).join('\n');
   if (headerSlice.includes('卷一在场')) {
     tier = 'core';
-    tierLabel = '第一卷核心 · 在场';
+    tierLabel = '核心 · 在场';
   } else if (headerSlice.includes('阶段 A')) {
     tier = 'stage-a';
-    tierLabel = '阶段 A · 白水镇';
+    tierLabel = '阶段 A';
   } else if (headerSlice.includes('阶段 B')) {
     tier = 'stage-b';
-    tierLabel = '阶段 B · 盐道营地';
+    tierLabel = '阶段 B';
   } else if (headerSlice.includes('阶段 C')) {
     tier = 'stage-c';
-    tierLabel = '阶段 C · 镜湖城';
+    tierLabel = '阶段 C';
   } else if (headerSlice.includes('阶段 D')) {
     tier = 'stage-d';
-    tierLabel = '阶段 D · 地下档案城';
+    tierLabel = '阶段 D';
   } else if (headerSlice.includes('阶段 E')) {
     tier = 'stage-e';
-    tierLabel = '阶段 E · 北部能源环';
+    tierLabel = '阶段 E';
   }
 
   let summary = '';

@@ -451,6 +451,10 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
 
   const handleCreateChapter = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!workspace) {
+      setFeedback({ kind: 'error', text: '工作区还没加载好，稍后再试。' });
+      return;
+    }
     const norm = normalizeChapterNum(newNumInput);
     if (!norm) {
       setFeedback({
@@ -473,6 +477,7 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
       workingTitle,
       selectedBeats: pickedBeats,
       prevChapterSummary: prevChapter ? prevChapter.title : undefined,
+      project: workspace.cardContext,
     });
 
     setRunningAction('create');
@@ -487,8 +492,8 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
       setSavedDraftText('');
       setChapterDetail({
         chapterNum: norm,
-        cardPath: `projects/001_空心纪元/outline/章节卡/第${norm}章.md`,
-        draftPath: `projects/001_空心纪元/manuscript/第一卷/第${norm}章.md`,
+        cardPath: `${workspace?.cardsDir ?? 'outline/章节卡'}/第${norm}章.md`,
+        draftPath: `${workspace?.draftsDir ?? 'manuscript/第一卷'}/第${norm}章.md`,
         hasCard: true,
         hasDraft: false,
         cardContent: saved.content ?? cardMarkdown,
@@ -871,7 +876,7 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
           <div className="flex flex-col justify-between gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-center">
             <div>
               <h2 className="text-base font-semibold text-slate-900">
-                从第一卷规划拍点初始化章节卡
+                从{workspace?.volumeName ?? '本卷'}规划拍点初始化章节卡
               </h2>
               <p className="mt-1 text-xs text-slate-500">
                 选择 1 个或多个情节拍点，生成标准章节卡并自动注入全书常驻废名防线。
@@ -1013,7 +1018,7 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
             工作台当前尚未建立新卷章节卡
           </h2>
           <p className="mx-auto mt-2 max-w-md text-xs leading-6 text-slate-500">
-            请在上方选择第一卷规划中的拍点，点击「生成并保存章节卡」开始编写新章节。
+            请在上方选择{workspace?.volumeName ?? '本卷'}规划中的拍点，点击「生成并保存章节卡」开始编写新章节。
           </p>
         </section>
       ) : (
@@ -1199,7 +1204,7 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
                   id="chapter-draft-editor"
                   value={draftText}
                   onChange={(e) => setDraftText(e.target.value)}
-                  placeholder="在此写作第 NN 章正文，支持 Ctrl/Cmd+S 直接保存至 manuscript/第一卷/..."
+                  placeholder={`在此写作第 NN 章正文，支持 Ctrl/Cmd+S 直接保存至 ${workspace?.draftsDir ?? "manuscript/第一卷"}/...`}
                   className="min-h-[580px] w-full resize-y rounded-lg border border-slate-200 bg-[#FFFEFA] px-5 py-6 font-serif text-base leading-[1.9] text-slate-900 focus:border-[#1E40AF] focus:outline-none sm:px-8"
                 />
               </div>

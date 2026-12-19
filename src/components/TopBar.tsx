@@ -1,12 +1,19 @@
 import React from 'react';
 import { Download } from 'lucide-react';
-import type { TabKey } from '../types';
+import type { ProjectSummary, TabKey } from '../types';
+import { CellSelect } from './CellSelect';
+
+// 选择器末项「新建项目」的值：与 App.tsx 同一个约定
+export const NEW_PROJECT_OPTION = '__new_project__';
 
 interface TopBarProps {
   activeTab: TabKey;
   onSelectTab: (tab: TabKey) => void;
   onExportNotes: () => void;
   annotatedCount: number;
+  projects: ProjectSummary[];
+  currentProjectDir: string | null;
+  onSwitchProject: (dir: string) => void;
 }
 
 const NAV_ITEMS: Array<{ key: TabKey; label: string }> = [
@@ -26,6 +33,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   onSelectTab,
   onExportNotes,
   annotatedCount,
+  projects,
+  currentProjectDir,
+  onSwitchProject,
 }) => {
   return (
     <header className="border-b border-slate-200 bg-white">
@@ -65,7 +75,21 @@ export const TopBar: React.FC<TopBarProps> = ({
           })}
         </nav>
 
-        <div className="shrink-0">
+        <div className="flex shrink-0 items-center gap-2">
+          {/* 当前项目：顶栏常驻，切到哪一页都看得见现在是哪本书 */}
+          {currentProjectDir && projects.length > 0 && (
+            <CellSelect
+              ariaLabel="当前项目"
+              value={currentProjectDir}
+              options={[
+                ...projects.map((p) => ({ value: p.dir, label: `${p.code} ${p.title}` })),
+                { value: NEW_PROJECT_OPTION, label: '＋ 新建项目…' },
+              ]}
+              onChange={onSwitchProject}
+              className="w-44 shrink-0 sm:w-52"
+              triggerClassName="flex w-full cursor-pointer items-center justify-between gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-left text-xs text-slate-900 hover:bg-slate-50 focus:border-[#1E40AF] focus:outline-none"
+            />
+          )}
           <button
             type="button"
             onClick={onExportNotes}

@@ -3,6 +3,8 @@
   "_comment": "001 空心纪元 2026-12-12 清零重塑后管线配置：解除普通汉字禁词枷锁，保留退役旧稿废名防回流，更新现行核心角色表。",
   "project": "projects/001_空心纪元",
   "repo": "jacjackai/gpt-novel",
+  "genre": "女频 · 科幻末世 · 悬疑推理 · 群像无 CP",
+  "era": "2526 年",
   "ticket": 120,
   "manuscript_dir": "manuscript/第一卷",
   "chapter_file": "第{num:02d}章.md",

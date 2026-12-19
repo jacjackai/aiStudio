@@ -14,8 +14,8 @@ type TierFilter = 'all' | 'core' | 'stage-a' | 'later';
 
 const FILTER_OPTIONS: Array<{ key: TierFilter; label: string }> = [
   { key: 'all', label: '全部档案' },
-  { key: 'core', label: '第一卷核心' },
-  { key: 'stage-a', label: '白水镇阶段池' },
+  { key: 'core', label: '核心 · 在场' },
+  { key: 'stage-a', label: '阶段 A' },
   { key: 'later', label: '后续卷规划池' },
 ];
 
@@ -27,7 +27,7 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const [tierFilter, setTierFilter] = useState<TierFilter>('all');
-  const [selectedId, setSelectedId] = useState<string>('孙可可');
+  const [selectedId, setSelectedId] = useState<string>('');
 
   const availableFilters = useMemo(() => {
     const hasCore = characters.some((c) => c.tier === 'core');
@@ -230,7 +230,7 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({
                     <span>{activeCharacter.tierLabel}</span>
                     <span aria-hidden="true">·</span>
                     <span className="font-mono">
-                      projects/001_空心纪元/characters/{activeCharacter.filename}
+                      {activeCharacter.path}
                     </span>
                   </div>
                 </div>

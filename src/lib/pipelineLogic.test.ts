@@ -317,6 +317,15 @@ test('object ledger helpers normalize, format, parse updates, and apply upserts/
   assert.equal(merged[1].name, '散热器修补铁片');
 });
 
+// 测试用书目：与 001 同名同卷，另备一本别的书验证「提示词跟着项目走」
+const BOOK_001 = {
+  title: '空心纪元',
+  volumeName: '第一卷',
+  genre: '女频 · 科幻末世 · 悬疑推理 · 群像无 CP',
+  era: '2526 年',
+  volumePlanRel: 'outline/第一卷规划.md',
+};
+
 test('upgraded card, self-review, draft, and rethink prompts follow the card POV arrangement, syntax voice, and object tracking', () => {
   // 出卡提示词的技能真源：读仓库里真实的卡模板与规划师技能——技能文件改了名、模板缺了段，这里先红
   const repoRoot = new URL('../../', import.meta.url);
@@ -334,6 +343,7 @@ test('upgraded card, self-review, draft, and rethink prompts follow the card POV
   }
 
   const cardPrompt = buildCardGenerationPrompt({
+    book: BOOK_001,
     chapterNum: '12',
     beatHint: '拍12 大门关死',
     prevFactSummary: '梅姨交托重卡',
@@ -381,7 +391,7 @@ test('upgraded card, self-review, draft, and rethink prompts follow the card POV
   assert.match(cardPrompt, /严禁写进他们的内心活动/);
   // 视角安排四选一写在出场栏第一行；默认单视角，确有必要才用另外三种（作者 2026-12-18「干」）
   assert.match(cardPrompt, /出场栏第一行写明本章视角安排/);
-  for (const option of ['视角安排：单视角`', '视角安排：单视角跨场景`', '视角安排：按场景切换（场1 孙可可／场2 宋也）`', '视角安排：客观视角`']) {
+  for (const option of ['视角安排：单视角`', '视角安排：单视角跨场景`', '视角安排：按场景切换（场1 人物甲／场2 人物乙）`', '视角安排：客观视角`']) {
     assert.ok(cardPrompt.includes(option), `出卡提示词缺选项 ${option}`);
   }
   assert.match(cardPrompt, /默认用单视角/);
@@ -399,6 +409,7 @@ test('upgraded card, self-review, draft, and rethink prompts follow the card POV
   assert.match(cardPrompt, /第11章　两路险着｜场景发动机：双线并进/);
   // 未检出在场人物时给兜底指引，不留空白段
   const fallbackPrompt = buildCardGenerationPrompt({
+    book: BOOK_001,
     chapterNum: '13',
     beatHint: '拍13',
     prevFactSummary: 'x',
@@ -546,6 +557,7 @@ test('upgraded card, self-review, draft, and rethink prompts follow the card POV
   assert.doesNotMatch(cardRevisePrompt, /非 POV 视角越界/);
 
   const draftPrompt = buildDraftWritePrompt({
+    book: BOOK_001,
     chapterNum: '12',
     cardMarkdown: `# 第12章　大门关死
 
@@ -723,6 +735,7 @@ test('PIPELINE_STAGE_STEPS is the single 41-step source used by the settings tab
 
 test('第 21 步新人物立卡：提示词只给三样材料与体例样例；回复两种形态；入库前把关', () => {
   const prompt = buildCharacterCardPrompt({
+    book: BOOK_001,
     name: '纳迪娅',
     chapterNum: '15',
     cardLines: ['- 纳迪娅——盐道车队调度（首现），敲车窗报人数'],
@@ -795,6 +808,7 @@ test('视角安排：卡面出场栏第一行四选一；没写的按单视角�
 
   // 盲审第 2 问与 F 级口径跟着卡面视角安排走，不再写死「主视角」
   const blindPrompt = buildStandaloneReaderReviewPrompt({
+    book: BOOK_001,
     chapterNum: '12',
     draftText: '正文',
     cardMarkdown: card('视角安排：按场景切换（场1 孙可可／场2 宋也）'),
@@ -1112,6 +1126,7 @@ test('parseReaderReviewResult handles F_REWORK, WARN downgrades, and strict emer
 
 test('parseStateChangeJson and buildStateChangeMarkdown enforce consistency with check_state_change_record.py schema', () => {
   const prompt = buildStateChangePrompt({
+    book: BOOK_001,
     chapterNum: '13',
     numberedDraftLines: '1: # 第13章　雪线之外\n2: 卡车熄火停在盐道边。',
     cardMarkdown: '# 第13章　雪线之外',

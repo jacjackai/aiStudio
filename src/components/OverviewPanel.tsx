@@ -117,15 +117,15 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
               <span>项目 {workspace.projectCode}</span>
               <span aria-hidden="true">·</span>
-              <span>{workspace.genre}</span>
+              <span>{workspace.genre || '—'}</span>
               <span aria-hidden="true">·</span>
-              <span>{workspace.era}</span>
+              <span>{workspace.era || '—'}</span>
             </div>
             <h1 className="text-balance text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
               {workspace.projectTitle} 创作与审阅工作台
             </h1>
             <p className="text-sm leading-6 text-slate-600">
-              直接读取本地仓库的权威项目状态、核心人物档案、第一卷现行正文章节与协作流程文档，所有数据与仓库文件实时保持一致。
+              直接读取本地仓库的权威项目状态、核心人物档案、{workspace.volumeName}现行正文章节与协作流程文档，所有数据与仓库文件实时保持一致。
             </p>
           </div>
 
@@ -197,11 +197,11 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
             <button
               type="button"
               onClick={() =>
-                onNavigate('docs', 'projects/001_空心纪元/outline/第一卷规划.md')
+                onNavigate('docs', workspace.volumePlanPath)
               }
               className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap text-xs font-medium text-[#1E40AF] hover:underline"
             >
-              <span>查看第一卷规划</span>
+              <span>查看{workspace.volumeName}规划</span>
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
@@ -418,13 +418,13 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
               <button
                 type="button"
                 onClick={() =>
-                  onNavigate('docs', 'projects/001_空心纪元/worldbuilding/世界观.md')
+                  onNavigate('docs', workspace.worldPath)
                 }
                 className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg border border-slate-200 px-3.5 py-2.5 text-left text-xs font-medium text-slate-700 transition-colors hover:border-[#1E40AF] hover:text-[#1E40AF]"
               >
                 <span className="flex items-center gap-2">
                   <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>打开世界观与三层底盘表</span>
+                  <span>打开世界观</span>
                 </span>
                 <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               </button>
