@@ -1,0 +1,39 @@
+# 一键脚本的失败路径自证（写手席 #14 P2-2）
+# 故意弄坏一处再跑 run_all.sh：必须以非零退出、停在那一步、不往下跑。两个探针文件跑完即删。
+# 这份自证本身抓到过一处残留：单测文件早先按 'src/**/*.test.ts' 找，git 的这个通配匹配不到直接放在 src/ 下的测试文件——
+# 第一版探针被静默跳过、整套跑完退出 0。改成「仓库里所有 *.test.ts」之后，才是下面的结果。
+
+## 探针一：src/ 直下加一份必然失败的单测 src/zz-failpath-probe.test.ts
+
+== 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
+HEAD=31b365613a52a389c5fdfa9858fef28b4e48dca1  test(evidence): 项目层改造取证包——接口核对、001 执行器等价比对、第二本书真跑
+    ?? src/zz-failpath-probe.test.ts
+== tsc ==
+tsc rc=0
+== unit ==
+src/lib/activeProject.test.ts :: # tests 3 # pass 3 # fail 0  rc=0
+src/lib/boardLayout.test.ts :: # tests 8 # pass 8 # fail 0  rc=0
+src/lib/devBoardLogic.test.ts :: # tests 6 # pass 6 # fail 0  rc=0
+src/lib/githubIssues.test.ts :: # tests 2 # pass 2 # fail 0  rc=0
+src/lib/pipelineLogic.test.ts :: # tests 32 # pass 32 # fail 0  rc=0
+src/lib/projectIdentity.test.ts :: # tests 6 # pass 6 # fail 0  rc=0
+src/lib/projectPrompts.test.ts :: # tests 2 # pass 2 # fail 0  rc=0
+src/lib/projectRegistry.test.ts :: # tests 6 # pass 6 # fail 0  rc=0
+src/lib/projectScaffold.test.ts :: # tests 7 # pass 7 # fail 0  rc=0
+src/lib/studioRules.test.ts :: # tests 13 # pass 13 # fail 0  rc=0
+src/lib/webWriter.test.ts :: # tests 12 # pass 12 # fail 0  rc=0
+src/lib/workspaceParser.test.ts :: # tests 4 # pass 4 # fail 0  rc=0
+src/zz-failpath-probe.test.ts :: not ok 1 - 故意失败 # tests 1 # pass 0 # fail 1  rc=1
+    not ok 1 - 故意失败
+单测有 1 份没过
+run_all 退出码＝1（停在单测那一步；后面建副本、起服务的步骤都没有跑）
+
+## 探针二：加一个类型错误 src/zz-type-probe.ts
+
+== 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
+HEAD=31b365613a52a389c5fdfa9858fef28b4e48dca1  test(evidence): 项目层改造取证包——接口核对、001 执行器等价比对、第二本书真跑
+    ?? src/zz-type-probe.ts
+== tsc ==
+src/zz-type-probe.ts(2,14): error TS2322: Type 'string' is not assignable to type 'number'.
+tsc rc=1
+run_all 退出码＝1（停在类型检查那一步；单测与后面的步骤都没有跑）

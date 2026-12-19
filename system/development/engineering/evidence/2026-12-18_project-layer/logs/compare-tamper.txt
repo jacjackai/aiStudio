@@ -1,31 +1,129 @@
-# 比对工具的反向自证：三份故意篡改的产物都必须被抓住（A＝改动前基线）
 
-== 篡改 t1 ==
-# 盲审提示词里多改一个字（不在说好的变化里）
+== T1 多改一字（出卡提示词末尾多一个字，不在说好的变化里） ==
+动了：prompts/02-card-generate.txt
+compare
+  A=/tmp/project-layer-verify/cap-base
+  B=/private/tmp/project-layer-verify/cap-now.tamper/T1
 PASS  K1 调用序列相同  |  9 步：arc-calibrate → card-generate → card-self-review → draft-write → draft-rethink → review-blind → fact-summary → object-ledger → state-change
-FAIL  K2 每一步提示词：相同，或只差「说好的变化」  |  多出的不同：review-blind：第 45 字起不同：A「，审读《空心纪元》第 13 章正文，完成三项核查：
+FAIL  K2 每一步提示词：相同，或只差「说好的变化」  |  多出的不同：card-generate：第 20296 字起不同：A「 章节卡文本，不要用代码块包裹整篇输出。」 B「 章节卡文本，不要用代码块包裹整篇输出。字」
+    只差说好的变化的步骤：arc-calibrate、draft-rethink
 PASS  K3 固定输入直调的八份产物：相同，或只差「说好的变化」  |  全同 4 份；只差说好的变化 4 份（arc-questions、chapter-card-from-beats、chapter-card-no-beats、stage-steps）
 PASS  K4 跑完后副本里的文件清单与内容相同（归一化运行号、时间戳、日期、配置版本戳后）  |  77 个文件；只在改动前=0 只在改动后=0 内容不同=0
-PASS  K5 说好的变化逐条回执  |      类型口径改读项目配置：命中 1 处
+PASS  K5 说好的变化逐条回执：按「步骤＋编号」核对，触及的每一条都得发生（一条都没发生也算不过）  |      arc-calibrate#arc-1 类型口径改读项目配置：已发生
+    arc-calibrate#arc-2 幕间五问去掉本书道具示例：已发生
+    card-generate#card-1 视角示例不点本书人物：已发生
+    card-generate#card-2 视角示例不点本书人物：已发生
+    card-generate#card-3 物件去向示例不点本书物件：已发生
+    draft-rethink#rethink-1 写后反省去掉本书道具：已发生
+    arc-questions#arcq-1 幕间五问去掉本书道具示例：已发生
+    chapter-card-from-beats#init-card 初始化卡：人物、红线、世界观锚点、资料指针改从项目取：已发生
+    chapter-card-no-beats#init-card 初始化卡：人物、红线、世界观锚点、资料指针改从项目取：已发生
+    stage-steps#steps-1 步骤表第 9 行不写死卷名：已发生
+    stage-steps#steps-2 步骤表第 9 行不写死卷名：已发生
+    stage-steps#steps-3 步骤表第 26 行不写死卷目录：已发生
 SUMMARY compare: 1 FAIL
-rc=1
+→ CAUGHT 被抓住
 
-== 篡改 t3 ==
-# 初始化卡里把一行必有的内容改掉
+== T2 抽掉一行必有的内容（初始化卡里「孙可可——本章核心在场视角人物」那一行） ==
+动了：prompts-direct/chapter-card-from-beats.txt
+compare
+  A=/tmp/project-layer-verify/cap-base
+  B=/private/tmp/project-layer-verify/cap-now.tamper/T2
 PASS  K1 调用序列相同  |  9 步：arc-calibrate → card-generate → card-self-review → draft-write → draft-rethink → review-blind → fact-summary → object-ledger → state-change
 PASS  K2 每一步提示词：相同，或只差「说好的变化」  |  只差说好的变化的步骤：arc-calibrate、card-generate、draft-rethink
-FAIL  K3 固定输入直调的八份产物：相同，或只差「说好的变化」  |  多出的不同：chapter-card-no-beats：第 688 字起不同：A「请按实际拍点增补或调整在场人物）。
-PASS  K4 跑完后副本里的文件清单与内容相同（归一化运行号、时间戳、日期、配置版本戳后）  |  77 个文件；只在改动前=0 只在改动后=0 内容不同=0
-PASS  K5 说好的变化逐条回执  |      类型口径改读项目配置：命中 1 处
-SUMMARY compare: 1 FAIL
-rc=1
+FAIL  K3 固定输入直调的八份产物：相同，或只差「说好的变化」  |  多出的不同：chapter-card-from-beats：第 886 字起不同：A「时，可可翻出《硬壳
 
-== 篡改 t4 ==
-# 把幕间提示词整体改回旧写法（那条说好的变化就没发生）
+## 出场
+
+- 孙可可——本章核心在场视角人物（请按实际拍点增补或调整在场人物）。
+- 梅姨——红砖院货栈掌事（请按实际拍点增删或增补其」 B「时，可可翻出《硬壳
+
+## 出场
+
+- 何欢——（请补一句身份；按实际拍点增删或增补其余在场人物）。
+
+## 红线（≤4 行）
+
+1. 全书常驻：〈废名旧名清单」
+PASS  K4 跑完后副本里的文件清单与内容相同（归一化运行号、时间戳、日期、配置版本戳后）  |  77 个文件；只在改动前=0 只在改动后=0 内容不同=0
+FAIL  K5 说好的变化逐条回执：按「步骤＋编号」核对，触及的每一条都得发生（一条都没发生也算不过）  |      arc-calibrate#arc-1 类型口径改读项目配置：已发生
+    arc-calibrate#arc-2 幕间五问去掉本书道具示例：已发生
+    card-generate#card-1 视角示例不点本书人物：已发生
+    card-generate#card-2 视角示例不点本书人物：已发生
+    card-generate#card-3 物件去向示例不点本书物件：已发生
+    draft-rethink#rethink-1 写后反省去掉本书道具：已发生
+    arc-questions#arcq-1 幕间五问去掉本书道具示例：已发生
+    chapter-card-no-beats#init-card 初始化卡：人物、红线、世界观锚点、资料指针改从项目取：已发生
+    stage-steps#steps-1 步骤表第 9 行不写死卷名：已发生
+    stage-steps#steps-2 步骤表第 9 行不写死卷名：已发生
+    stage-steps#steps-3 步骤表第 26 行不写死卷目录：已发生
+    声明了却没发生：chapter-card-from-beats#init-card 初始化卡：人物、红线、世界观锚点、资料指针改从项目取
+SUMMARY compare: 2 FAIL
+→ CAUGHT 被抓住
+
+== T3 把一处说好的变化改回旧写法（写后反省的「同一套手段破局」）——这一步两份全同，K2 看不出，只有 K5 抓得住 ==
+动了：prompts/05-draft-rethink.txt
+compare
+  A=/tmp/project-layer-verify/cap-base
+  B=/private/tmp/project-layer-verify/cap-now.tamper/T3
 PASS  K1 调用序列相同  |  9 步：arc-calibrate → card-generate → card-self-review → draft-write → draft-rethink → review-blind → fact-summary → object-ledger → state-change
-PASS  K2 每一步提示词：相同，或只差「说好的变化」  |  只差说好的变化的步骤：card-generate、draft-rethink
+PASS  K2 每一步提示词：相同，或只差「说好的变化」  |  只差说好的变化的步骤：arc-calibrate、card-generate
 PASS  K3 固定输入直调的八份产物：相同，或只差「说好的变化」  |  全同 4 份；只差说好的变化 4 份（arc-questions、chapter-card-from-beats、chapter-card-no-beats、stage-steps）
 PASS  K4 跑完后副本里的文件清单与内容相同（归一化运行号、时间戳、日期、配置版本戳后）  |  77 个文件；只在改动前=0 只在改动后=0 内容不同=0
-FAIL  K5 说好的变化逐条回执  |      视角示例不点本书人物：命中 2 处
+FAIL  K5 说好的变化逐条回执：按「步骤＋编号」核对，触及的每一条都得发生（一条都没发生也算不过）  |      arc-calibrate#arc-1 类型口径改读项目配置：已发生
+    arc-calibrate#arc-2 幕间五问去掉本书道具示例：已发生
+    card-generate#card-1 视角示例不点本书人物：已发生
+    card-generate#card-2 视角示例不点本书人物：已发生
+    card-generate#card-3 物件去向示例不点本书物件：已发生
+    arc-questions#arcq-1 幕间五问去掉本书道具示例：已发生
+    chapter-card-from-beats#init-card 初始化卡：人物、红线、世界观锚点、资料指针改从项目取：已发生
+    chapter-card-no-beats#init-card 初始化卡：人物、红线、世界观锚点、资料指针改从项目取：已发生
+    stage-steps#steps-1 步骤表第 9 行不写死卷名：已发生
+    stage-steps#steps-2 步骤表第 9 行不写死卷名：已发生
+    stage-steps#steps-3 步骤表第 26 行不写死卷目录：已发生
+    声明了却没发生：draft-rethink#rethink-1 写后反省去掉本书道具
 SUMMARY compare: 1 FAIL
-rc=1
+→ CAUGHT 被抓住
+
+== T4 撤回全部说好的变化（两份提示词逐份换成全同）——只有 K5 站得住，K1–K4 都会放过 ==
+动了：7 份提示词
+compare
+  A=/tmp/project-layer-verify/cap-base
+  B=/private/tmp/project-layer-verify/cap-now.tamper/T4
+PASS  K1 调用序列相同  |  9 步：arc-calibrate → card-generate → card-self-review → draft-write → draft-rethink → review-blind → fact-summary → object-ledger → state-change
+PASS  K2 每一步提示词：相同，或只差「说好的变化」  |  9 段全同
+PASS  K3 固定输入直调的八份产物：相同，或只差「说好的变化」  |  全同 8 份；只差说好的变化 0 份（无）
+PASS  K4 跑完后副本里的文件清单与内容相同（归一化运行号、时间戳、日期、配置版本戳后）  |  77 个文件；只在改动前=0 只在改动后=0 内容不同=0
+FAIL  K5 说好的变化逐条回执：按「步骤＋编号」核对，触及的每一条都得发生（一条都没发生也算不过）  |  
+    声明了却没发生：arc-calibrate#arc-1 类型口径改读项目配置；arc-calibrate#arc-2 幕间五问去掉本书道具示例；card-generate#card-1 视角示例不点本书人物；card-generate#card-2 视角示例不点本书人物；card-generate#card-3 物件去向示例不点本书物件；draft-rethink#rethink-1 写后反省去掉本书道具；arc-questions#arcq-1 幕间五问去掉本书道具示例；chapter-card-from-beats#init-card 初始化卡：人物、红线、世界观锚点、资料指针改从项目取；chapter-card-no-beats#init-card 初始化卡：人物、红线、世界观锚点、资料指针改从项目取；stage-steps#steps-1 步骤表第 9 行不写死卷名；stage-steps#steps-2 步骤表第 9 行不写死卷名；stage-steps#steps-3 步骤表第 26 行不写死卷目录
+SUMMARY compare: 1 FAIL
+→ CAUGHT 被抓住
+
+== T5 同一个原因的两条只实现一半（出卡提示词的视角示例：card-1 在、card-2 改回旧写法） ==
+动了：prompts/02-card-generate.txt
+compare
+  A=/tmp/project-layer-verify/cap-base
+  B=/private/tmp/project-layer-verify/cap-now.tamper/T5
+PASS  K1 调用序列相同  |  9 步：arc-calibrate → card-generate → card-self-review → draft-write → draft-rethink → review-blind → fact-summary → object-ledger → state-change
+FAIL  K2 每一步提示词：相同，或只差「说好的变化」  |  多出的不同：card-generate：第 1174 字起不同：A「」。
+- 视角人物在人物行里标注（例如「人物名——主角视角，…」；按场景切换的章，每个视角人物都标出他管哪几场）。凡不是当前场景视角人物的人，一律只写可观察动作」 B「」。
+- 视角人物在人物行里标注（例如「孙可可——主角视角，…」；按场景切换的章，每个视角人物都标出他管哪几场）。凡不是当前场景视角人物的人，一律只写可观察动作」
+    只差说好的变化的步骤：arc-calibrate、draft-rethink
+PASS  K3 固定输入直调的八份产物：相同，或只差「说好的变化」  |  全同 4 份；只差说好的变化 4 份（arc-questions、chapter-card-from-beats、chapter-card-no-beats、stage-steps）
+PASS  K4 跑完后副本里的文件清单与内容相同（归一化运行号、时间戳、日期、配置版本戳后）  |  77 个文件；只在改动前=0 只在改动后=0 内容不同=0
+FAIL  K5 说好的变化逐条回执：按「步骤＋编号」核对，触及的每一条都得发生（一条都没发生也算不过）  |      arc-calibrate#arc-1 类型口径改读项目配置：已发生
+    arc-calibrate#arc-2 幕间五问去掉本书道具示例：已发生
+    card-generate#card-1 视角示例不点本书人物：已发生
+    card-generate#card-3 物件去向示例不点本书物件：已发生
+    draft-rethink#rethink-1 写后反省去掉本书道具：已发生
+    arc-questions#arcq-1 幕间五问去掉本书道具示例：已发生
+    chapter-card-from-beats#init-card 初始化卡：人物、红线、世界观锚点、资料指针改从项目取：已发生
+    chapter-card-no-beats#init-card 初始化卡：人物、红线、世界观锚点、资料指针改从项目取：已发生
+    stage-steps#steps-1 步骤表第 9 行不写死卷名：已发生
+    stage-steps#steps-2 步骤表第 9 行不写死卷名：已发生
+    stage-steps#steps-3 步骤表第 26 行不写死卷目录：已发生
+    声明了却没发生：card-generate#card-2 视角示例不点本书人物
+SUMMARY compare: 2 FAIL
+→ CAUGHT 被抓住
+
+SUMMARY tamper: 5/5 CAUGHT
