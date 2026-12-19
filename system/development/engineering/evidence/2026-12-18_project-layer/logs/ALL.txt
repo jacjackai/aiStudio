@@ -1,31 +1,32 @@
 == 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
-REPO=/tmp/pl-wt2
-HEAD=86ca8afb5ef0f103664b413e7b430b21262c01f6  test(evidence): 项目层取证脚本返修——逐条核对、记被测代码归属、失败即非零退出（写手席 #14 P1-2／P1-3／P2-2）
+REPO=/tmp/pl-wt4
+HEAD=0e46b4c054f509606669c638f48d25f6a4563cc8  test(evidence): 启动与切换的并发窗口核对＋零单测即失败（写手席 #14 二审 P1／P2）
 git status --porcelain：干净（被测＝HEAD 这一个提交）
 改动前代码目录＝/tmp/project-layer-verify/base-code（代码树摘要 387aeb5c55242e32447ad7ee6063637acb0497ce0112cb34919e053d94e6f869）
 001 快照来源＝/Users/jack/myProject/aiStudio/projects/001_空心纪元
 == tsc ==
 tsc rc=0
 == unit ==
-src/lib/activeProject.test.ts :: # tests 3 # pass 3 # fail 0  rc=0
-src/lib/boardLayout.test.ts :: # tests 8 # pass 8 # fail 0  rc=0
-src/lib/devBoardLogic.test.ts :: # tests 6 # pass 6 # fail 0  rc=0
-src/lib/githubIssues.test.ts :: # tests 2 # pass 2 # fail 0  rc=0
-src/lib/pipelineLogic.test.ts :: # tests 32 # pass 32 # fail 0  rc=0
-src/lib/projectIdentity.test.ts :: # tests 6 # pass 6 # fail 0  rc=0
-src/lib/projectPrompts.test.ts :: # tests 2 # pass 2 # fail 0  rc=0
-src/lib/projectRegistry.test.ts :: # tests 6 # pass 6 # fail 0  rc=0
-src/lib/projectScaffold.test.ts :: # tests 7 # pass 7 # fail 0  rc=0
-src/lib/studioRules.test.ts :: # tests 13 # pass 13 # fail 0  rc=0
-src/lib/webWriter.test.ts :: # tests 12 # pass 12 # fail 0  rc=0
-src/lib/workspaceParser.test.ts :: # tests 4 # pass 4 # fail 0  rc=0
+./src/lib/activeProject.test.ts :: # tests 3 # pass 3 # fail 0  rc=0
+./src/lib/boardLayout.test.ts :: # tests 8 # pass 8 # fail 0  rc=0
+./src/lib/devBoardLogic.test.ts :: # tests 6 # pass 6 # fail 0  rc=0
+./src/lib/githubIssues.test.ts :: # tests 2 # pass 2 # fail 0  rc=0
+./src/lib/pipelineLogic.test.ts :: # tests 32 # pass 32 # fail 0  rc=0
+./src/lib/projectIdentity.test.ts :: # tests 6 # pass 6 # fail 0  rc=0
+./src/lib/projectPrompts.test.ts :: # tests 2 # pass 2 # fail 0  rc=0
+./src/lib/projectRegistry.test.ts :: # tests 6 # pass 6 # fail 0  rc=0
+./src/lib/projectScaffold.test.ts :: # tests 7 # pass 7 # fail 0  rc=0
+./src/lib/studioRules.test.ts :: # tests 13 # pass 13 # fail 0  rc=0
+./src/lib/webWriter.test.ts :: # tests 12 # pass 12 # fail 0  rc=0
+./src/lib/workspaceParser.test.ts :: # tests 4 # pass 4 # fail 0  rc=0
+单测：找到 12 份测试文件（要求不少于 12 份），没过的 0 份
 == workspace-copy ==
 副本已建好：/tmp/project-layer-verify/ws/new（被测）  /tmp/project-layer-verify/ws/base（对照）
-被测副本代码树摘要（/tmp/project-layer-verify/ws/new，不含 projects/）＝a905730473ea9bae7be19fc958d8684a147b4eb0fc648e3e861a3bd05bba3998
+被测副本代码树摘要（/tmp/project-layer-verify/ws/new，不含 projects/）＝bee541da4f4d6b8cbe795df3a039d06428cd5d465f7802c5c00793308c19fe32
 001 快照摘要：被测副本 3cc0afcb206dd0fad6f78a28771afd43d371511be82e4f46a96203ea3c368c9b／对照副本 3cc0afcb206dd0fad6f78a28771afd43d371511be82e4f46a96203ea3c368c9b（两份应当相同）
 == 端口守卫自证：端口上有监听者时拒跑并点名 ==
-HARNESS ERROR Error: 端口 3211 已被进程 8380 占用：先停掉它再跑，否则会连到别的服务上、读数不可信
-    at assertPortsFree (/private/tmp/pl-wt2/system/development/engineering/evidence/2026-12-18_project-layer/api-check.ts:66:24)
+HARNESS ERROR Error: 端口 3211 已被进程 58749 占用：先停掉它再跑，否则会连到别的服务上、读数不可信
+    at assertPortsFree (/private/tmp/pl-wt4/system/development/engineering/evidence/2026-12-18_project-layer/api-check.ts:66:24)
 port-guard rc=2（应当是 2：拒跑）
 == api-check ==
 api-check  ws=/tmp/project-layer-verify/ws
@@ -94,17 +95,22 @@ PASS  D5 三个项目之后下一个空号是 004
 PASS  C7 批次刚启动、预检还没做完时切项目→拒绝并点名「正在启动」，本机设置一字不变  |  启动 200｜切换 409 有批次正在启动，等它跑起来或启动失败后再切换项目｜设置没变
 PASS  C7b 窗口里的轮询与跑起来的批次都认启动时那一本（001 的起止章与进度），没跟着切走  |  窗口里轮询读到起止 13–13｜跑起来后 起止 13–13｜已写 12 章
 PASS  C7c 同一段窗口里新建项目：照常建，但不自动切过去，本机设置一字不变  |  启动 200｜新建 200 "switched":false｜设置没变
+PASS  C9 两个启动请求几乎同时到：只有先到的进得来，后到的被拒并点名「正在启动」  |  第一个 200｜第二个 400 流水线任务正在启动，等预检做完再试｜进了的启动 1 个
+PASS  C10 切换请求先到、启动随后到：启动被拒并点名「正在切换项目」，切换照常完成，没有批次在跑  |  切换 200｜启动 400 正在切换项目，等切换完成再启动｜界面当前 002_试写书｜批次读到起止 1–4｜状态 cancelled
+PASS  C11 新建项目的请求先到、启动随后到：新建不自动切过去，批次与界面都在 001 上  |  新建 200 "switched":false｜启动 200｜界面当前 001_空心纪元｜批次读到起止 13–13｜已写 12 章
 PASS  C8 启动被预检拦下后闸要放开：批次没在跑，切换照常通  |  独立盲审与正文执笔指向了同一个模型——判官会跟着…｜之后切换 200
 
 SUMMARY api-check: ALL PASS
-api-check rc=0  通过 59 项  没过 0 项
-== 检测器自证：启动窗口那几条，撤掉修法必须都报出来 ==
-已撤掉修法：busyReason 不再报告 starting（改的是副本里的代码，下次建副本会还原）
+api-check rc=0  通过 62 项  没过 0 项
+== 检测器自证：启动与切换的并发窗口那几条，撤掉修法必须都报出来 ==
+已撤掉修法：启动中／切换中不再被报告，第二个启动也不再被拦（改的是副本里的代码，下次建副本会还原）
 PASS  C7〔撤掉修法〕 批次刚启动、预检还没做完时切项目→拒绝并点名「正在启动」，本机设置一字不变  |  启动 200｜切换 200 （切走了）｜设置被改了
 PASS  C7b〔撤掉修法〕 窗口里的轮询与跑起来的批次都认启动时那一本（001 的起止章与进度），没跟着切走  |  窗口里轮询读到起止 13–13｜跑起来后 起止 1–4｜已写 0 章
 PASS  C7c〔撤掉修法〕 同一段窗口里新建项目：照常建，但不自动切过去，本机设置一字不变  |  启动 400｜新建 200 "switched":true｜设置被改了
+PASS  C9〔撤掉修法〕 两个启动请求几乎同时到：只有先到的进得来，后到的被拒并点名「正在启动」  |  第一个 200｜第二个 200 （也进了）｜进了的启动 2 个
+PASS  C10〔撤掉修法〕 切换请求先到、启动随后到：启动被拒并点名「正在切换项目」，切换照常完成，没有批次在跑  |  切换 200｜启动 200 （也进了）｜界面当前 002_试写书｜批次读到起止 13–13｜状态 running
 
-SUMMARY start-window（撤掉修法后的检测器自证：三条都该报出来，报出来＝PASS）: ALL PASS
+SUMMARY start-window（撤掉修法后的检测器自证：五条都该报出来，报出来＝PASS）: ALL PASS
 start-window --revert-fix rc=0
 == 执行器等价（001 副本上第 13 章全闭环：改动前 vs 当前） ==
 capture（改动前）rc=0  SUMMARY capture: ALL PASS
