@@ -7,7 +7,7 @@
 产出方：规划席。每章动笔前实例化本模板并运行 scripts/check_dispatch.py --config <pipeline_config.json>；检查通过后方可派工。
 本注释块仅供维护模板；出卡时删除本说明注释及其他普通 HTML 注释，但必须保留并填写唯一的 planning-dependencies 机器元数据块。checker 允许该元数据块，两个下游派工闸都依赖它。 元数据中的 artifact_id、chapter、plan_version、fact_dependencies、dependency_audit 必须与 planning_state 对应 artifact 一致；模板中的 false 审计值是 fail-closed 占位；规划席完成真实核对并与 planning_state 对齐后，才可逐项改为 true。不得保留示例占位值。
 尖括号占位填写后删除。**本卡不设翻页钩／开卷钩／钟·期限／B 档情绪事件字段**（2026-12-09 作者裁决退役）：章与章的接口只由本章梗概衔接上一章末状态，不得为「起势」重写上一段；时钟与情绪事件由规划层和验收侧负责，卡面只给故事与不越界约束。出卡后「梗概／出场／红线／执行边界与创作自由」四个必需段必须有实质内容；二级标题允许尾随说明性括注（如「红线（≤4 行）」），但同名段头不得重复。
-红线第 1 行的废名与禁词不手填：出卡后运行 `python3 system/review/prefill_card_constants.py <卡.md> --config <pipeline_config.json>`，由脚本按配置生成并标注配置版本；配置之外的常驻约束（如第 2 行）各占一行。必须先运行该脚本再做审查：`chapter_pipeline.sh start <NN>` 只核对不写入，卡面该行与配置不一致时拒绝派工。
+红线第 1 行的废名与禁词不手填：出卡后运行 `python3 system/review/prefill_card_constants.py <卡.md> --config <pipeline_config.json>`，由脚本按配置生成并标注配置版本；配置之外的常驻约束（如有）各占一行，排在第 1 行之后、「本章专属」之前。必须先运行该脚本再做审查：`chapter_pipeline.sh start <NN>` 只核对不写入，卡面该行与配置不一致时拒绝派工。
 -->
 
 > 规划依据：〈只写指针，一两句：承接上一章末的哪件事→兑现哪条承诺或伏笔→本章推进到哪一步、什么不得提前。可用白话标明本章叙事档位与收尾区别（如「生活岛热络开局＋当场冲突破局，禁夜间独思收尾」），不引入计时术语〉
@@ -25,8 +25,7 @@
 ## 红线（≤4 行）
 
 1. 全书常驻：〈废名旧名清单〉
-2. 无色情描写
-3. 本章专属：〈不提前揭示X／血腥点到为止等〉
+2. 本章专属：〈不提前揭示X／血腥点到为止等〉
 
 ## 执行边界与创作自由
 
