@@ -1,0 +1,10 @@
+# 比对工具自证：改动前的同一份代码（代码快照）拍两次，逐项全同
+compare
+  A=/tmp/project-layer-verify/cap-pre-old-1
+  B=/tmp/project-layer-verify/cap-pre-old-2
+PASS  K1 调用序列相同  |  9 步：arc-calibrate → card-generate → card-self-review → draft-write → draft-rethink → review-blind → fact-summary → object-ledger → state-change
+PASS  K2 每一步提示词：相同，或只差「说好的变化」  |  9 段全同
+PASS  K3 固定输入直调的八份产物：相同，或只差「说好的变化」  |  全同 8 份；只差说好的变化 0 份（无）
+PASS  K4 跑完后副本里的文件清单与内容相同（归一化运行号、时间戳、日期、配置版本戳后）  |  77 个文件；只在改动前=0 只在改动后=0 内容不同=0
+PASS  K5 说好的变化逐条回执  |  本次比对两份产物没有触发任何说好的变化（同一份代码的两次拍摄）
+SUMMARY compare: ALL PASS

@@ -1,0 +1,135 @@
+== 代码 ==
+REPO=/Users/jack/myProject/aiStudio
+9a94505 fix(skills): 补齐 76537d2 所依赖的技能卡模板——卡面去掉「无色情描写」一行
+改动前代码目录＝/tmp/project-layer-verify/base-code
+== tsc ==
+tsc rc=0
+== unit ==
+src/lib/activeProject.test.ts :: # tests 3 # pass 3 # fail 0 
+src/lib/boardLayout.test.ts :: # tests 8 # pass 8 # fail 0 
+src/lib/devBoardLogic.test.ts :: # tests 6 # pass 6 # fail 0 
+src/lib/githubIssues.test.ts :: # tests 2 # pass 2 # fail 0 
+src/lib/pipelineLogic.test.ts :: # tests 32 # pass 32 # fail 0 
+src/lib/projectIdentity.test.ts :: # tests 6 # pass 6 # fail 0 
+src/lib/projectPrompts.test.ts :: # tests 2 # pass 2 # fail 0 
+src/lib/projectRegistry.test.ts :: # tests 6 # pass 6 # fail 0 
+src/lib/projectScaffold.test.ts :: # tests 7 # pass 7 # fail 0 
+src/lib/studioRules.test.ts :: # tests 13 # pass 13 # fail 0 
+src/lib/webWriter.test.ts :: # tests 12 # pass 12 # fail 0 
+src/lib/workspaceParser.test.ts :: # tests 4 # pass 4 # fail 0 
+== workspace-copy ==
+副本已建好：/tmp/project-layer-verify/ws/new（被测）  /tmp/project-layer-verify/ws/base（对照）
+== api-check ==
+api-check  ws=/tmp/project-layer-verify/ws
+代码：被测＝当前工作区；对照＝/tmp/project-layer-verify/ws/base
+
+== A. 001 的接口读数（对照＝改动前代码）==
+PASS  A1 人物档案：每张卡带回自己的路径  |  projects/001_空心纪元/characters/阿蔓.md
+PASS  A2 人物档案：分层标签只去掉本书地名  |  核心 · 在场
+PASS  A2b 人物档案：其余读数与改动前逐字相同  |  8 张
+PASS  A3 逐章审阅：「来源」按卷名现拼，与改动前同文
+PASS  A4 逐章审阅：「状态」由写死日期改为该章文件的落盘日期  |  2026-12-12 重塑基线 → 2026-12-19 落盘
+PASS  A5 逐章审阅：提示语去掉本书历史说法
+PASS  A6 逐章审阅：其余读数与改动前逐字相同  |  12 章
+PASS  A7 工作台章节列表与改动前逐字相同
+PASS  A8 第 12 章详情（卡与正文路径、内容）与改动前逐字相同  |  projects/001_空心纪元/outline/章节卡/第12章.md
+PASS  A9 拍点与改动前逐字相同  |  16 拍
+PASS  A10 幕间巡检：与改动前只差说好的那一处（第 2 问去掉本书道具示例）  |  破局多样：主角团是不是连续靠同一把钥匙破局，还是交错动用了肉搏、诈唬、人情与代价换时间？
+PASS  A10b 自证：改动前有那句示例、现在没有，且五问数目不变
+PASS  A11 项目权威文档读得到，内容与改动前逐字相同
+PASS  A12 文档清单：前六份项目文档的路径与顺序同改动前  |  projects/001_空心纪元/outline/第一卷规划.md
+PASS  A13 文档清单：系统文档与任务票部分逐字相同  |  4 条
+PASS  A14 文档清单：标题只带卷名、简介不带本书内容  |  第一卷的拍点蓝图，工作台出卡的直接依据
+PASS  A15 总览：书名、编号、类型、项目配置、状态声明、各项计数与改动前逐字相同；年代只差说好的那一个「约」字  |  《空心纪元》｜女频 · 科幻末世 · 悬疑推理 · 群像无 CP｜2526 年
+PASS  A16 总览：新增的项目路径字段按 001 的配置派生  |  projects/001_空心纪元/manuscript/第一卷
+PASS  A16b 总览：初始化卡用的本书信息按 001 备齐（书名、卷名、年代、人物档案目录、世界观读单、视角人物表、世界观一句话）  |  空心纪元｜2526 年：世界还在运行，但已经空了——五百年…
+PASS  A16c 流水线配置接口：配置、进度、运行状态、模型标签与改动前逐字相同（路径改由当前项目派生后读数不变）  |  起止 13–13｜已写 12 章
+PASS  A17 想法池与改动前逐字相同
+PASS  A18 开发面板读的是同一个项目的任务表  |  tasks=4
+
+== B. 项目发现、新建与切换 ==
+PASS  B0 起步时本机没有「当前项目」设置
+PASS  B1 只有一个项目时自动认它，并说明是怎么定的  |  本机还没设置当前项目，已自动改用唯一项目
+PASS  B1b 检测器自证：整树哈希随内容变，删掉探针后复原
+PASS  D1 书名为空→拒绝并点名，projects/ 一字不变  |  书名不能为空
+PASS  D2 书名含不能做目录名的字符→拒绝并点名，projects/ 一字不变  |  书名含有不能用于目录名的字符
+PASS  B2 新建：自动取下一个空号 002，铺齐 19 份文件，建好即切过去  |  200 {"ok":true,"projectDir":"002_试写书","files":19,"switched":true,"projects":[{"dir":"001_空心纪元","code":"001","title":"空心纪元"},{"dir":"002_试写书","code":"002",
+PASS  B3 新项目的配置带着自己的编号、类型、年代与标准目录
+PASS  B3b 新项目的九个空目录都在  |  characters、worldbuilding、outline/章节卡、outline/keywords、manuscript/第一卷、ledger/review_records、ledger/runs、ledger/state_changes、ledger/emergence_assessments
+PASS  B3c 作者红线文件与系统模板逐字节相同
+PASS  B3d 项目索引（projects/README.md）跟上了新项目
+PASS  B4 两个项目，当前是新项目，下一个空号是 003
+PASS  B4a 全新项目的流水线默认从第 1 章写起（之前没有正文时写死从第 12 章），读配置不落任何文件  |  起止 1–4｜该写第 1 章
+PASS  D3 同一本书建两次（不带编号）→拒绝并点出已有的那个，不被自动换号，projects/ 一字不变  |  已有同名项目：002_试写书
+PASS  D3b 编号已被占用（哪怕换了书名）→拒绝并点出占号的项目，projects/ 一字不变  |  编号已被占用：002_试写书
+PASS  D3c 书名首尾带空格也算重名→拒绝，projects/ 一字不变  |  已有同名项目：002_试写书
+PASS  D3d 盘上有同名目录但不是在册项目→拒绝并点名，不往上盖文件  |  项目目录已存在：009_残缺的书
+PASS  D3e 探针目录撤掉后 projects/ 回到打拒绝用例前的样子
+PASS  B5 切回 001：接口认了、设置更新，总览读数复原（只差「当前项目说明」）
+PASS  B6 再切到新项目：总览读的是新项目  |  《试写书》｜
+PASS  B6b 新项目的初始化卡信息：书名、年代、目录都是它自己的；没有人物、世界观还只有指引，就是空——不拿 001 的内容顶  |  {"book":{"title":"试写书","volumeName":"第一卷","genre":"古风玄幻","era":"大衍年间","volumePlanRel":"outline/第一卷规划.md"},"charactersDirRel":"projects/002_试写书/characters","worldRel":"projects/002_试写书/worldbuilding/世界观.md","povNames":[],"worldAnchorLine":""}
+PASS  B7 人物、章节、拍点读的都是新项目（空项目就是空）
+PASS  B8 文档清单前六份指向新项目  |  projects/002_试写书/outline/第一卷规划.md
+PASS  B9 新项目的状态声明读得到，书名已填
+PASS  B10 切回 001：各接口读数复原
+
+== C. 拒绝路径 ==
+PASS  C1 切到不存在的项目→拒绝并点名，设置不变  |  要切换到的项目不存在：nope
+PASS  C2 缺项目目录名→拒绝，设置不变  |  缺少项目目录名
+PASS  C0 对照：批次确实在跑（停在等待网页交稿）  |  等待网页交稿：第 13 章 · 生成章节卡
+PASS  C3 批次在跑时切换→拒绝并说明原因，本机设置一字不变  |  有批次正在跑，先停止再切换项目
+PASS  C4 被拒后当前项目仍是 001
+PASS  D4 批次在跑时新建照常建（不碰在跑的项目），但不自动切过去  |  200 switched=false
+PASS  C6 批次在跑时手改本机设置指向别的书：流水线不换书，设置文件原样复原  |  起止 13–13｜已写 12 章｜状态 running
+PASS  C5 批次停了以后切换就通了
+PASS  D5 三个项目之后下一个空号是 004
+
+SUMMARY api-check: ALL PASS
+api-check rc=0  通过 55 项
+== 执行器等价（001 副本上第 13 章全闭环：改动前 vs 当前）==
+capture（改动前）rc=0  SUMMARY capture: ALL PASS
+capture（当前）rc=0  SUMMARY capture: ALL PASS
+compare
+  A=/tmp/project-layer-verify/cap-base
+  B=/tmp/project-layer-verify/cap-now
+PASS  K1 调用序列相同  |  9 步：arc-calibrate → card-generate → card-self-review → draft-write → draft-rethink → review-blind → fact-summary → object-ledger → state-change
+PASS  K2 每一步提示词：相同，或只差「说好的变化」  |  只差说好的变化的步骤：arc-calibrate、card-generate、draft-rethink
+PASS  K3 固定输入直调的八份产物：相同，或只差「说好的变化」  |  全同 4 份；只差说好的变化 4 份（arc-questions、chapter-card-from-beats、chapter-card-no-beats、stage-steps）
+PASS  K4 跑完后副本里的文件清单与内容相同（归一化运行号、时间戳、日期、配置版本戳后）  |  77 个文件；只在改动前=0 只在改动后=0 内容不同=0
+PASS  K5 说好的变化逐条回执  |      类型口径改读项目配置：命中 1 处
+    幕间五问去掉本书道具示例：命中 2 处
+    视角示例不点本书人物：命中 2 处
+    物件去向示例不点本书物件：命中 1 处
+    写后反省去掉本书道具：命中 1 处
+    初始化卡：人物、红线、世界观锚点、资料指针改从项目取：命中 2 处
+    步骤表第 9 行不写死卷名：命中 2 处
+    步骤表第 26 行不写死卷目录：命中 1 处
+SUMMARY compare: ALL PASS
+compare rc=0
+== 第二本书（流水线跟当前项目走：同一份资料放到 002 名下跑；全新项目点启动）==
+--- same-data (rc=0) ---
+第二本书的资料已改到它自己名下：改写 21 个文件
+scenario=same-data 沙盘=/tmp/project-layer-verify/sb-second 对照=/tmp/project-layer-verify/cap-now
+PASS  N1 第 13 章在 002 名下全闭环跑完  |  终态=completed 章节=done 证据=PASS
+PASS  N2 新产物都落在 002 的目录下  |  4/4 份产物＋审稿记录＋证据包
+PASS  N3 001 一字未动（跑前跑后整目录指纹相同，也没有多出第 13 章的文件）  |  指纹相同
+PASS  N4 002 确实被写了（整目录指纹变了）
+PASS  N5 每段提示词与 001 名下那一跑只差书名与路径（《空心纪元》→《试跑书》、001_空心纪元→002_试跑书）  |  9 段里 8 段换了书名或路径（arc-calibrate、card-generate、card-self-review、draft-write、draft-rethink、review-blind、fact-summary、state-change），其余逐字相同
+PASS  N6 提到书名的提示词说的都是《试跑书》，没有一处还叫《空心纪元》  |  提到书名：arc-calibrate、card-generate、draft-write、review-blind、fact-summary、state-change
+PASS  N7 审稿记录与卡登记里的路径是 002 自己的（项目内相对路径）  |  manuscript/第一卷/第13章.md｜outline/章节卡/第13章.md｜outline/第一卷规划.md 拍 12
+PASS  N8 设置拨到哪本书，流水线就读谁的配置  |  001→起止 7–8；002→起止 13–13
+PASS  N9 读配置不改任何文件
+SUMMARY same-data: ALL PASS
+--- fresh (rc=0) ---
+第二本书的资料已改到它自己名下：改写 21 个文件
+scenario=fresh 沙盘=/tmp/project-layer-verify/sb-second
+PASS  F1 全新项目没有运行配置时默认从第 1 章写起  |  起止 1–4
+PASS  F2 进度：一章没写，该写的是第 1 章  |  已写 0 章，下一章 1
+PASS  F3 默认配置点启动被预检拦下并说明原因（判官≠写手是硬规矩），拦下后项目里一个文件都没多  |  独立盲审与正文执笔指向了同一个模型——判官会跟着写手走眼。请在写作方案里给「独立读者三问盲审」换一份不同供应商或不同模型
+PASS  F4 配好模型后起跑：这一批在 003 自己的目录下跑到卡检，被拦停待复核（模型给的是空卡）  |  终态=paused｜第 01 章卡检未过（dispatch=3, deps=2, keywords=0, cast=0（出场段未点名任何在册人物（写手档案将走兜底，只记不拦））），
+PASS  F5 这一批落下的文件都在 003 自己的目录下  |  ledger/studio_runner_config.json、outline/章节卡/第01章.md、outline/keywords/第01章.txt、ledger/planning_state.json
+PASS  F6 001、002 一字未动
+PASS  F7 出卡提示词说的是这本书：书名、人物档案目录都是 003 的  |  你现在是小说规划师（novel-chapter-planner），请为《空白菜》第 01 章产出标准 Markdown 
+PASS  F8 提示词里没有提到别的项目  |  2 段提示词
+PASS  F9 本机设置没被流水线改写（仍指向 003）
+SUMMARY fresh: ALL PASS

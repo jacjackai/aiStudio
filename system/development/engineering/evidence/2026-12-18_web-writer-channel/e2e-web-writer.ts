@@ -66,6 +66,19 @@ function setup(): { raw: any; prof: any } {
   fs.cpSync(PROJECT_SRC, PROJ, { recursive: true });
   fs.rmSync(`${PROJ}/.history`, { recursive: true, force: true });
   fs.cpSync(REVIEW_SRC, `${SB}/system/review`, { recursive: true });
+  // 执行器出卡时按仓库相对路径读技能卡模板、规划师条款、作者红线默认模板与契约件（2026-12-18 起）：
+  // 沙箱不带齐，启动预检就按 CARD_SKILL_SOURCE_MISSING 拦停。系统件取自 WW_SYSTEM_SRC（默认与被测代码同根）。
+  const SYSTEM_SRC = process.env.WW_SYSTEM_SRC ?? CODE;
+  for (const rel of [
+    'system/skills/novel-chapter-planner/SKILL.md',
+    'system/skills/novel-chapter-collab/templates/dispatch-sheet.md',
+    'system/templates/author_redlines.default.md',
+  ]) {
+    if (!fs.existsSync(`${SYSTEM_SRC}/${rel}`)) throw new Error(`沙箱要带的文件不存在：${SYSTEM_SRC}/${rel}`);
+    fs.mkdirSync(npath.dirname(`${SB}/${rel}`), { recursive: true });
+    fs.copyFileSync(`${SYSTEM_SRC}/${rel}`, `${SB}/${rel}`);
+  }
+  fs.cpSync(`${SYSTEM_SRC}/system/contracts`, `${SB}/system/contracts`, { recursive: true });
   const raw = JSON.parse(fs.readFileSync(CF, 'utf-8'));
   raw.startChapter = 13; raw.endChapter = 13; raw.mode = 'full'; raw.workMode = 'standalone'; raw.recardChapter = 0;
   const prof = raw.writingProfiles.find((p: any) => p.id === raw.activeWritingProfileId);

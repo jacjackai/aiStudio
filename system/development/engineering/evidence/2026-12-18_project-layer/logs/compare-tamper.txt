@@ -1,0 +1,31 @@
+# 比对工具的反向自证：三份故意篡改的产物都必须被抓住（A＝改动前基线）
+
+== 篡改 t1 ==
+# 盲审提示词里多改一个字（不在说好的变化里）
+PASS  K1 调用序列相同  |  9 步：arc-calibrate → card-generate → card-self-review → draft-write → draft-rethink → review-blind → fact-summary → object-ledger → state-change
+FAIL  K2 每一步提示词：相同，或只差「说好的变化」  |  多出的不同：review-blind：第 45 字起不同：A「，审读《空心纪元》第 13 章正文，完成三项核查：
+PASS  K3 固定输入直调的八份产物：相同，或只差「说好的变化」  |  全同 4 份；只差说好的变化 4 份（arc-questions、chapter-card-from-beats、chapter-card-no-beats、stage-steps）
+PASS  K4 跑完后副本里的文件清单与内容相同（归一化运行号、时间戳、日期、配置版本戳后）  |  77 个文件；只在改动前=0 只在改动后=0 内容不同=0
+PASS  K5 说好的变化逐条回执  |      类型口径改读项目配置：命中 1 处
+SUMMARY compare: 1 FAIL
+rc=1
+
+== 篡改 t3 ==
+# 初始化卡里把一行必有的内容改掉
+PASS  K1 调用序列相同  |  9 步：arc-calibrate → card-generate → card-self-review → draft-write → draft-rethink → review-blind → fact-summary → object-ledger → state-change
+PASS  K2 每一步提示词：相同，或只差「说好的变化」  |  只差说好的变化的步骤：arc-calibrate、card-generate、draft-rethink
+FAIL  K3 固定输入直调的八份产物：相同，或只差「说好的变化」  |  多出的不同：chapter-card-no-beats：第 688 字起不同：A「请按实际拍点增补或调整在场人物）。
+PASS  K4 跑完后副本里的文件清单与内容相同（归一化运行号、时间戳、日期、配置版本戳后）  |  77 个文件；只在改动前=0 只在改动后=0 内容不同=0
+PASS  K5 说好的变化逐条回执  |      类型口径改读项目配置：命中 1 处
+SUMMARY compare: 1 FAIL
+rc=1
+
+== 篡改 t4 ==
+# 把幕间提示词整体改回旧写法（那条说好的变化就没发生）
+PASS  K1 调用序列相同  |  9 步：arc-calibrate → card-generate → card-self-review → draft-write → draft-rethink → review-blind → fact-summary → object-ledger → state-change
+PASS  K2 每一步提示词：相同，或只差「说好的变化」  |  只差说好的变化的步骤：card-generate、draft-rethink
+PASS  K3 固定输入直调的八份产物：相同，或只差「说好的变化」  |  全同 4 份；只差说好的变化 4 份（arc-questions、chapter-card-from-beats、chapter-card-no-beats、stage-steps）
+PASS  K4 跑完后副本里的文件清单与内容相同（归一化运行号、时间戳、日期、配置版本戳后）  |  77 个文件；只在改动前=0 只在改动后=0 内容不同=0
+FAIL  K5 说好的变化逐条回执  |      视角示例不点本书人物：命中 2 处
+SUMMARY compare: 1 FAIL
+rc=1
