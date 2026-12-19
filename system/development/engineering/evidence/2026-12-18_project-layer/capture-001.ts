@@ -5,8 +5,12 @@
 // 场景（第一个参数）：
 //   capture  在 001 副本上跑完第 13 章全闭环（幕间校准→出卡→…→台账），记下调用序列、每一步提示词原文、
 //            跑完后副本里每个文件的内容哈希；另用固定输入直接调四段只在失败路径才会出现的拼装函数与初始化卡
-//   compare  比对两份 capture 产物（改动前 vs 改动后）：capture <A 目录> <B 目录>
-//            差异只许是下面 DECLARED 里逐条写明的「说好的变化」：声明了却没发生＝不过，多出一处不同＝不过
+//   compare  比对两份 capture 产物（改动前 vs 改动后）：compare <A 目录> <B 目录>
+//            差异只许是下面 DECLARED 里逐条写明的「说好的变化」：声明了却没发生＝不过，多出一处不同＝不过；
+//            说好的变化一条都没发生也＝不过（按「步骤＋编号」逐条核对，不按原因聚合）
+//            带上 --same-code＝自证：两份是同一份代码拍的，K1–K4 必须全过，且不该有任何一条说好的变化发生
+//   tamper   检测器自证：拿 B 产物逐个做五种手脚（多改一字／抽掉必有行／改回一处旧写法／撤回全部变化／同原因只实现一半），
+//            每种都必须被 compare 抓住：tamper <A 目录> <B 目录>
 //
 // 环境变量：PL_CODE_ROOT（执行器代码所在目录，默认本仓库——拍「改动前」基线时指向代码快照目录）、
 //          PL_PROJECT_SRC（001 源目录，默认本仓库的 001）、PL_SYSTEM_SRC（机检脚本与技能文件所在仓库，默认本仓库）、
@@ -54,17 +58,18 @@ const normalize = (text: string): string =>
     });
 
 // 「说好的变化」：001 的提示词里，本书专名换成「读项目」之后原文这几处必然不同。比对时按原文替换逐条核对。
-const DECLARED_TEXT: Array<{ step: string; from: string; to: string; why: string }> = [
-  { step: 'arc-calibrate', from: '你现在担任长篇科幻悬疑小说《空心纪元》的', to: '你现在担任小说《空心纪元》（女频 · 科幻末世 · 悬疑推理 · 群像无 CP）的', why: '类型口径改读项目配置' },
-  { step: 'arc-calibrate', from: '（如技术插屏读数）', to: '', why: '幕间五问去掉本书道具示例' },
-  { step: 'arc-questions', from: '（如技术插屏读数）', to: '', why: '幕间五问去掉本书道具示例' },
-  { step: 'card-generate', from: '（场1 孙可可／场2 宋也）', to: '（场1 人物甲／场2 人物乙）', why: '视角示例不点本书人物' },
-  { step: 'card-generate', from: '（例如「孙可可——主角视角，…」；', to: '（例如「人物名——主角视角，…」；', why: '视角示例不点本书人物' },
-  { step: 'card-generate', from: '（如「黄铜扳手随老人下葬」）；', to: '（如用一句话交代「某件关键物件本章落到谁手里、是留是弃」）；', why: '物件去向示例不点本书物件' },
-  { step: 'draft-rethink', from: '同一人＋同套读屏仪破局', to: '同一人＋同一套手段破局', why: '写后反省去掉本书道具' },
-  { step: 'stage-steps', from: '"title": "第一卷规划定位当前拍与下一拍"', to: '"title": "卷规划定位当前拍与下一拍"', why: '步骤表第 9 行不写死卷名' },
-  { step: 'stage-steps', from: '"detail": "读取第一卷规划并定位拍点"', to: '"detail": "读取卷规划并定位拍点"', why: '步骤表第 9 行不写死卷名' },
-  { step: 'stage-steps', from: '"detail": "落盘 manuscript/第一卷/第NN章.md"', to: '"detail": "落盘正文目录/第NN章.md"', why: '步骤表第 26 行不写死卷目录' },
+// 每条带唯一编号：核对按「步骤＋编号」逐条算，不按原因聚合——同一个原因下写了几条，就得几条都发生。
+const DECLARED_TEXT: Array<{ id: string; step: string; from: string; to: string; why: string }> = [
+  { id: 'arc-1', step: 'arc-calibrate', from: '你现在担任长篇科幻悬疑小说《空心纪元》的', to: '你现在担任小说《空心纪元》（女频 · 科幻末世 · 悬疑推理 · 群像无 CP）的', why: '类型口径改读项目配置' },
+  { id: 'arc-2', step: 'arc-calibrate', from: '（如技术插屏读数）', to: '', why: '幕间五问去掉本书道具示例' },
+  { id: 'arcq-1', step: 'arc-questions', from: '（如技术插屏读数）', to: '', why: '幕间五问去掉本书道具示例' },
+  { id: 'card-1', step: 'card-generate', from: '（场1 孙可可／场2 宋也）', to: '（场1 人物甲／场2 人物乙）', why: '视角示例不点本书人物' },
+  { id: 'card-2', step: 'card-generate', from: '（例如「孙可可——主角视角，…」；', to: '（例如「人物名——主角视角，…」；', why: '视角示例不点本书人物' },
+  { id: 'card-3', step: 'card-generate', from: '（如「黄铜扳手随老人下葬」）；', to: '（如用一句话交代「某件关键物件本章落到谁手里、是留是弃」）；', why: '物件去向示例不点本书物件' },
+  { id: 'rethink-1', step: 'draft-rethink', from: '同一人＋同套读屏仪破局', to: '同一人＋同一套手段破局', why: '写后反省去掉本书道具' },
+  { id: 'steps-1', step: 'stage-steps', from: '"title": "第一卷规划定位当前拍与下一拍"', to: '"title": "卷规划定位当前拍与下一拍"', why: '步骤表第 9 行不写死卷名' },
+  { id: 'steps-2', step: 'stage-steps', from: '"detail": "读取第一卷规划并定位拍点"', to: '"detail": "读取卷规划并定位拍点"', why: '步骤表第 9 行不写死卷名' },
+  { id: 'steps-3', step: 'stage-steps', from: '"detail": "落盘 manuscript/第一卷/第NN章.md"', to: '"detail": "落盘正文目录/第NN章.md"', why: '步骤表第 26 行不写死卷目录' },
 ];
 // 初始化卡整张改了内容（人物、红线、世界观锚点都从项目取），没法按句替换核对——改成核对「必须有的」与「不许有的」
 const INIT_CARD_MUST_HAVE = [
@@ -78,6 +83,9 @@ const INIT_CARD_MUST_HAVE = [
   '- 勿引旧版＝严禁沿用已废弃的旧设定、旧版线索与退役废名',
 ];
 const INIT_CARD_MUST_NOT = /梅姨——红砖院|」：四百年预制公寓|未知索引|旧场子|2526 年「空而不毁」/;
+// 初始化卡这条变化在逐条核对里单列一条（编号固定），核对的就是上面「必须有的」与「不许有的」
+const INIT_CARD_ID = 'init-card';
+const INIT_CARD_WHY = '初始化卡：人物、红线、世界观锚点、资料指针改从项目取';
 // 跑完后文件清单里允许不同的文件及原因（001 迁移改了配置文件；第 3 轮代码本身不该让任何文件不同）
 const DECLARED_FILES: Array<{ path: string; why: string }> = [
   { path: 'ledger/pipeline_config.json', why: '001 迁移：配置补「类型、年代」两个键' },
@@ -294,15 +302,12 @@ async function capture(): Promise<void> {
   console.log(`SUMMARY capture: ${fails === 0 ? 'ALL PASS' : `${fails} FAIL`}`);
 }
 
-// 把 A 的原文按「说好的变化」替换一遍；返回替换后的文本与逐条命中情况
-function applyDeclared(text: string, step: string): { text: string; hits: Array<{ why: string; hit: boolean }> } {
-  const hits: Array<{ why: string; hit: boolean }> = [];
-  for (const d of DECLARED_TEXT.filter((x) => x.step === step)) {
-    const hit = text.includes(d.from);
-    hits.push({ why: d.why, hit });
-    if (hit) text = text.split(d.from).join(d.to);
+// 把 A 的原文按「说好的变化」替换一遍，返回替换后的文本
+function applyDeclared(text: string, step: string): string {
+  for (const d of DECLARED_TEXT) {
+    if (d.step === step && text.includes(d.from)) text = text.split(d.from).join(d.to);
   }
-  return { text, hits };
+  return text;
 }
 const firstDiff = (a: string, b: string): string => {
   let i = 0;
@@ -310,22 +315,38 @@ const firstDiff = (a: string, b: string): string => {
   return `第 ${i} 字起不同：A「${a.slice(Math.max(0, i - 20), i + 60)}」 B「${b.slice(Math.max(0, i - 20), i + 60)}」`;
 };
 
-function compare(): void {
-  const [dirA, dirB] = [process.argv[3], process.argv[4]];
-  if (!dirA || !dirB) throw new Error('用法：compare <改动前产物目录> <改动后产物目录>');
+interface CompareOutcome {
+  lines: string[];
+  fails: number;
+  failed: string[]; // 没过的核对编号（K1…K5）
+  happened: string[]; // 已发生的说好的变化（步骤#编号）
+  missing: string[]; // 声明了却没发生的（步骤#编号 原因）
+}
+
+// 比对两份 capture 产物：A＝改动前，B＝改动后。
+//   默认（改动前 vs 改动后）：差异只许是说好的变化，而且说好的变化必须真的发生——本次采集触及的步骤上，
+//     凡 A 的原文里有旧写法的条目，B 都得改到位；一条都没发生也算不过（写手席 #14 P1-2：把改动全撤回、两份全同时，
+//     旧版会按「同一份代码的两次拍摄」放过）。
+//   sameCode=true（自证，命令行带 --same-code）：两份是同一份代码拍的——K1–K4 必须全过，且不该有任何一条说好的变化发生。
+function compareDirs(dirA: string, dirB: string, sameCode: boolean): CompareOutcome {
+  const out: CompareOutcome = { lines: [], fails: 0, failed: [], happened: [], missing: [] };
+  const rec = (code: string, name: string, ok: boolean, detail = ''): void => {
+    if (!ok) {
+      out.fails += 1;
+      out.failed.push(code);
+    }
+    out.lines.push(`${ok ? 'PASS' : 'FAIL'}  ${code} ${name}${detail ? `  |  ${detail}` : ''}`);
+  };
   const read = (p: string): string | null => (fs.existsSync(p) ? fs.readFileSync(p, 'utf-8') : null);
   const json = <T,>(p: string): T | null => { const t = read(p); return t ? (JSON.parse(t) as T) : null; };
-  console.log(`compare\n  A=${dirA}\n  B=${dirB}`);
-  const declaredHit = new Map<string, number>(); // why → 命中次数
-  const noteHits = (hits: Array<{ why: string; hit: boolean }>): void => {
-    for (const h of hits) if (h.hit) declaredHit.set(h.why, (declaredHit.get(h.why) ?? 0) + 1);
-  };
+  out.lines.push(`compare${sameCode ? '（同一份代码两次拍摄）' : ''}\n  A=${dirA}\n  B=${dirB}`);
 
   const callsA = json<any[]>(`${dirA}/calls.json`) ?? [];
   const callsB = json<any[]>(`${dirB}/calls.json`) ?? [];
-  rec('K1 调用序列相同', JSON.stringify(callsA.map((c) => c.kind)) === JSON.stringify(callsB.map((c) => c.kind)),
-    `${callsA.length} 步：${callsA.map((c) => c.kind).join(' → ')}`);
   const kindsSame = JSON.stringify(callsA.map((c) => c.kind)) === JSON.stringify(callsB.map((c) => c.kind));
+  rec('K1', '调用序列相同', kindsSame, `${callsA.length} 步：${callsA.map((c) => c.kind).join(' → ')}`);
+  // 每一步的两份提示词（归一化后），留给 K5 逐条核对
+  const pairs: Array<{ step: string; a: string; b: string }> = [];
   const promptDiffs: string[] = [];
   const declaredSteps: string[] = [];
   if (kindsSame) {
@@ -334,14 +355,15 @@ function compare(): void {
       const a = read(`${dirA}/prompts/${String(i + 1).padStart(2, '0')}-${kind}.txt`);
       const b = read(`${dirB}/prompts/${String(i + 1).padStart(2, '0')}-${callsB[i].kind}.txt`);
       if (a === null || b === null) { promptDiffs.push(`${kind}（缺产物）`); continue; }
-      if (normalize(a) === normalize(b)) continue;
-      const applied = applyDeclared(normalize(a), kind);
-      noteHits(applied.hits);
-      if (applied.text === normalize(b)) declaredSteps.push(kind);
-      else promptDiffs.push(`${kind}：${firstDiff(applied.text, normalize(b))}`);
+      const na = normalize(a);
+      const nb = normalize(b);
+      pairs.push({ step: kind, a: na, b: nb });
+      if (na === nb) continue;
+      if (applyDeclared(na, kind) === nb) declaredSteps.push(kind);
+      else promptDiffs.push(`${kind}：${firstDiff(applyDeclared(na, kind), nb)}`);
     }
   }
-  rec('K2 每一步提示词：相同，或只差「说好的变化」', kindsSame && promptDiffs.length === 0,
+  rec('K2', '每一步提示词：相同，或只差「说好的变化」', kindsSame && promptDiffs.length === 0,
     (promptDiffs.length ? `多出的不同：${promptDiffs.join('；')}\n    ` : '') +
     (declaredSteps.length ? `只差说好的变化的步骤：${declaredSteps.join('、')}` : `${callsA.length} 段全同`));
 
@@ -349,24 +371,22 @@ function compare(): void {
   const declaredDirect: string[] = [];
   const badDirect: string[] = [];
   const directA = fs.existsSync(`${dirA}/prompts-direct`) ? fs.readdirSync(`${dirA}/prompts-direct`).sort() : [];
+  const cardOk = (text: string): boolean => INIT_CARD_MUST_HAVE.every((s) => text.includes(s)) && !INIT_CARD_MUST_NOT.test(text);
   for (const f of directA) {
     const name = f.replace(/\.txt$/, '');
     const a = read(`${dirA}/prompts-direct/${f}`);
     const b = read(`${dirB}/prompts-direct/${f}`);
     if (a === null || b === null) { badDirect.push(`${name}（缺产物）`); continue; }
-    if (normalize(a) === normalize(b)) { sameDirect.push(name); continue; }
-    const applied = applyDeclared(normalize(a), name);
-    noteHits(applied.hits);
-    if (applied.text === normalize(b)) { declaredDirect.push(name); continue; }
+    const na = normalize(a);
+    const nb = normalize(b);
+    pairs.push({ step: name, a: na, b: nb });
+    if (na === nb) { sameDirect.push(name); continue; }
+    if (applyDeclared(na, name) === nb) { declaredDirect.push(name); continue; }
     // 初始化卡：整张改了内容，核对「必须有的」与「不许有的」
-    if (name.startsWith('chapter-card-') && INIT_CARD_MUST_HAVE.every((s) => b.includes(s)) && !INIT_CARD_MUST_NOT.test(b)) {
-      declaredHit.set('初始化卡：人物、红线、世界观锚点、资料指针改从项目取', (declaredHit.get('初始化卡：人物、红线、世界观锚点、资料指针改从项目取') ?? 0) + 1);
-      declaredDirect.push(name);
-      continue;
-    }
-    badDirect.push(`${name}：${firstDiff(applied.text, normalize(b))}`);
+    if (name.startsWith('chapter-card-') && cardOk(nb)) { declaredDirect.push(name); continue; }
+    badDirect.push(`${name}：${firstDiff(applyDeclared(na, name), nb)}`);
   }
-  rec('K3 固定输入直调的八份产物：相同，或只差「说好的变化」', directA.length === 8 && badDirect.length === 0,
+  rec('K3', '固定输入直调的八份产物：相同，或只差「说好的变化」', directA.length === 8 && badDirect.length === 0,
     directA.length !== 8 ? `A 目录产物数=${directA.length}` :
       badDirect.length ? `多出的不同：${badDirect.join('；')}` :
         `全同 ${sameDirect.length} 份；只差说好的变化 ${declaredDirect.length} 份（${declaredDirect.join('、') || '无'}）`);
@@ -379,26 +399,125 @@ function compare(): void {
   const onlyB = manB.filter((m) => !mapA.has(m.path)).map((m) => m.path);
   const changed = manA.filter((m) => mapB.has(m.path) && mapB.get(m.path) !== m.sha256).map((m) => m.path);
   const undeclared = changed.filter((p) => !DECLARED_FILES.some((d) => d.path === p));
-  rec('K4 跑完后副本里的文件清单与内容相同（归一化运行号、时间戳、日期、配置版本戳后）',
+  rec('K4', '跑完后副本里的文件清单与内容相同（归一化运行号、时间戳、日期、配置版本戳后）',
     manA.length > 0 && onlyA.length === 0 && onlyB.length === 0 && undeclared.length === 0,
     `${manA.length} 个文件；只在改动前=${onlyA.length} 只在改动后=${onlyB.length} 内容不同=${changed.length}` +
     (changed.length ? `\n    内容不同：${changed.map((p) => `${p}${DECLARED_FILES.some((d) => d.path === p) ? '（说好的变化：' + DECLARED_FILES.find((d) => d.path === p)?.why + '）' : ''}`).join('、')}` : '') +
     (onlyA.length || onlyB.length ? `\n    只在改动前：${onlyA.join('、')}\n    只在改动后：${onlyB.join('、')}` : ''));
 
-  // 说好的变化逐条回执：触发过的那几条必须全部命中（声明了却没发生＝清单不实）
-  const hitWhys = new Set(declaredHit.keys());
-  const byWhy = new Map<string, number>();
-  for (const d of DECLARED_TEXT) byWhy.set(d.why, (byWhy.get(d.why) ?? 0) + 1);
-  const touchedKinds = new Set([...callsA.map((c) => c.kind), ...directA.map((f) => f.replace(/\.txt$/, ''))]);
-  const expectedWhys = [...new Set(DECLARED_TEXT.filter((d) => touchedKinds.has(d.step)).map((d) => d.why))];
-  const anyDeclared = hitWhys.size > 0;
-  const missing = anyDeclared ? expectedWhys.filter((w) => !hitWhys.has(w)) : [];
-  const lines = [...declaredHit.entries()].map(([why, n]) => `    ${why}：命中 ${n} 处`);
-  rec('K5 说好的变化逐条回执', !anyDeclared || missing.length === 0,
-    anyDeclared ? `${lines.join('\n')}${missing.length ? `\n    声明了却没发生：${missing.join('、')}` : ''}` : '本次比对两份产物没有触发任何说好的变化（同一份代码的两次拍摄）');
-  console.log(`SUMMARY compare: ${fails === 0 ? 'ALL PASS' : `${fails} FAIL`}`);
+  // K5 逐条核对（按「步骤＋编号」，不按原因聚合）：一条声明「发生了」＝A 的原文里有旧写法，B 里旧写法没了、新写法在
+  // （只是删掉旧写法的条目，只看前一半）。A 里没有旧写法的条目与本次采集无关，不计。
+  // 某一步两份全同时 K2 看不出任何问题，这一条声明有没有做，只有这里说得清。
+  const key = (step: string, id: string): string => `${step}#${id}`;
+  const report: string[] = [];
+  let applicable = 0;
+  for (const { step, a, b } of pairs) {
+    for (const d of DECLARED_TEXT) {
+      if (d.step !== step || !a.includes(d.from)) continue;
+      applicable += 1;
+      const happened = !b.includes(d.from) && (d.to === '' || b.includes(d.to));
+      if (happened) {
+        out.happened.push(key(step, d.id));
+        report.push(`    ${key(step, d.id)} ${d.why}：已发生`);
+      } else {
+        out.missing.push(`${key(step, d.id)} ${d.why}`);
+      }
+    }
+    if (step.startsWith('chapter-card-')) {
+      applicable += 1;
+      if (a !== b && cardOk(b)) {
+        out.happened.push(key(step, INIT_CARD_ID));
+        report.push(`    ${key(step, INIT_CARD_ID)} ${INIT_CARD_WHY}：已发生`);
+      } else {
+        out.missing.push(`${key(step, INIT_CARD_ID)} ${INIT_CARD_WHY}`);
+      }
+    }
+  }
+  if (sameCode) {
+    rec('K5', '同一份代码两次拍摄：不该有任何说好的变化发生', out.happened.length === 0,
+      out.happened.length ? `却发生了：${out.happened.join('、')}` : '一条都没发生（应当如此）');
+  } else {
+    rec('K5', '说好的变化逐条回执：按「步骤＋编号」核对，触及的每一条都得发生（一条都没发生也算不过）',
+      applicable > 0 && out.missing.length === 0 && out.happened.length > 0,
+      `${report.join('\n')}${out.missing.length ? `\n    声明了却没发生：${out.missing.join('；')}` : ''}${applicable === 0 ? '本次采集没有触及任何带声明的步骤' : ''}`);
+  }
+  out.lines.push(`SUMMARY compare: ${out.fails === 0 ? 'ALL PASS' : `${out.fails} FAIL`}`);
+  return out;
 }
 
-(SCENARIO === 'compare' ? (async () => compare())() : capture())
+function compare(): void {
+  const [dirA, dirB] = [process.argv[3], process.argv[4]];
+  if (!dirA || !dirB) throw new Error('用法：compare <改动前产物目录> <改动后产物目录> [--same-code]');
+  const r = compareDirs(dirA, dirB, process.argv.includes('--same-code'));
+  console.log(r.lines.join('\n'));
+  fails += r.fails;
+}
+
+// 检测器自证：拿一份真的 B 产物逐个做手脚，每做一种就比一次，必须被抓住；有一种漏网＝这个比对器不可信。
+// 用法：capture-001.ts tamper <改动前产物目录> <改动后产物目录>
+function tamper(): void {
+  const [dirA, dirB] = [process.argv[3], process.argv[4]];
+  if (!dirA || !dirB) throw new Error('用法：tamper <改动前产物目录> <改动后产物目录>');
+  const readT = (p: string): string | null => (fs.existsSync(p) ? fs.readFileSync(p, 'utf-8') : null);
+  const files = (dir: string, sub: string): string[] => (fs.existsSync(`${dir}/${sub}`) ? fs.readdirSync(`${dir}/${sub}`).map((f) => `${sub}/${f}`).sort() : []);
+  const all = [...files(dirA, 'prompts'), ...files(dirA, 'prompts-direct')];
+  const changed = all.filter((f) => readT(`${dirA}/${f}`) !== readT(`${dirB}/${f}`));
+  const card = files(dirA, 'prompts-direct').find((f) => /chapter-card-/.test(f) && readT(`${dirB}/${f}`)?.includes(INIT_CARD_MUST_HAVE[0]));
+  const rethink = files(dirA, 'prompts').find((f) => f.endsWith('draft-rethink.txt') && readT(`${dirB}/${f}`)?.includes('同一人＋同一套手段破局'));
+  const cardGen = files(dirA, 'prompts').find((f) => f.endsWith('card-generate.txt') && readT(`${dirB}/${f}`)?.includes('人物名——主角视角'));
+  if (changed.length === 0 || !card || !rethink || !cardGen) {
+    throw new Error(`备不齐篡改用的产物：changed=${changed.length} card=${card} rethink=${rethink} cardGen=${cardGen}`);
+  }
+  const decl = (id: string) => {
+    const d = DECLARED_TEXT.find((x) => x.id === id);
+    if (!d) throw new Error(`没有这条声明：${id}`);
+    return d;
+  };
+  const revertIn = (dir: string, f: string, d: { from: string; to: string }): boolean => {
+    const p = `${dir}/${f}`;
+    const t = fs.readFileSync(p, 'utf-8');
+    if (!t.includes(d.to)) return false;
+    fs.writeFileSync(p, t.split(d.to).join(d.from), 'utf-8');
+    return true;
+  };
+  interface Case { name: string; mutate: (dir: string) => string; caught: (r: CompareOutcome) => boolean }
+  const cases: Case[] = [
+    { name: 'T1 多改一字（出卡提示词末尾多一个字，不在说好的变化里）',
+      mutate: (dir) => { const p = `${dir}/${cardGen}`; fs.writeFileSync(p, `${fs.readFileSync(p, 'utf-8')}字`); return cardGen; },
+      caught: (r) => r.failed.includes('K2') },
+    { name: 'T2 抽掉一行必有的内容（初始化卡里「孙可可——本章核心在场视角人物」那一行）',
+      mutate: (dir) => {
+        const p = `${dir}/${card}`;
+        fs.writeFileSync(p, fs.readFileSync(p, 'utf-8').split('\n').filter((l) => !l.includes(INIT_CARD_MUST_HAVE[0])).join('\n'), 'utf-8');
+        return card;
+      },
+      caught: (r) => r.failed.includes('K3') },
+    { name: 'T3 把一处说好的变化改回旧写法（写后反省的「同一套手段破局」）——这一步两份全同，K2 看不出，只有 K5 抓得住',
+      mutate: (dir) => { if (!revertIn(dir, rethink, decl('rethink-1'))) throw new Error('T3 没改成：找不到新写法'); return rethink; },
+      caught: (r) => r.failed.length === 1 && r.failed[0] === 'K5' && r.missing.some((m) => m.startsWith('draft-rethink#rethink-1')) },
+    { name: 'T4 撤回全部说好的变化（两份提示词逐份换成全同）——只有 K5 站得住，K1–K4 都会放过',
+      mutate: (dir) => { for (const f of changed) fs.copyFileSync(`${dirA}/${f}`, `${dir}/${f}`); return `${changed.length} 份提示词`; },
+      caught: (r) => r.failed.length === 1 && r.failed[0] === 'K5' && r.happened.length === 0 },
+    { name: 'T5 同一个原因的两条只实现一半（出卡提示词的视角示例：card-1 在、card-2 改回旧写法）',
+      mutate: (dir) => { if (!revertIn(dir, cardGen, decl('card-2'))) throw new Error('T5 没改成：找不到新写法'); return cardGen; },
+      caught: (r) => r.failed.includes('K2') && r.missing.some((m) => m.startsWith('card-generate#card-2')) && r.happened.includes('card-generate#card-1') },
+  ];
+  const work = `${fs.realpathSync(dirB)}.tamper`;
+  fs.rmSync(work, { recursive: true, force: true });
+  let caughtN = 0;
+  cases.forEach((c, i) => {
+    const dir = `${work}/T${i + 1}`;
+    fs.cpSync(dirB, dir, { recursive: true });
+    const what = c.mutate(dir);
+    const r = compareDirs(dirA, dir, false);
+    const ok = c.caught(r);
+    if (ok) caughtN += 1; else fails += 1;
+    console.log(`\n== ${c.name} ==\n动了：${what}\n${r.lines.join('\n')}\n→ ${ok ? 'CAUGHT 被抓住' : 'MISSED 漏网：没按预期报出来'}`);
+  });
+  if (fails === 0) fs.rmSync(work, { recursive: true, force: true });
+  console.log(`\nSUMMARY tamper: ${caughtN}/${cases.length} CAUGHT${fails === 0 ? '' : `（${cases.length - caughtN} 条漏网，篡改副本留在 ${work}）`}`);
+}
+
+(SCENARIO === 'compare' ? (async () => compare())() : SCENARIO === 'tamper' ? (async () => tamper())() : capture())
   .then(() => { process.exit(fails ? 1 : 0); })
   .catch((e) => { console.error('HARNESS ERROR', e); process.exit(2); });

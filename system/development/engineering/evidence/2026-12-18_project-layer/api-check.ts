@@ -1,13 +1,18 @@
 // 项目层·本地席接线取证（issue #11）：对着两份副本工作区核对三件事——
 //   A. 001 的接口读数：改动前后只差「说好的那几处」（对照＝改动前代码；说好的＝下面 DECLARED 里逐条断言的）
 //   B. 项目发现与切换：切过去各接口读新项目，切回来读数复原
-//   C. 拒绝路径：批次在跑时切换→拒绝且本机设置一字不变；目标不存在／缺参→拒绝
+//   C. 拒绝路径：批次在跑时切换→拒绝且本机设置一字不变；目标不存在／缺参→拒绝；
+//      批次刚启动、预检还没做完的那段窗口里切项目／新建后自动切换→同样拒绝、批次不换书；预检被拦下后闸放开
 // 只在副本上跑，不碰真实项目；模型调用一个不发（批次停在网页写手交稿处，密钥全是占位值）。
 // 前置：先跑 workspace-copy.sh 建好副本。001 迁移（配置里补类型、年代两个键）在这里先在两份副本上预演。
 // 用法：PL_WS=<副本根目录> npx tsx system/development/engineering/evidence/2026-12-18_project-layer/api-check.ts
+//       PL_WS=<副本根目录> npx tsx …/api-check.ts start-window [--revert-fix]
+//         只测启动窗口那几条；带 --revert-fix＝先把修法撤掉再跑一遍，那几条必须报出来——
+//         撤掉修法还全过的检查，等于测不到那段窗口（检测器自证，写手席 #14 的「验伪命令自身静默失败」）
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
+import net from 'node:net';
 import npath from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -52,13 +57,146 @@ function startServer(root: string, port: number, key: 'new' | 'base') {
   child.stderr.on('data', (d: Buffer) => { serverLogs[key] += d.toString(); });
   return child;
 }
-// 端口上要是有别的服务，健康检查会连到它身上——读数就不是被测代码的了（第 3 轮核对真踩过）。开跑前先确认两个端口是空的。
+// 端口上要是有别的服务，健康检查会连到它身上——读数就不是被测代码的了（第 3 轮核对真踩过）。开跑前先确认两个端口上没有监听者。
+// 只看监听套接字：浏览器标签页连过来又断掉的客户端连接也会挂在同一个端口号上，它们不挡路，不该被当成占用。
 function assertPortsFree(): void {
   for (const port of [3210, 3211]) {
     let holders = '';
-    try { holders = execFileSync('lsof', ['-ti', `tcp:${port}`], { encoding: 'utf-8' }).trim(); } catch { holders = ''; }
+    try { holders = execFileSync('lsof', ['-ti', `tcp:${port}`, '-sTCP:LISTEN'], { encoding: 'utf-8' }).trim(); } catch { holders = ''; }
     if (holders) throw new Error(`端口 ${port} 已被进程 ${holders.split('\n').join('、')} 占用：先停掉它再跑，否则会连到别的服务上、读数不可信`);
   }
+}
+// 同一条连接上把几个请求背靠背发出去（HTTP/1.1 管线）：服务端按先后次序处理，前一个的处理函数跑到第一个 await
+// 让出后马上轮到后一个——后一个请求因此必然落在「批次已开始启动、预检还没做完」的那段窗口里。只回状态码与响应原文。
+function pipelineRequests(
+  port: number,
+  reqs: Array<{ method: string; path: string; body?: unknown }>,
+): Promise<Array<{ status: number; raw: string }>> {
+  return new Promise((resolve, reject) => {
+    let payload = '';
+    for (const r of reqs) {
+      const text = r.body === undefined ? '' : JSON.stringify(r.body);
+      payload += `${r.method} ${r.path} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(text)}\r\n\r\n${text}`;
+    }
+    const socket = net.connect(port, '127.0.0.1');
+    const parts: string[] = [];
+    // 响应是一个接一个紧挨着写的（上一段的正文后头直接跟下一段的状态行），所以不能按行首切
+    const split = (text: string): string[] => text.split(/(?=HTTP\/1\.1 \d{3})/).filter((s) => s.startsWith('HTTP/1.1 '));
+    const timer = setTimeout(() => {
+      socket.destroy();
+      reject(new Error(`管线请求超时：只等到 ${split(parts.join('')).length} 个响应，应有 ${reqs.length} 个`));
+    }, 60000);
+    socket.on('connect', () => socket.write(payload));
+    socket.on('data', (d: Buffer) => {
+      parts.push(d.toString('utf-8'));
+      const got = split(parts.join(''));
+      if (got.length >= reqs.length) {
+        clearTimeout(timer);
+        socket.end();
+        resolve(got.slice(0, reqs.length).map((raw) => ({ status: Number(raw.slice(9, 12)), raw })));
+      }
+    });
+    socket.on('error', (e) => {
+      clearTimeout(timer);
+      reject(e);
+    });
+    socket.on('close', () => {
+      clearTimeout(timer);
+      reject(new Error(`连接提前关闭：只等到 ${split(parts.join('')).length} 个响应，应有 ${reqs.length} 个`));
+    });
+  });
+}
+async function stopBatch(): Promise<void> {
+  await post(NEW, '/api/studio/pipeline/cancel', {});
+  await waitUntil(async () => {
+    const st = (await get(NEW, '/api/studio/pipeline/status')).body;
+    return st.runState.status !== 'running' ? st : null;
+  }, '批次停止');
+}
+// 给 001 的运行配置动手术：起止章定在第 13 章、只出卡、幕间巡检两层都关、出卡一步指给网页写手——
+// 批次第一步就停在「等待网页交稿」，不发任何真实模型请求。返回改之前的原文，用完原样写回。
+function writeWebConfig(cfgPath: string): string {
+  const backup = fs.readFileSync(cfgPath, 'utf-8');
+  const raw = JSON.parse(backup);
+  raw.startChapter = 13; raw.endChapter = 13; raw.mode = 'card-only'; raw.recardChapter = 0;
+  raw.workMode = 'standalone'; raw.arcCheckpointPolicy = 'ignore';
+  const prof = raw.writingProfiles.find((p: any) => p.id === raw.activeWritingProfileId);
+  prof.qa = { ...prof.qa, arcCheckpointPolicy: 'ignore' };
+  if (!raw.llmProfiles.some((p: any) => p.id === 'web-chatgpt')) {
+    raw.llmProfiles.push({ id: 'web-chatgpt', name: '网页 ChatGPT', provider: 'web', presetId: 'web-chatgpt', modelId: 'chatgpt', baseUrl: 'https://chatgpt.com/', apiKeyEnvVar: '', temperature: 0, maxTokens: 0 });
+  }
+  prof.steps['card-generate'] = { ...(prof.steps['card-generate'] ?? {}), profileId: 'web-chatgpt' };
+  writeJson(cfgPath, raw);
+  return backup;
+}
+// 启动预检的那段窗口（写手席 #14 P1-1）：startRun 一进门认定项目，之后要等网络与文件才把状态改成 running。
+// 这段时间里切项目、新建后自动切换都必须被拒，流水线的其他入口也不许把它重认到别的书上。
+// expectBug=true 是检测器自证：把修法撤掉再跑一遍，这几条必须报出来，否则说明这里测不到那段窗口。
+async function startWindowChecks(settingPath: string, expectBug: boolean): Promise<void> {
+  const tag = expectBug ? '〔撤掉修法〕' : '';
+  const errOf = (raw: string): string => (raw.match(/"error":"([^"]*)"/) ?? [])[1] ?? '';
+  const num = (raw: string, key: string): string => (raw.match(new RegExp(`"${key}":(\\d+)`)) ?? [])[1] ?? '?';
+  const back = await post(NEW, '/api/projects/switch', { dir: P1 });
+  const beforeStart = sha256(settingPath);
+  // 三个请求背靠背：启动 → 切项目 → 读流水线配置（第三个模拟页面的轮询，它会触发「重新认当前项目」）
+  const trio = await pipelineRequests(3211, [
+    { method: 'POST', path: '/api/studio/pipeline/start', body: {} },
+    { method: 'POST', path: '/api/projects/switch', body: { dir: P2 } },
+    { method: 'GET', path: '/api/studio/pipeline/config' },
+  ]);
+  const settingsKept = sha256(settingPath) === beforeStart;
+  // 修法在：窗口里切项目被拒、点名「正在启动」、设置没变。缺陷的样子：窗口里切走了（200 且设置被改）
+  const fixed7 = back.status === 200 && trio[0]?.status === 200 && trio[1]?.status === 409 && errOf(trio[1]?.raw ?? '').includes('有批次正在启动') && settingsKept;
+  const bug7 = trio[1]?.status === 200 && !settingsKept;
+  rec(`C7${tag} 批次刚启动、预检还没做完时切项目→拒绝并点名「正在启动」，本机设置一字不变`, expectBug ? bug7 : fixed7,
+    `启动 ${trio[0]?.status}｜切换 ${trio[1]?.status} ${errOf(trio[1]?.raw ?? '') || '（切走了）'}｜设置${settingsKept ? '没变' : '被改了'}`);
+  // 窗口里那次轮询读到的仍是 001 的起止章（13–13），说明流水线没被重认到 002 上。缺陷的样子：轮询或跑起来的批次读的是别的书
+  const pollStart = num(trio[2]?.raw ?? '', 'startChapter');
+  const pollEnd = num(trio[2]?.raw ?? '', 'endChapter');
+  await waitUntil(async () => {
+    const st = (await get(NEW, '/api/studio/pipeline/status')).body;
+    return st.runState?.status === 'running' || st.runState?.status === 'failed' ? st : null;
+  }, '批次跑起来');
+  const pinned = (await get(NEW, '/api/studio/pipeline/config')).body;
+  const fixed7b = pollStart === '13' && pollEnd === '13' && pinned.config?.startChapter === 13 && pinned.progress?.doneChapters?.length === 12;
+  const bug7b = pollStart !== '13' || pollEnd !== '13' || pinned.config?.startChapter !== 13;
+  rec(`C7b${tag} 窗口里的轮询与跑起来的批次都认启动时那一本（001 的起止章与进度），没跟着切走`, expectBug ? bug7b : fixed7b,
+    `窗口里轮询读到起止 ${pollStart}–${pollEnd}｜跑起来后 起止 ${pinned.config?.startChapter}–${pinned.config?.endChapter}｜已写 ${pinned.progress?.doneChapters?.length} 章`);
+  await stopBatch();
+
+  // 书名带一个时间尾码：同一份副本上「修法在」「撤掉修法」各跑一遍，第二遍不能被「已有同名项目」拦掉——那是另一种拒绝，不是这里要看的
+  const beforeCreate = sha256(settingPath);
+  const pair = await pipelineRequests(3211, [
+    { method: 'POST', path: '/api/studio/pipeline/start', body: {} },
+    { method: 'POST', path: '/api/projects', body: { title: `启动窗口里建的书${String(Date.now() % 1e6)}` } },
+    { method: 'GET', path: '/api/studio/pipeline/config' },
+  ]);
+  const kept = sha256(settingPath) === beforeCreate;
+  // 修法在：照常建、不自动切过去、设置没变。缺陷的样子：建完自动切了过去（switched=true 且设置被改）
+  const fixed7c = pair[0]?.status === 200 && pair[1]?.status === 200 && /"switched":false/.test(pair[1]?.raw ?? '') && kept && num(pair[2]?.raw ?? '', 'startChapter') === '13';
+  const bug7c = pair[1]?.status === 200 && /"switched":true/.test(pair[1]?.raw ?? '') && !kept;
+  rec(`C7c${tag} 同一段窗口里新建项目：照常建，但不自动切过去，本机设置一字不变`, expectBug ? bug7c : fixed7c,
+    `启动 ${pair[0]?.status}｜新建 ${pair[1]?.status} ${(pair[1]?.raw ?? '').match(/"switched":(true|false)/)?.[0] ?? errOf(pair[1]?.raw ?? '')}｜设置${kept ? '没变' : '被改了'}`);
+  await stopBatch();
+  if (expectBug) return;
+  // 预检被拦下要把闸放开：把盲审指到与执笔同一份模型，启动会被「判官≠写手」拦下，之后切换照常通
+  const cfgPath = `${NEW_DIR}/projects/${P1}/ledger/studio_runner_config.json`;
+  const good = fs.readFileSync(cfgPath, 'utf-8');
+  const badRaw = JSON.parse(good);
+  const badProf = badRaw.writingProfiles.find((p: any) => p.id === badRaw.activeWritingProfileId);
+  badProf.steps['review-blind'] = { ...(badProf.steps['review-blind'] ?? {}), profileId: badProf.steps['draft-write']?.profileId };
+  writeJson(cfgPath, badRaw);
+  let rejected: { status: number; body: any } = { status: 0, body: null };
+  let afterFail: { status: number; body: any } = { status: 0, body: null };
+  try {
+    rejected = await post(NEW, '/api/studio/pipeline/start', {});
+    afterFail = await post(NEW, '/api/projects/switch', { dir: P2 });
+  } finally {
+    fs.writeFileSync(cfgPath, good, 'utf-8');
+  }
+  rec('C8 启动被预检拦下后闸要放开：批次没在跑，切换照常通',
+    rejected.status === 400 && /独立盲审与正文执笔指向了同一个模型/.test(rejected.body?.error ?? '') && rejected.body?.runState?.status !== 'running' && afterFail.status === 200,
+    `${(rejected.body?.error ?? '').slice(0, 24)}…｜之后切换 ${afterFail.status}`);
 }
 async function waitHealthy(base: string): Promise<void> {
   for (let i = 0; i < 90; i += 1) {
@@ -301,20 +439,9 @@ async function main(): Promise<void> {
     const bad2 = await post(NEW, '/api/projects/switch', {});
     rec('C2 缺项目目录名→拒绝，设置不变', bad2.status === 400 && bad2.body.error === '缺少项目目录名' && sha256(settingPath) === before, bad2.body.error);
 
-    // 批次在跑：把出卡一步指给网页写手，批次会停在「等待网页交稿」——不发任何真实模型请求。
-    // 幕间巡检有两层开关（写作方案里一层、方案外一层），两层都关，批次第一步才停在网页交稿处。
+    // 批次在跑：配置见 writeWebConfig（出卡一步指给网页写手，批次停在「等待网页交稿」）
     const cfgPath = `${NEW_DIR}/projects/${P1}/ledger/studio_runner_config.json`;
-    const cfgBackup = fs.readFileSync(cfgPath, 'utf-8');
-    const raw = JSON.parse(cfgBackup);
-    raw.startChapter = 13; raw.endChapter = 13; raw.mode = 'card-only'; raw.recardChapter = 0;
-    raw.workMode = 'standalone'; raw.arcCheckpointPolicy = 'ignore';
-    const prof = raw.writingProfiles.find((p: any) => p.id === raw.activeWritingProfileId);
-    prof.qa = { ...prof.qa, arcCheckpointPolicy: 'ignore' };
-    if (!raw.llmProfiles.some((p: any) => p.id === 'web-chatgpt')) {
-      raw.llmProfiles.push({ id: 'web-chatgpt', name: '网页 ChatGPT', provider: 'web', presetId: 'web-chatgpt', modelId: 'chatgpt', baseUrl: 'https://chatgpt.com/', apiKeyEnvVar: '', temperature: 0, maxTokens: 0 });
-    }
-    prof.steps['card-generate'] = { ...(prof.steps['card-generate'] ?? {}), profileId: 'web-chatgpt' };
-    writeJson(cfgPath, raw);
+    const cfgBackup = writeWebConfig(cfgPath);
     try {
       const started = await post(NEW, '/api/studio/pipeline/start', {});
       const waiting = await waitUntil(async () => {
@@ -348,6 +475,9 @@ async function main(): Promise<void> {
       const afterRun = await post(NEW, '/api/projects/switch', { dir: P2 });
       rec('C5 批次停了以后切换就通了', afterRun.status === 200 && settingIs(P2));
       rec('D5 三个项目之后下一个空号是 004', (await get(NEW, '/api/projects')).body.nextCode === '004');
+
+      // 启动预检的那段窗口：批次刚启动、状态还没变成 running 时，切项目与新建后的自动切换都必须被拒
+      await startWindowChecks(settingPath, false);
     } finally {
       fs.writeFileSync(cfgPath, cfgBackup, 'utf-8');
     }
@@ -360,4 +490,39 @@ async function main(): Promise<void> {
   console.log(`\nSUMMARY api-check: ${fails === 0 ? 'ALL PASS' : `${fails} FAIL`}`);
 }
 
-main().then(() => process.exit(fails ? 1 : 0)).catch((e) => { console.error('HARNESS ERROR', e); process.exit(2); });
+// 只测启动窗口：全量跑完之后，在同一份副本上把修法撤掉再跑一遍（--revert-fix），C7 三条必须报出来
+async function startWindowOnly(): Promise<void> {
+  const expectBug = process.argv.includes('--revert-fix');
+  assertPortsFree();
+  if (expectBug) {
+    // 撤修法＝拿走启动闸那一行（预检期间不再报告 starting）。撤不掉就直接停：不许静默地测了个寂寞
+    const file = `${NEW_DIR}/src/lib/serverPipelineRunner.ts`;
+    const src = fs.readFileSync(file, 'utf-8');
+    const line = "    if (this.starting) return 'starting';\n";
+    if (!src.includes(line)) throw new Error(`撤修法失败：在 ${file} 里没找到「${line.trim()}」——修法变了，这个自证要跟着改`);
+    fs.writeFileSync(file, src.replace(line, ''), 'utf-8');
+    console.log('已撤掉修法：busyReason 不再报告 starting（改的是副本里的代码，下次建副本会还原）');
+  }
+  const cfgPath = `${NEW_DIR}/projects/${P1}/ledger/studio_runner_config.json`;
+  const settingPath = `${NEW_DIR}/studio.local.json`;
+  const procs = [startServer(NEW_DIR, 3211, 'new')];
+  const cfgBackup = writeWebConfig(cfgPath);
+  try {
+    await waitHealthy(NEW);
+    if (procs[0].exitCode !== null) throw new Error(`被测服务刚启动就退出了（exit ${procs[0].exitCode}）`);
+    if (!(await get(NEW, '/api/projects')).body.projects.some((p: any) => p.dir === P2)) {
+      const made = await post(NEW, '/api/projects', { code: '002', title: '试写书' });
+      if (made.status !== 200 || made.body.projectDir !== P2) throw new Error(`建第二本书失败：${JSON.stringify(made.body)}`);
+    }
+    const sw = await post(NEW, '/api/projects/switch', { dir: P1 });
+    if (sw.status !== 200) throw new Error(`切回 001 失败：${JSON.stringify(sw.body)}`);
+    await startWindowChecks(settingPath, expectBug);
+  } finally {
+    for (const p of procs) p.kill('SIGTERM');
+    fs.writeFileSync(cfgPath, cfgBackup, 'utf-8');
+  }
+  console.log(`\nSUMMARY start-window${expectBug ? '（撤掉修法后的检测器自证：三条都该报出来，报出来＝PASS）' : ''}: ${fails === 0 ? 'ALL PASS' : `${fails} FAIL`}`);
+}
+
+const MODE = process.argv[2] ?? 'all';
+(MODE === 'start-window' ? startWindowOnly() : main()).then(() => process.exit(fails ? 1 : 0)).catch((e) => { console.error('HARNESS ERROR', e); process.exit(2); });

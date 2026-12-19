@@ -10,7 +10,8 @@
 //              默认从第 1 章写起；在它自己的目录下起跑；空卡被卡检拦停待复核；001、002 一字未动
 //
 // 环境变量：PL_WORK（工作目录）、PL_REF（001 名下同一配置那一跑的产物目录，供 same-data 逐段对照提示词；
-//          默认 /tmp/project-layer-verify/cap-post-r3，由 capture-001.ts capture 产出）
+//          默认 /tmp/project-layer-verify/cap-post-r3，由 capture-001.ts capture 产出）、
+//          PL_PROJECT_SRC（001 源目录，默认本仓库的 001——必须与拍 PL_REF 那一跑用的是同一份快照，否则 N5 的逐段对照会对不上）
 // 用法：cd <仓库> && npx tsx system/development/engineering/evidence/2026-12-18_project-layer/run-second-project.ts same-data
 import fs from 'node:fs';
 import crypto from 'node:crypto';
@@ -24,7 +25,7 @@ const WORK = process.env.PL_WORK ?? '/tmp/project-layer-verify';
 const REF = process.env.PL_REF ?? `${WORK}/cap-post-r3`;
 const OUT = `${WORK}/out-second-${SCENARIO}`;
 const SB = `${WORK}/sb-second`;
-const SRC001 = `${REPO}/projects/001_空心纪元`;
+const SRC001 = process.env.PL_PROJECT_SRC ?? `${REPO}/projects/001_空心纪元`;
 const P1 = `${SB}/projects/001_空心纪元`;
 const P2 = `${SB}/projects/002_试跑书`;
 const P3 = `${SB}/projects/003_空白菜`;
