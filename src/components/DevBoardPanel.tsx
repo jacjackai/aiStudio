@@ -93,6 +93,17 @@ const THINKING_LABEL: Record<string, string> = {
 };
 
 const BOARD_LAYOUT_KEY = 'aiStudio.devBoard.groups.v1';
+const SEARCH_HISTORY_KEY = 'aiStudio.devBoard.searchHistory.v1';
+const SEARCH_HISTORY_MAX = 10;
+function loadSearchHistory(): string[] {
+  try {
+    const raw: unknown = JSON.parse(window.localStorage.getItem(SEARCH_HISTORY_KEY) ?? '[]');
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).slice(0, SEARCH_HISTORY_MAX);
+  } catch {
+    return [];
+  }
+}
 const DROP_SNAP_PX = 64;
 const SECTION_TITLES: Record<BoardSectionId, string> = {
   overview: 'Overview',
@@ -300,6 +311,10 @@ export const DevBoardPanel: React.FC = () => {
   const [toast, setToast] = useState<string | null>(null);
   const [editingNumId, setEditingNumId] = useState<BoardSectionId | null>(null);
   const [numDraft, setNumDraft] = useState('');
+  const [searchDraft, setSearchDraft] = useState('');
+  const [searchApplied, setSearchApplied] = useState('');
+  const [searchHits, setSearchHits] = useState<Set<BoardSectionId> | null>(null);
+  const [searchHistory, setSearchHistory] = useState<string[]>(() => loadSearchHistory());
   const wasOverviewRef = useRef(false);
   const pendingCenterRef = useRef<BoardSectionId | null>(null);
   const scrollBeforeOverviewRef = useRef(0);
@@ -344,6 +359,26 @@ export const DevBoardPanel: React.FC = () => {
     const t = window.setTimeout(() => setToast(null), 1900);
     return () => window.clearTimeout(t);
   }, [toast]);
+
+  // 搜索：只在 Enter 后才过滤（输入中不实时）。只隐藏卡/空列；boardGroups、编号与持久 id 不动。
+  useEffect(() => {
+    if (!searchApplied) {
+      setSearchHits(null);
+      return;
+    }
+    const root = boardRef.current;
+    const tokens = searchApplied.toLowerCase().split(/\s+/).filter(Boolean);
+    const hits = new Set<BoardSectionId>();
+    if (root) {
+      root.querySelectorAll<HTMLElement>('[data-board-section]').forEach((el) => {
+        const text = (el.textContent ?? '').toLowerCase();
+        if (tokens.every((t) => text.includes(t))) {
+          hits.add(el.dataset.boardSection as BoardSectionId);
+        }
+      });
+    }
+    setSearchHits(hits);
+  }, [searchApplied, data, boardGroups]);
 
   // 退出全览后：指定了区块就居中它，否则恢复进入前的滚动位置。
   useEffect(() => {
@@ -462,6 +497,43 @@ export const DevBoardPanel: React.FC = () => {
     };
   }, [data]);
   const sectionNumbers = useMemo(() => numberBoardSections(boardGroups), [boardGroups]);
+
+  const saveSearchHistory = (next: string[]) => {
+    setSearchHistory(next);
+    try {
+      window.localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(next));
+    } catch {
+      /* localStorage 不可用只在本次会话生效 */
+    }
+  };
+  const rememberSearch = (term: string) => {
+    const low = term.toLowerCase();
+    const next = [term, ...searchHistory.filter((x) => x.toLowerCase() !== low)].slice(0, SEARCH_HISTORY_MAX);
+    saveSearchHistory(next);
+  };
+  const submitSearch = () => {
+    const term = searchDraft.trim();
+    if (!term) {
+      setSearchApplied('');
+      setSearchHits(null);
+      return;
+    }
+    rememberSearch(term);
+    setSearchApplied(term);
+  };
+  const removeSearchHistory = (term: string) => {
+    const low = term.toLowerCase();
+    saveSearchHistory(searchHistory.filter((x) => x.toLowerCase() !== low));
+  };
+  const clearSearchHistory = () => {
+    saveSearchHistory([]);
+    try {
+      window.localStorage.removeItem(SEARCH_HISTORY_KEY);
+    } catch {
+      /* ignore */
+    }
+  };
+  const totalSections = boardGroups.reduce((n, g) => n + g.length, 0);
 
   if (error) {
     return (
@@ -1052,10 +1124,34 @@ export const DevBoardPanel: React.FC = () => {
         .ydb-drag-hint { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 9999; background: #17181b; color: #f5f5f3; padding: 8px 14px; border-radius: 999px; font-size: 12.5px; font-weight: 500; box-shadow: 0 6px 20px rgba(0,0,0,.2); pointer-events: none; white-space: nowrap; }
         .ydb-toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 9999; background: #17181b; color: #f5f5f3; padding: 9px 16px; border-radius: 999px; font-size: 13px; font-weight: 500; pointer-events: none; }
         .ydb-overview-note { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 60; background: #17181b; color: #f5f5f3; padding: 6px 14px; border-radius: 999px; font-size: 12px; pointer-events: none; }
+                .ydb-toolbar { display: flex; justify-content: flex-end; gap: 6px; padding: 16px 17.5vw 0; }
+        @media (max-width: 900px) { .ydb-toolbar { padding: 12px 5vw 0; } }
+        .ydb-board { position: relative; }
+        .ydb-search { position: absolute; left: 24px; top: 24px; z-index: 2; width: clamp(140px, 14vw, 220px); font-size: 13px; line-height: 1.6; color: #5d5e63; }
+        .ydb-search-count { margin: 0 0 7px; font-size: 12.5px; line-height: 1.6; color: #5d5e63; }
+        .ydb-search-form { display: flex; align-items: stretch; }
+        .ydb-search-input { flex: 1 1 auto; min-width: 0; width: 100%; height: 32px; padding: 0 8px; border: 1px solid #c6c6c0; border-radius: 8px; background: #fff; color: #17181b; font: inherit; font-size: 12.5px; }
+        .ydb-search-input::placeholder { color: #5d5e63; opacity: .72; }
+        .ydb-search-input:focus, .ydb-search-input:focus-visible { outline: none; border-color: #c6c6c0; }
+        .ydb-search-hist { margin-top: 10px; padding-top: 8px; border-top: 1px solid #e1e1dd; }
+        .ydb-search-hist-head { display: flex; justify-content: flex-end; align-items: center; font-size: 12px; color: #5d5e63; }
+        .ydb-search-clearh { border: 0; background: none; padding: 0; font: inherit; font-size: 11.5px; color: #5d5e63; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+        .ydb-search-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+        .ydb-search-chipwrap { position: relative; display: inline-flex; max-width: 100%; }
+        .ydb-search-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid #e1e1dd; border-radius: 999px; padding: 3px 9px; background: rgba(58,101,112,.07); color: #3a6570; font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+        .ydb-search-chip:hover { background: rgba(58,101,112,.16); }
+        .ydb-search-chipx { position: absolute; top: -9px; right: -6px; z-index: 1; width: 16px; height: 16px; padding: 0; line-height: 16px; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: #5d5e63; font: inherit; font-size: 14px; text-align: center; cursor: pointer; opacity: 0; visibility: hidden; transition: opacity .12s ease; }
+        .ydb-search-chipwrap:hover .ydb-search-chipx, .ydb-search-chipwrap:focus-within .ydb-search-chipx { opacity: 1; visibility: visible; }
+        .ydb-search-chipx:hover { color: #a83a2a; }
+        .ydb-search-chipx:focus-visible, .ydb-search-chip:focus-visible, .ydb-search-clearh:focus-visible { outline: 2px solid #3a6570; outline-offset: 2px; }
+        .ydb-search-none { font-size: 12px; color: #5d5e63; }
+        .ydb-nohit { flex: 0 0 65vw; padding: 24px 26px; margin: 0; border: 1px dashed #c6c6c0; border-radius: 12px; background: rgba(255,255,255,.56); font-size: 15px; line-height: 1.8; color: #5d5e63; }
+        .ydb-board.ydb-no-hits { overflow: visible; min-height: 320px; }
+        @media (max-width: 960px) { .ydb-board { scroll-snap-type: none; padding-left: 5vw; padding-right: 5vw; } .ydb-search { position: static; width: auto; margin: 0 0 18px; } .ydb-board > .ydb-search { flex: 0 0 88vw; } .ydb-nohit { flex-basis: 88vw; } }
         @media (max-width: 900px) { .ydb-counters { grid-template-columns: repeat(4, minmax(0, 1fr)); } .ydb-col { flex-basis: 88vw; } .ydb-board { padding: 24px 5vw 40px; } }
       `}</style>
 
-      <div style={{ position: 'fixed', top: 64, right: 20, zIndex: 60, display: 'flex', gap: 6 }}>
+      <div className="ydb-toolbar">
         <button
           type="button"
           onClick={() => (overviewTransform ? exitOverview() : enterOverview())}
@@ -1074,7 +1170,7 @@ export const DevBoardPanel: React.FC = () => {
       {overviewTransform ? <div className="ydb-overview-note">全览 · 点任一区块回到它 · Esc 退出</div> : null}
 
       <div
-        className="ydb-board"
+        className={`ydb-board${searchApplied && searchHits && searchHits.size === 0 ? ' ydb-no-hits' : ''}`}
         ref={boardRef}
         onDoubleClick={handleBoardDoubleClick}
         onClick={handleBoardClick}
@@ -1091,19 +1187,83 @@ export const DevBoardPanel: React.FC = () => {
             : undefined
         }
       >
-        {boardGroups.map((group, gi) => (
-          <div className="ydb-col" key={gi}>
-            {group.map((id) => (
-              <div
-                key={id}
-                data-board-section={id}
-                className={`ydb-sec${dragId === id ? ' ydb-sec-dragging' : ''}${dropFeedback?.targetId === id ? ' ydb-sec-drop-target' : ''}`}
-              >
-                {sectionBody(id)}
-              </div>
-            ))}
+        <aside className="ydb-search" role="search" aria-label="过滤开发面板">
+          <p className="ydb-search-count" aria-live="polite">命中 {searchHits ? searchHits.size : totalSections} / {totalSections} 张卡</p>
+          <form className="ydb-search-form" onSubmit={(e) => { e.preventDefault(); submitSearch(); }}>
+            <input
+              className="ydb-search-input"
+              type="search"
+              autoComplete="off"
+              aria-label="搜索开发面板内容"
+              placeholder="关键词，如 M1 / 许可 / FAIL"
+              value={searchDraft}
+              onChange={(e) => setSearchDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && e.currentTarget.value) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setSearchDraft('');
+                  setSearchApplied('');
+                  setSearchHits(null);
+                }
+              }}
+            />
+          </form>
+          <div className="ydb-search-hist">
+            <div className="ydb-search-hist-head">
+              {searchHistory.length > 0 ? (
+                <button type="button" className="ydb-search-clearh" onClick={clearSearchHistory}>清空</button>
+              ) : null}
+            </div>
+            <div className="ydb-search-chips">
+              {searchHistory.length === 0 ? <span className="ydb-search-none">搜索会留在这儿，点一下再过滤。</span> : null}
+              {searchHistory.map((term) => (
+                <span className="ydb-search-chipwrap" key={term}>
+                  <button
+                    type="button"
+                    className="ydb-search-chip"
+                    title={`用「${term}」过滤`}
+                    onClick={() => { setSearchDraft(term); setSearchApplied(term); }}
+                  >
+                    {term}
+                  </button>
+                  <button
+                    type="button"
+                    className="ydb-search-chipx"
+                    title="删掉这条搜索历史"
+                    aria-label={`删掉搜索词「${term}」`}
+                    onClick={(e) => { e.stopPropagation(); removeSearchHistory(term); }}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
           </div>
-        ))}
+        </aside>
+        {boardGroups.map((group, gi) => {
+          const visibleInGroup = searchHits ? group.filter((id) => searchHits.has(id)) : group;
+          return (
+            <div className="ydb-col" key={gi} style={visibleInGroup.length === 0 ? { display: 'none' } : undefined}>
+              {group.map((id) => {
+                const hidden = !!searchHits && !searchHits.has(id);
+                return (
+                  <div
+                    key={id}
+                    data-board-section={id}
+                    className={`ydb-sec${dragId === id ? ' ydb-sec-dragging' : ''}${dropFeedback?.targetId === id ? ' ydb-sec-drop-target' : ''}`}
+                    style={hidden ? { display: 'none' } : undefined}
+                  >
+                    {sectionBody(id)}
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
+        {searchApplied && searchHits && searchHits.size === 0 ? (
+          <div className="ydb-nohit">没有匹配的面板。换一个关键词，或清掉输入框里的词。</div>
+        ) : null}
       </div>
       {dropFeedback ? (
         <div
