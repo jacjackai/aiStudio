@@ -221,8 +221,10 @@ export class ServerPipelineManager {
   // executeBatch 的 callStep 包装器在每次调用后收割进本章 diagnosticNotes——降级必须可查，不许静默。
   private pendingDiagnostics: string[] = [];
   // 当前项目：流水线读写的全部路径都由它派生（项目目录＋项目自己的管线配置）。
-  // 批次在跑或暂停期间固定为开跑时认定的那一套——顶栏这时切不了项目，手改本机设置也不会把半批活儿挪到别的书上。
+  // 启动中、批次在跑或暂停期间固定为开跑时认定的那一套——顶栏这时切不了项目，手改本机设置也不会把半批活儿挪到别的书上。
   private activeProject: { paths: ProjectPaths; book: BookIdentity; povNames: string[] } | null = null;
+  // 启动闸：startRun 一进门就落闩，启动成功转由 running 状态接管，预检被拦下则在 finally 里抬闩
+  private starting = false;
   private runState: PipelineRunState = {
     runId: null,
     status: 'idle',
@@ -251,12 +253,9 @@ export class ServerPipelineManager {
   }
 
   // 认定当前项目：空闲时每次入口调用都重新认（顶栏切换后流水线跟着换项目）；
-  // 批次在跑或暂停时沿用开跑时认定的那一套
+  // 启动中、批次在跑或暂停时沿用已经认定的那一套（还没认定过就认一次）
   private async useCurrentProject(): Promise<void> {
-    if (
-      this.activeProject &&
-      (this.runState.status === 'running' || this.runState.status === 'paused')
-    ) {
+    if (this.activeProject && this.busyReason()) {
       return;
     }
     const { pipelineCfg, paths } = await loadActiveProjectPaths(this.repoRoot);
@@ -1093,11 +1092,31 @@ export class ServerPipelineManager {
     return { ok: true, waitedMs: Date.now() - Date.parse(wait.since) };
   }
 
+  // 流水线正占着当前项目的原因：启动中（预检还没做完）、在跑、暂停；空闲时为 null。
+  // 切换项目与新建后的自动切换都以它为准——哪一种状态下都不能让批次写到别的书上去。
+  public busyReason(): 'starting' | 'running' | 'paused' | null {
+    if (this.starting) return 'starting';
+    const status = this.runState.status;
+    return status === 'running' || status === 'paused' ? status : null;
+  }
+
   public async startRun(overrideConfig?: Partial<PipelineRunnerConfig>): Promise<PipelineRunState> {
     if (this.runState.status === 'running') {
       throw new Error('流水线任务正在运行中，请等待当前章节完成或先停止任务。');
     }
+    // 启动闸：一进门（第一个异步等待之前）就落闩。启动预检要等网络与文件，这段时间里切项目、
+    // 新建后自动切换一律拒绝，已认定的当前项目也不再重认——否则批次会在「页面已经切走」之后写回原来那本书
+    this.starting = true;
+    // 启动时重新认一次当前项目：空闲期间顶栏切过项目、而流水线还没被调用过的话，身上留的是旧认定
+    this.activeProject = null;
+    try {
+      return await this.startPinned(overrideConfig);
+    } finally {
+      this.starting = false;
+    }
+  }
 
+  private async startPinned(overrideConfig?: Partial<PipelineRunnerConfig>): Promise<PipelineRunState> {
     const config = overrideConfig
       ? await this.saveConfig(overrideConfig)
       : await this.loadConfig();

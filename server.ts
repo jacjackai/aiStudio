@@ -319,6 +319,14 @@ async function startServer() {
     res.json({ ok: true, workspace: 'gpt-novel', port: PORT });
   });
 
+  // 批次占着当前项目时（启动中、在跑、暂停），切换项目与新建后的自动切换都被拒——按占用的原因说清楚怎么办
+  const busyMessage = (reason: 'starting' | 'running' | 'paused'): string =>
+    reason === 'starting'
+      ? '有批次正在启动，等它跑起来或启动失败后再切换项目'
+      : reason === 'paused'
+        ? '有批次暂停中，先停止再切换项目'
+        : '有批次正在跑，先停止再切换项目';
+
   // 项目发现、当前项目与下一个空编号（顶栏项目选择器）
   app.get('/api/projects', async (_req, res) => {
     try {
@@ -337,19 +345,17 @@ async function startServer() {
     }
   });
 
-  // 切换当前项目：批次在跑或暂停时不许切（运行状态在内存里，跟着发起它的那个项目）
+  // 切换当前项目：批次启动中、在跑或暂停时不许切（运行状态在内存里，跟着发起它的那个项目）。
+  // 启动预检要等网络与文件，那几秒里状态还没变成 running——只认 running 的话，这一段就成了能切走的窗口
   app.post('/api/projects/switch', async (req, res) => {
     const dir = typeof req.body?.dir === 'string' ? req.body.dir.trim() : '';
     if (!dir) {
       res.status(400).json({ ok: false, error: '缺少项目目录名' });
       return;
     }
-    const runStatus = pipelineManager.getRunState().status;
-    if (runStatus === 'running' || runStatus === 'paused') {
-      res.status(409).json({
-        ok: false,
-        error: runStatus === 'paused' ? '有批次暂停中，先停止再切换项目' : '有批次正在跑，先停止再切换项目',
-      });
+    const busy = pipelineManager.busyReason();
+    if (busy) {
+      res.status(409).json({ ok: false, error: busyMessage(busy) });
       return;
     }
     try {
@@ -362,7 +368,7 @@ async function startServer() {
   });
 
   // 新建项目：先校验、全部内容在内存备齐，再一次落盘——校验不过盘上不留任何文件。
-  // 建好记为当前项目；批次在跑或暂停时只建不切（理由同切换）。
+  // 建好记为当前项目；批次启动中、在跑或暂停时只建不切（理由同切换）。
   app.post('/api/projects', async (req, res) => {
     try {
       const body =
@@ -400,8 +406,7 @@ async function startServer() {
         { authorRedlinesDefaultRel: AUTHOR_REDLINES_DEFAULT_REL },
       );
       await appendProjectIndexLine(created.projectDir);
-      const runStatus = pipelineManager.getRunState().status;
-      const switched = runStatus !== 'running' && runStatus !== 'paused';
+      const switched = pipelineManager.busyReason() === null;
       if (switched) await setCurrentProjectDir(REPO_ROOT, created.projectDir);
       const projects = await listProjects(REPO_ROOT);
       res.json({
