@@ -1,7 +1,7 @@
-HARNESS ERROR Error: 端口 3211 已被进程 10723 占用：先停掉它再跑，否则会连到别的服务上、读数不可信
-    at assertPortsFree (/private/tmp/pl-wt8/system/development/engineering/evidence/2026-12-18_project-layer/api-check.ts:69:24)
-    at startWindowOnly (/private/tmp/pl-wt8/system/development/engineering/evidence/2026-12-18_project-layer/api-check.ts:622:3)
-    at <anonymous> (/private/tmp/pl-wt8/system/development/engineering/evidence/2026-12-18_project-layer/api-check.ts:694:28)
+HARNESS ERROR Error: 端口 3211 已被进程 46378 占用：先停掉它再跑，否则会连到别的服务上、读数不可信
+    at assertPortsFree (/private/tmp/pl-wt8/system/development/engineering/evidence/2026-12-18_project-layer/api-check.ts:73:24)
+    at startWindowOnly (/private/tmp/pl-wt8/system/development/engineering/evidence/2026-12-18_project-layer/api-check.ts:651:3)
+    at <anonymous> (/private/tmp/pl-wt8/system/development/engineering/evidence/2026-12-18_project-layer/api-check.ts:736:28)
     at ModuleJob.run (node:internal/modules/esm/module_job:343:25)
     at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)
     at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)

@@ -1,0 +1,7 @@
+已撤掉修法：4 个路由不再把「认不出当前项目」映射成 409＋代号（改的是副本里的代码，下次建副本会还原）
+PASS  E1〔撤掉映射〕 本机设置文件被删→说「认不出」并给出原因；10 个读接口、9 个写接口一律 409＋代号＋原因；流水线启动不了；盘上一个字不写  |  清单 200 当前=（认不出）｜总览 409｜读写接口合规 15/19（不合规：/api/studio/dev-board 500、/api/studio/dev-ideas 500、/api/studio/dev-board/task-status 400、/api/studio/dev-ideas 400）｜启动 400｜本机设置与 projects/一字未动
+PASS  E2〔撤掉映射〕 本机设置被写坏（不是合法的 JSON）→说「认不出」并给出原因；10 个读接口、9 个写接口一律 409＋代号＋原因；流水线启动不了；盘上一个字不写  |  清单 200 当前=（认不出）｜总览 409｜读写接口合规 15/19（不合规：/api/studio/dev-board 500、/api/studio/dev-ideas 500、/api/studio/dev-board/task-status 400、/api/studio/dev-ideas 400）｜启动 400｜本机设置与 projects/一字未动
+PASS  E3〔撤掉映射〕 工作台正指着的书被手删了文件夹→说「认不出」并给出原因；10 个读接口、9 个写接口一律 409＋代号＋原因；流水线启动不了；盘上一个字不写  |  清单 200 当前=（认不出）｜总览 409｜读写接口合规 15/19（不合规：/api/studio/dev-board 500、/api/studio/dev-ideas 500、/api/studio/dev-board/task-status 400、/api/studio/dev-ideas 400）｜启动 400｜本机设置与 projects/一字未动
+PASS  E4 在顶栏重选一本后恢复正常：本机设置落盘、清单认了、总览读的是选的那本  |  切换 200｜清单当前 001_空心纪元｜总览 200 001_空心纪元
+
+SUMMARY project-unresolved（撤掉映射后的检测器自证：三条都该报出来，且不合规的恰好是那四个路由，报出来＝PASS）: ALL PASS

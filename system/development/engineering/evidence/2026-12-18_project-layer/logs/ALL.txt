@@ -1,6 +1,6 @@
 == 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
 REPO=/tmp/pl-wt8
-HEAD=e49231a32a690e9a9b625f4d4b9467b17a678a4b  fix(evidence): 001 快照不是 12 章时开跑前拒跑——不让「拿错 001」等到接口核对才报三处 FAIL
+HEAD=757b4caa5170da239a19c08ac196e3d7d6109c70  test(evidence): E 组逐接口断言状态码、代号、原因；加「撤掉映射必报」自证（写手席 #14 四审 P2-2）
 git status --porcelain：干净（被测＝HEAD 这一个提交）
 改动前代码目录＝/tmp/project-layer-verify/base-code（代码树摘要 387aeb5c55242e32447ad7ee6063637acb0497ce0112cb34919e053d94e6f869）
 001 快照来源＝/Users/jack/myProject/aiStudio/projects/001_空心纪元
@@ -22,11 +22,11 @@ tsc rc=0
 单测：找到 12 份测试文件（要求不少于 12 份），没过的 0 份
 == workspace-copy ==
 副本已建好：/tmp/project-layer-verify/ws/new（被测）  /tmp/project-layer-verify/ws/base（对照）
-被测副本代码树摘要（/tmp/project-layer-verify/ws/new，不含 projects/）＝06aeed3d34343c80df28f3b9b25414165801e5919b86db8267400fef9bd35726
-001 快照摘要：被测副本 6c703fa74b77322aac884c072a57e14f39706d1c2b4069db5b8f430299fca9e9／对照副本 6c703fa74b77322aac884c072a57e14f39706d1c2b4069db5b8f430299fca9e9（两份应当相同）
+被测副本代码树摘要（/tmp/project-layer-verify/ws/new，不含 projects/）＝db6e10db5ccd4445b187307e029d26b0232717a2cdde2717c616ae14eb48cf46
+001 快照摘要：被测副本 be301598dbc0dce9985c2493a47fa870c0a5875d7b7f4afddb0200f5e4e10c1b／对照副本 be301598dbc0dce9985c2493a47fa870c0a5875d7b7f4afddb0200f5e4e10c1b（两份应当相同）
 == 端口守卫自证：端口上有监听者时拒跑并点名 ==
-HARNESS ERROR Error: 端口 3211 已被进程 10723 占用：先停掉它再跑，否则会连到别的服务上、读数不可信
-    at assertPortsFree (/private/tmp/pl-wt8/system/development/engineering/evidence/2026-12-18_project-layer/api-check.ts:69:24)
+HARNESS ERROR Error: 端口 3211 已被进程 46378 占用：先停掉它再跑，否则会连到别的服务上、读数不可信
+    at assertPortsFree (/private/tmp/pl-wt8/system/development/engineering/evidence/2026-12-18_project-layer/api-check.ts:73:24)
 port-guard rc=2（应当是 2：拒跑）
 == api-check ==
 api-check  ws=/tmp/project-layer-verify/ws
@@ -101,9 +101,9 @@ PASS  C11 新建项目的请求先到、启动随后到：新建不自动切过�
 PASS  C8 启动被预检拦下后闸要放开：批次没在跑，切换照常通  |  独立盲审与正文执笔指向了同一个模型——判官会跟着…｜之后切换 200
 
 == E. 认不出当前项目时不猜 ==
-PASS  E1 本机设置文件被删→说「认不出」并给出原因，9 个读接口一律拒绝，流水线启动不了，盘上一个字不写  |  清单 200 当前=（认不出）｜总览 409｜读接口拒绝 9/9｜启动 400｜本机设置与 projects/一字未动
-PASS  E2 本机设置被写坏（不是合法的 JSON）→说「认不出」并给出原因，9 个读接口一律拒绝，流水线启动不了，盘上一个字不写  |  清单 200 当前=（认不出）｜总览 409｜读接口拒绝 9/9｜启动 400｜本机设置与 projects/一字未动
-PASS  E3 工作台正指着的书被手删了文件夹→说「认不出」并给出原因，9 个读接口一律拒绝，流水线启动不了，盘上一个字不写  |  清单 200 当前=（认不出）｜总览 409｜读接口拒绝 9/9｜启动 400｜本机设置与 projects/一字未动
+PASS  E1 本机设置文件被删→说「认不出」并给出原因；10 个读接口、9 个写接口一律 409＋代号＋原因；流水线启动不了；盘上一个字不写  |  清单 200 当前=（认不出）｜总览 409｜读写接口合规 19/19｜启动 400｜本机设置与 projects/一字未动
+PASS  E2 本机设置被写坏（不是合法的 JSON）→说「认不出」并给出原因；10 个读接口、9 个写接口一律 409＋代号＋原因；流水线启动不了；盘上一个字不写  |  清单 200 当前=（认不出）｜总览 409｜读写接口合规 19/19｜启动 400｜本机设置与 projects/一字未动
+PASS  E3 工作台正指着的书被手删了文件夹→说「认不出」并给出原因；10 个读接口、9 个写接口一律 409＋代号＋原因；流水线启动不了；盘上一个字不写  |  清单 200 当前=（认不出）｜总览 409｜读写接口合规 19/19｜启动 400｜本机设置与 projects/一字未动
 PASS  E4 在顶栏重选一本后恢复正常：本机设置落盘、清单认了、总览读的是选的那本  |  切换 200｜清单当前 001_空心纪元｜总览 200 001_空心纪元
 
 SUMMARY api-check: ALL PASS
@@ -118,14 +118,23 @@ PASS  C10〔撤掉修法〕 切换请求先到、启动随后到：启动被拒�
 
 SUMMARY start-window（撤掉修法后的检测器自证：五条都该报出来，报出来＝PASS）: ALL PASS
 start-window --revert-fix rc=0
-== 检测器自证：认不出当前项目时不猜那几条，撤掉修法必须都报出来 ==
-已撤掉修法：认不出当前项目时又去猜编号最小的那本（改的是副本里的代码，下次建副本会还原）
-PASS  E1〔撤掉修法〕 本机设置文件被删→说「认不出」并给出原因，9 个读接口一律拒绝，流水线启动不了，盘上一个字不写  |  清单 200 当前=001_空心纪元｜总览 200｜读接口拒绝 0/9｜启动 200｜本机设置与 projects/有变化
-PASS  E2〔撤掉修法〕 本机设置被写坏（不是合法的 JSON）→说「认不出」并给出原因，9 个读接口一律拒绝，流水线启动不了，盘上一个字不写  |  清单 200 当前=001_空心纪元｜总览 200｜读接口拒绝 0/9｜启动 200｜本机设置与 projects/有变化
-PASS  E3〔撤掉修法〕 工作台正指着的书被手删了文件夹→说「认不出」并给出原因，9 个读接口一律拒绝，流水线启动不了，盘上一个字不写  |  清单 200 当前=001_空心纪元｜总览 200｜读接口拒绝 0/9｜启动 200｜本机设置与 projects/有变化
+== 检测器自证：认不出当前项目时四个路由的统一映射，撤掉必须都报出来 ==
+已撤掉修法：4 个路由不再把「认不出当前项目」映射成 409＋代号（改的是副本里的代码，下次建副本会还原）
+PASS  E1〔撤掉映射〕 本机设置文件被删→说「认不出」并给出原因；10 个读接口、9 个写接口一律 409＋代号＋原因；流水线启动不了；盘上一个字不写  |  清单 200 当前=（认不出）｜总览 409｜读写接口合规 15/19（不合规：/api/studio/dev-board 500、/api/studio/dev-ideas 500、/api/studio/dev-board/task-status 400、/api/studio/dev-ideas 400）｜启动 400｜本机设置与 projects/一字未动
+PASS  E2〔撤掉映射〕 本机设置被写坏（不是合法的 JSON）→说「认不出」并给出原因；10 个读接口、9 个写接口一律 409＋代号＋原因；流水线启动不了；盘上一个字不写  |  清单 200 当前=（认不出）｜总览 409｜读写接口合规 15/19（不合规：/api/studio/dev-board 500、/api/studio/dev-ideas 500、/api/studio/dev-board/task-status 400、/api/studio/dev-ideas 400）｜启动 400｜本机设置与 projects/一字未动
+PASS  E3〔撤掉映射〕 工作台正指着的书被手删了文件夹→说「认不出」并给出原因；10 个读接口、9 个写接口一律 409＋代号＋原因；流水线启动不了；盘上一个字不写  |  清单 200 当前=（认不出）｜总览 409｜读写接口合规 15/19（不合规：/api/studio/dev-board 500、/api/studio/dev-ideas 500、/api/studio/dev-board/task-status 400、/api/studio/dev-ideas 400）｜启动 400｜本机设置与 projects/一字未动
 PASS  E4 在顶栏重选一本后恢复正常：本机设置落盘、清单认了、总览读的是选的那本  |  切换 200｜清单当前 001_空心纪元｜总览 200 001_空心纪元
 
-SUMMARY project-unresolved（撤掉修法后的检测器自证：三条都该报出来，报出来＝PASS）: ALL PASS
+SUMMARY project-unresolved（撤掉映射后的检测器自证：三条都该报出来，且不合规的恰好是那四个路由，报出来＝PASS）: ALL PASS
+project-unresolved --revert-mapping rc=0
+== 检测器自证：认不出当前项目时不猜那几条，撤掉「不猜」必须都报出来 ==
+已撤掉修法：认不出当前项目时又去猜编号最小的那本（改的是副本里的代码，下次建副本会还原）
+PASS  E1〔撤掉「不猜」〕 本机设置文件被删→说「认不出」并给出原因；10 个读接口、9 个写接口一律 409＋代号＋原因；流水线启动不了；盘上一个字不写  |  清单 200 当前=001_空心纪元｜总览 200｜读写接口合规 0/19（不合规：/api/workspace 200、/api/characters 200、/api/chapters 200、/api/docs-index 200、/api/studio/arc-checkpoint 200、/api/studio/dev-board 200、/api/studio/dev-ideas 200、/api/studio/beats 200、/api/studio/chapters 200、/api/studio/chapter/12 200、/api/workspace/pipeline-config 200、/api/studio/arc-checkpoint/ack 200、/api/studio/dev-board/task-status 400、/api/studio/dev-ideas 201、/api/studio/chapter/13/card 200、/api/studio/chapter/13/draft 200、/api/studio/chapter/13/prefill-constants 200、/api/studio/chapter/13/check-card 200、/api/studio/chapter/13/check-draft 200）｜启动 200｜本机设置与 projects/有变化
+PASS  E2〔撤掉「不猜」〕 本机设置被写坏（不是合法的 JSON）→说「认不出」并给出原因；10 个读接口、9 个写接口一律 409＋代号＋原因；流水线启动不了；盘上一个字不写  |  清单 200 当前=001_空心纪元｜总览 200｜读写接口合规 0/19（不合规：/api/workspace 200、/api/characters 200、/api/chapters 200、/api/docs-index 200、/api/studio/arc-checkpoint 200、/api/studio/dev-board 200、/api/studio/dev-ideas 200、/api/studio/beats 200、/api/studio/chapters 200、/api/studio/chapter/12 200、/api/workspace/pipeline-config 200、/api/studio/arc-checkpoint/ack 200、/api/studio/dev-board/task-status 400、/api/studio/dev-ideas 201、/api/studio/chapter/13/card 200、/api/studio/chapter/13/draft 200、/api/studio/chapter/13/prefill-constants 200、/api/studio/chapter/13/check-card 200、/api/studio/chapter/13/check-draft 200）｜启动 200｜本机设置与 projects/有变化
+PASS  E3〔撤掉「不猜」〕 工作台正指着的书被手删了文件夹→说「认不出」并给出原因；10 个读接口、9 个写接口一律 409＋代号＋原因；流水线启动不了；盘上一个字不写  |  清单 200 当前=001_空心纪元｜总览 200｜读写接口合规 0/19（不合规：/api/workspace 200、/api/characters 200、/api/chapters 200、/api/docs-index 200、/api/studio/arc-checkpoint 200、/api/studio/dev-board 200、/api/studio/dev-ideas 200、/api/studio/beats 200、/api/studio/chapters 200、/api/studio/chapter/12 200、/api/workspace/pipeline-config 200、/api/studio/arc-checkpoint/ack 200、/api/studio/dev-board/task-status 400、/api/studio/dev-ideas 201、/api/studio/chapter/13/card 200、/api/studio/chapter/13/draft 200、/api/studio/chapter/13/prefill-constants 200、/api/studio/chapter/13/check-card 200、/api/studio/chapter/13/check-draft 200）｜启动 200｜本机设置与 projects/有变化
+PASS  E4 在顶栏重选一本后恢复正常：本机设置落盘、清单认了、总览读的是选的那本  |  切换 200｜清单当前 001_空心纪元｜总览 200 001_空心纪元
+
+SUMMARY project-unresolved（撤掉「不猜」后的检测器自证：三条都该报出来，报出来＝PASS）: ALL PASS
 project-unresolved --revert-fix rc=0
 == 执行器等价（001 副本上第 13 章全闭环：改动前 vs 当前） ==
 capture（改动前）rc=0  SUMMARY capture: ALL PASS
