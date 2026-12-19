@@ -3,12 +3,15 @@
 //   B. 项目发现与切换：切过去各接口读新项目，切回来读数复原
 //   C. 拒绝路径：批次在跑时切换→拒绝且本机设置一字不变；目标不存在／缺参→拒绝；
 //      批次刚启动、预检还没做完的那段窗口里切项目／新建后自动切换→同样拒绝、批次不换书；预检被拦下后闸放开
+//   E. 认不出当前项目（盘上不止一本书，本机设置缺失／损坏／指向的书被手删）：不猜，各接口拒绝并说原因，盘上一个字不写；重选后恢复
 // 只在副本上跑，不碰真实项目；模型调用一个不发（批次停在网页写手交稿处，密钥全是占位值）。
 // 前置：先跑 workspace-copy.sh 建好副本。001 迁移（配置里补类型、年代两个键）在这里先在两份副本上预演。
 // 用法：PL_WS=<副本根目录> npx tsx system/development/engineering/evidence/2026-12-18_project-layer/api-check.ts
 //       PL_WS=<副本根目录> npx tsx …/api-check.ts start-window [--revert-fix]
 //         只测启动窗口那几条；带 --revert-fix＝先把修法撤掉再跑一遍，那几条必须报出来——
 //         撤掉修法还全过的检查，等于测不到那段窗口（检测器自证，写手席 #14 的「验伪命令自身静默失败」）
+//       PL_WS=<副本根目录> npx tsx …/api-check.ts project-unresolved [--revert-fix]
+//         只测「认不出当前项目时不猜」那几条（作者 2026-12-19 裁定：报错，让作者自己重新选）；--revert-fix 同上
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
@@ -242,6 +245,81 @@ async function startWindowChecks(settingPath: string, expectBug: boolean): Promi
     rejected.status === 400 && /独立盲审与正文执笔指向了同一个模型/.test(rejected.body?.error ?? '') && rejected.body?.runState?.status !== 'running' && afterFail.status === 200,
     `${(rejected.body?.error ?? '').slice(0, 24)}…｜之后切换 ${afterFail.status}`);
 }
+// 认不出当前项目（作者 2026-12-19 裁定：不许猜——报错，让作者自己重新选）：
+// 盘上不止一本书，而本机设置文件被删、被写坏，或工作台正指着的书被手删了文件夹。
+// 修法在：项目清单说「认不出」并给出原因，总览与各读接口一律拒绝并带原因，流水线启动不了，盘上一个字不写；在顶栏重选一本后恢复。
+// 以前的做法是猜编号最小的那本：人以为在写新书，读写却落在 001 上。
+// expectBug=true 是检测器自证：把修法撤掉（恢复成猜），E1–E3 必须都报出来
+async function unresolvedChecks(expectBug: boolean): Promise<void> {
+  const tag = expectBug ? '〔撤掉修法〕' : '';
+  const settingPath = `${NEW_DIR}/studio.local.json`;
+  const projectsRoot = `${NEW_DIR}/projects`;
+  const settingIs = (dir: string): boolean =>
+    fs.existsSync(settingPath) && fs.readFileSync(settingPath, 'utf-8') === `{\n  "currentProject": "${dir}"\n}\n`;
+  const back = await post(NEW, '/api/projects/switch', { dir: P1 });
+  if (back.status !== 200) throw new Error(`切回 001 失败：${JSON.stringify(back.body)}`);
+  const count = ((await get(NEW, '/api/projects')).body.projects as any[]).length;
+  if (count < 2) throw new Error(`这一组要盘上至少两本书才测得出「不猜」，现在只有 ${count} 本`);
+
+  // 情形三要的是作者原话那种：建一本书、工作台指着它、然后作者手动删掉它的文件夹
+  const doomed = await post(NEW, '/api/projects', { title: `被手删的书${String(Date.now() % 1e6)}` });
+  if (doomed.status !== 200 || !doomed.body.projectDir || doomed.body.current?.dir !== doomed.body.projectDir) {
+    throw new Error(`建「被手删的书」失败，或建好后没切过去：${JSON.stringify(doomed.body)}`);
+  }
+  const doomedDir: string = doomed.body.projectDir;
+  const settingText = (): string => (fs.existsSync(settingPath) ? fs.readFileSync(settingPath, 'utf-8') : '（文件不存在）');
+
+  const cases = [
+    { id: 'E1', name: '本机设置文件被删', books: count + 1, why: '本机还没设置当前项目',
+      break: () => fs.rmSync(settingPath) },
+    { id: 'E2', name: '本机设置被写坏（不是合法的 JSON）', books: count + 1, why: '本机的当前项目设置损坏',
+      break: () => fs.writeFileSync(settingPath, '{坏掉的', 'utf-8') },
+    { id: 'E3', name: '工作台正指着的书被手删了文件夹', books: count, why: `本机设置指向的「${doomedDir}」已不存在`,
+      break: () => {
+        fs.writeFileSync(settingPath, `{\n  "currentProject": "${doomedDir}"\n}\n`, 'utf-8');
+        fs.rmSync(`${projectsRoot}/${doomedDir}`, { recursive: true });
+      } },
+  ];
+  // 页面一打开、或切到各页时会读的接口：认不出当前项目时一个都不许给数据
+  const READS = ['/api/workspace', '/api/characters', '/api/chapters', '/api/studio/chapters', '/api/studio/beats',
+    '/api/studio/arc-checkpoint', '/api/studio/pipeline/config', '/api/studio/dev-board', '/api/studio/dev-ideas'];
+  const REASON = '还没认出当前项目';
+
+  for (const c of cases) {
+    await c.break();
+    // 基准取在「弄坏」之后：情形三弄坏的动作本身就是删掉那本书的文件夹，那一下不算工作台写的
+    const settingBefore = settingText();
+    const tree0 = treeHash(projectsRoot);
+    const list = await get(NEW, '/api/projects');
+    const reads: Record<string, { status: number; body: any }> = {};
+    for (const path of READS) reads[path] = await get(NEW, path);
+    const ws = reads['/api/workspace'];
+    const start = await post(NEW, '/api/studio/pipeline/start', {});
+    if (start.status === 200) await stopBatch(); // 撤掉修法时批次真会跑起来：停掉它再往下看
+    const runState = (await get(NEW, '/api/studio/pipeline/status')).body.runState;
+    // 本机设置文件原样（坏的就让它坏着，不替作者改写或删掉）、projects/ 整棵树一字不变
+    const untouched = settingText() === settingBefore && treeHash(projectsRoot) === tree0;
+    const rejected = Object.values(reads).filter((r) => r.status !== 200 && typeof r.body?.error === 'string' && r.body.error.includes(REASON));
+    const fixed =
+      list.status === 200 && list.body.current === null && list.body.source === 'unresolved' &&
+      String(list.body.note).startsWith(c.why) && list.body.note.includes(`盘上有 ${c.books} 本书`) && list.body.projects.length === c.books &&
+      rejected.length === READS.length && ws.status === 409 && ws.body.code === 'NO_CURRENT_PROJECT' && String(ws.body.error).includes(c.why) &&
+      start.status === 400 && String(start.body?.error).includes(REASON) && start.body?.runState?.status !== 'running' && runState?.status !== 'running' &&
+      untouched;
+    // 缺陷的样子：猜了编号最小的那本（清单、总览都认在它上面），启动也进了
+    const bug =
+      list.body?.current?.dir === P1 && list.body.source !== 'unresolved' && ws.status === 200 && ws.body?.projectDir === P1 && start.status === 200;
+    rec(`${c.id}${tag} ${c.name}→说「认不出」并给出原因，${READS.length} 个读接口一律拒绝，流水线启动不了，盘上一个字不写`, expectBug ? bug : fixed,
+      `清单 ${list.status} 当前=${list.body?.current?.dir ?? '（认不出）'}｜总览 ${ws.status}｜读接口拒绝 ${rejected.length}/${READS.length}｜启动 ${start.status}｜本机设置与 projects/${untouched ? '一字未动' : '有变化'}`);
+  }
+
+  const re = await post(NEW, '/api/projects/switch', { dir: P1 });
+  const listR = await get(NEW, '/api/projects');
+  const wsR = await get(NEW, '/api/workspace');
+  rec('E4 在顶栏重选一本后恢复正常：本机设置落盘、清单认了、总览读的是选的那本',
+    re.status === 200 && settingIs(P1) && listR.body.source === 'setting' && listR.body.current?.dir === P1 && wsR.status === 200 && wsR.body.projectDir === P1,
+    `切换 ${re.status}｜清单当前 ${listR.body?.current?.dir}｜总览 ${wsR.status} ${wsR.body?.projectDir}`);
+}
 async function waitHealthy(base: string): Promise<void> {
   for (let i = 0; i < 90; i += 1) {
     try {
@@ -263,6 +341,18 @@ async function waitUntil<T>(fn: () => Promise<T | null>, what: string, ms = 9000
 
 const readJson = (p: string): any => JSON.parse(fs.readFileSync(p, 'utf-8'));
 const writeJson = (p: string, value: unknown): void => fs.writeFileSync(p, `${JSON.stringify(value, null, 2)}\n`, 'utf-8');
+// 一棵目录树的内容哈希：拒绝路径前后必须一字不变
+function treeHash(dir: string): string {
+  const walk = (d: string, acc: string[]): string[] => {
+    for (const ent of fs.readdirSync(d, { withFileTypes: true }).sort((x, y) => x.name.localeCompare(y.name))) {
+      const abs = `${d}/${ent.name}`;
+      if (ent.isDirectory()) walk(abs, acc);
+      else if (ent.isFile()) acc.push(`${abs.slice(dir.length)}:${sha256(abs)}`);
+    }
+    return acc;
+  };
+  return crypto.createHash('sha256').update(walk(dir, []).join('\n')).digest('hex');
+}
 
 async function main(): Promise<void> {
   console.log(`api-check  ws=${WS}`);
@@ -375,18 +465,6 @@ async function main(): Promise<void> {
     const projectsRoot = `${NEW_DIR}/projects`;
     const settingIs = (dir: string): boolean =>
       fs.existsSync(settingPath) && fs.readFileSync(settingPath, 'utf-8') === `{\n  "currentProject": "${dir}"\n}\n`;
-    // projects/ 整棵树的内容哈希：拒绝路径前后必须一字不变
-    const treeHash = (dir: string): string => {
-      const walk = (d: string, acc: string[]): string[] => {
-        for (const ent of fs.readdirSync(d, { withFileTypes: true }).sort((x, y) => x.name.localeCompare(y.name))) {
-          const abs = `${d}/${ent.name}`;
-          if (ent.isDirectory()) walk(abs, acc);
-          else if (ent.isFile()) acc.push(`${abs.slice(dir.length)}:${sha256(abs)}`);
-        }
-        return acc;
-      };
-      return crypto.createHash('sha256').update(walk(dir, []).join('\n')).digest('hex');
-    };
     const P2_DIRS = ['characters', 'worldbuilding', 'outline/章节卡', 'outline/keywords', 'manuscript/第一卷', 'ledger/review_records', 'ledger/runs', 'ledger/state_changes', 'ledger/emergence_assessments'];
 
     rec('B0 起步时本机没有「当前项目」设置', !fs.existsSync(settingPath));
@@ -522,6 +600,10 @@ async function main(): Promise<void> {
 
       // 启动预检的那段窗口：批次刚启动、状态还没变成 running 时，切项目与新建后的自动切换都必须被拒
       await startWindowChecks(settingPath, false);
+
+      // ---------- E. 认不出当前项目：不猜，报错让作者重选 ----------
+      console.log('\n== E. 认不出当前项目时不猜 ==');
+      await unresolvedChecks(false);
     } finally {
       fs.writeFileSync(cfgPath, cfgBackup, 'utf-8');
     }
@@ -577,5 +659,36 @@ async function startWindowOnly(): Promise<void> {
   console.log(`\nSUMMARY start-window${expectBug ? '（撤掉修法后的检测器自证：五条都该报出来，报出来＝PASS）' : ''}: ${fails === 0 ? 'ALL PASS' : `${fails} FAIL`}`);
 }
 
+// 只测「认不出当前项目时不猜」：在同一份副本上，修法在跑一遍；再撤掉修法跑一遍（--revert-fix），E1–E3 必须都报出来
+async function unresolvedOnly(): Promise<void> {
+  const expectBug = process.argv.includes('--revert-fix');
+  assertPortsFree();
+  if (expectBug) {
+    // 撤修法＝恢复成「认不出就猜编号最小的那本」。任何一处找不到就直接停：不许静默地测了个寂寞
+    const file = `${NEW_DIR}/src/lib/projectRegistry.ts`;
+    const src = fs.readFileSync(file, 'utf-8');
+    const from = "    project: null,\n    source: 'unresolved',\n";
+    if (!src.includes(from)) throw new Error(`撤修法失败：在 ${file} 里没找到「${from.trim()}」——修法变了，这个自证要跟着改`);
+    fs.writeFileSync(file, src.replace(from, "    project: projects[0],\n    source: 'lowest-code',\n"), 'utf-8');
+    console.log('已撤掉修法：认不出当前项目时又去猜编号最小的那本（改的是副本里的代码，下次建副本会还原）');
+  }
+  const cfgPath = `${NEW_DIR}/projects/${P1}/ledger/studio_runner_config.json`;
+  const procs = [startServer(NEW_DIR, 3211, 'new')];
+  const cfgBackup = writeWebConfig(cfgPath);
+  try {
+    await waitHealthy(NEW);
+    if (procs[0].exitCode !== null) throw new Error(`被测服务刚启动就退出了（exit ${procs[0].exitCode}）`);
+    if (!(await get(NEW, '/api/projects')).body.projects.some((p: any) => p.dir === P2)) {
+      const made = await post(NEW, '/api/projects', { code: '002', title: '试写书' });
+      if (made.status !== 200 || made.body.projectDir !== P2) throw new Error(`建第二本书失败：${JSON.stringify(made.body)}`);
+    }
+    await unresolvedChecks(expectBug);
+  } finally {
+    for (const p of procs) p.kill('SIGTERM');
+    fs.writeFileSync(cfgPath, cfgBackup, 'utf-8');
+  }
+  console.log(`\nSUMMARY project-unresolved${expectBug ? '（撤掉修法后的检测器自证：三条都该报出来，报出来＝PASS）' : ''}: ${fails === 0 ? 'ALL PASS' : `${fails} FAIL`}`);
+}
+
 const MODE = process.argv[2] ?? 'all';
-(MODE === 'start-window' ? startWindowOnly() : main()).then(() => process.exit(fails ? 1 : 0)).catch((e) => { console.error('HARNESS ERROR', e); process.exit(2); });
+(MODE === 'start-window' ? startWindowOnly() : MODE === 'project-unresolved' ? unresolvedOnly() : main()).then(() => process.exit(fails ? 1 : 0)).catch((e) => { console.error('HARNESS ERROR', e); process.exit(2); });

@@ -112,6 +112,12 @@ cat "$HERE/logs/start-window-tamper.txt"
 echo "start-window --revert-fix rc=$rc"
 [ "$rc" -eq 0 ] || exit "$rc"
 
+echo "== 检测器自证：认不出当前项目时不猜那几条，撤掉修法必须都报出来 =="
+PL_WS="$V" npx tsx "$HERE/api-check.ts" project-unresolved --revert-fix > "$HERE/logs/project-unresolved-tamper.txt" 2>&1; rc=$?
+cat "$HERE/logs/project-unresolved-tamper.txt"
+echo "project-unresolved --revert-fix rc=$rc"
+[ "$rc" -eq 0 ] || exit "$rc"
+
 echo "== 执行器等价（001 副本上第 13 章全闭环：改动前 vs 当前） =="
 # 上一轮的旧产物先清掉：capture 半路失败时，compare 会拿旧产物接着过
 rm -rf "$W/cap-base" "$W/cap-now"
