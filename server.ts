@@ -137,6 +137,14 @@ function sendProjectError(res: express.Response, error: unknown): boolean {
   return false;
 }
 
+// 只管「认不出当前项目」那一种：凡是靠当前项目的接口，认不出时一律回同一个 409＋代号（同 sendProjectError）。
+// 别的错不在这里处理，交回各路由照各自的原样回——给本来就带 { ok: false, error } 或按 400 回的路由用
+function sendUnresolvedProject(res: express.Response, error: unknown): boolean {
+  if (!(error instanceof ActiveProjectError) || error.kind !== 'unresolved') return false;
+  sendProjectError(res, error);
+  return true;
+}
+
 // projects/README.md 的「当前项目」清单跟上新项目；没有这份索引就不动，不影响创建
 async function appendProjectIndexLine(projectDir: string): Promise<void> {
   try {
@@ -1056,6 +1064,7 @@ async function startServer() {
         },
       });
     } catch (error) {
+      if (sendUnresolvedProject(res, error)) return;
       res.status(500).json({ ok: false, error: error instanceof Error ? error.message : '开发面板聚合失败' });
     }
   });
@@ -1088,6 +1097,7 @@ async function startServer() {
       await fs.writeFile(planPath, `${JSON.stringify(plan, null, 2)}\n`, 'utf-8');
       res.json({ ok: true, updatedAt: plan.updatedAt });
     } catch (error) {
+      if (sendUnresolvedProject(res, error)) return;
       res.status(400).json({ ok: false, error: error instanceof Error ? error.message : '状态写回失败' });
     }
   });
@@ -1099,6 +1109,7 @@ async function startServer() {
       const file = await readDevIdeasFile(paths.devIdeasRel);
       res.json({ ok: true, updatedAt: file.updatedAt, note: file.note, ideas: file.ideas });
     } catch (error) {
+      if (sendUnresolvedProject(res, error)) return;
       res.status(500).json({ ok: false, error: error instanceof Error ? error.message : '想法池读取失败' });
     }
   });
@@ -1124,6 +1135,7 @@ async function startServer() {
       await writeDevIdeasFile(paths.devIdeasRel, { ...file, updatedAt: now, ideas: [...file.ideas, idea] });
       res.status(201).json({ ok: true, idea, updatedAt: now });
     } catch (error) {
+      if (sendUnresolvedProject(res, error)) return;
       res.status(400).json({ ok: false, error: error instanceof Error ? error.message : '想法添加失败' });
     }
   });

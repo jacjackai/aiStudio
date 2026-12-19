@@ -324,8 +324,10 @@ export const DevBoardPanel: React.FC = () => {
   const load = useCallback(async () => {
     try {
       const res = await fetch('/api/studio/dev-board');
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setData((await res.json()) as DevBoardData);
+      const d = (await res.json().catch(() => null)) as (DevBoardData & { error?: string }) | null;
+      // 失败时带上服务端给的原因（如「还没认出当前项目：…」），没有原因才退回状态码
+      if (!res.ok) throw new Error(d?.error ?? `HTTP ${res.status}`);
+      setData(d as DevBoardData);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : '加载失败');
