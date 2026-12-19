@@ -16,8 +16,15 @@ export interface ActiveProjectPaths {
   paths: ProjectPaths;
 }
 
-// 项目解析失败（一个项目都没有、配置不是合法 JSON、配置里的路径不合规）：调用方把原因原样回给界面，不吞成「读取失败」
-export class ActiveProjectError extends Error {}
+// 项目解析失败（认不出当前项目、一个项目都没有、配置不是合法 JSON、配置里的路径不合规）：
+// 调用方把原因原样回给界面，不吞成「读取失败」
+export class ActiveProjectError extends Error {
+  // unresolved＝认不出当前项目（盘上不止一本书，本机设置缺失、损坏或指向已删的项目）：
+  // 不是服务坏了，是等作者在顶栏选一本——界面按这个代号显示「请选择项目」
+  constructor(message: string, readonly kind: 'unresolved' | 'invalid' = 'invalid') {
+    super(message);
+  }
+}
 
 function isNodeError(error: unknown): error is NodeJS.ErrnoException {
   return error instanceof Error && 'code' in error;
@@ -25,7 +32,11 @@ function isNodeError(error: unknown): error is NodeJS.ErrnoException {
 
 export async function loadActiveProjectPaths(repoRoot: string): Promise<ActiveProjectPaths> {
   try {
-    const current = await resolveCurrentProject(repoRoot);
+    const resolved = await resolveCurrentProject(repoRoot);
+    if (!resolved.project) {
+      throw new ActiveProjectError('还没认出当前项目：' + resolved.note, 'unresolved');
+    }
+    const current: ResolvedCurrentProject = resolved;
     const dir = current.project.dir;
     const configRel = `projects/${dir}/ledger/pipeline_config.json`;
     // 配置坏了就拦下点名：悄悄按默认目录读写，会把文件落到别处去

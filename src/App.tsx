@@ -28,6 +28,8 @@ const NOTES_MIGRATED_FLAG = 'gpt_novel_note_v2_migrated';
 
 const noteStorageKey = (projectDir: string, chapterKey: string): string =>
   `${NOTES_STORAGE_PREFIX}${projectDir}_${chapterKey}`;
+// 服务端认不出当前项目时回的错误前缀（见 lib/activeProject.ts）；后面跟的是原因
+const UNRESOLVED_PREFIX = '还没认出当前项目：';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
@@ -36,6 +38,9 @@ export function App() {
   const [workspace, setWorkspace] = useState<WorkspaceSummary | null>(null);
   const [workspaceLoading, setWorkspaceLoading] = useState(true);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  // 非空＝服务端认不出当前项目（盘上不止一本书，本机设置缺失、损坏或指向已删的书），存的是原因：
+  // 提示只出在「项目总览」页，其他页照常打开；作者在顶栏选一本书后整页按它重读
+  const [projectUnresolved, setProjectUnresolved] = useState<string | null>(null);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [nextCode, setNextCode] = useState('');
   const [newProjectOpen, setNewProjectOpen] = useState(false);
@@ -77,7 +82,23 @@ export function App() {
         fetch('/api/docs-index'),
         fetch('/api/projects'),
       ]);
+      // 认不出当前项目不是服务连不上：项目清单照常读、顶栏选择器照常可用，项目页换成原因——作者选一本书后整页按它重读
+      if (wsRes.status === 409) {
+        const failure = (await wsRes.json().catch(() => null)) as { code?: string; error?: string } | null;
+        if (failure?.code === 'NO_CURRENT_PROJECT') {
+          setWorkspace(null);
+          setDocs([]);
+          setProjectUnresolved(failure.error?.startsWith(UNRESOLVED_PREFIX) ? failure.error.slice(UNRESOLVED_PREFIX.length) : failure.error ?? '');
+          if (projectsRes.ok) {
+            const list = (await projectsRes.json()) as { projects: ProjectSummary[]; nextCode: string };
+            setProjects(list.projects);
+            setNextCode(list.nextCode ?? '');
+          }
+          return;
+        }
+      }
       if (!wsRes.ok) throw new Error('workspace failed');
+      setProjectUnresolved(null);
       const wsData = (await wsRes.json()) as WorkspaceSummary;
       setWorkspace(wsData);
       setSelectedDocPath((prev) => prev || wsData.volumePlanPath);
@@ -215,13 +236,15 @@ export function App() {
     URL.revokeObjectURL(url);
   };
 
-  // 切换项目：服务端落下本机设置后整页重读——各页、流水线、开发面板都按新项目重新取数
+  // 切换项目：服务端落下本机设置后整页重读——各页、流水线、开发面板都按新项目重新取数。
+  // 认不出当前项目时（workspace 是空的）也走这里：选一本书就是重新认
   const handleSwitchProject = async (dir: string) => {
     if (dir === NEW_PROJECT_OPTION) {
       setNewProjectOpen(true);
       return;
     }
-    if (!workspace || dir === workspace.projectDir) return;
+    if (!dir) return; // 占位项「请选择项目…」
+    if (workspace && dir === workspace.projectDir) return;
     if (activeTab === 'settings' && settingsDirty) {
       if (!window.confirm('系统配置有未保存的改动，切换项目将丢弃这些改动。仍要切换吗？')) {
         return;
@@ -296,7 +319,12 @@ export function App() {
       <main className={['dev', 'ideas', 'github'].includes(activeTab) ? '' : 'mx-auto max-w-[1280px] px-4 py-6 sm:px-6 sm:py-8'}>
         {activeTab === 'overview' && (
           <>
-            {workspaceLoading ? (
+            {projectUnresolved ? (
+              <div className="rounded-xl border border-red-200 bg-white p-8 text-center">
+                <p className="text-sm font-medium text-red-700">还没认出当前项目</p>
+                <p className="mt-2 text-sm text-slate-700">{projectUnresolved}</p>
+              </div>
+            ) : workspaceLoading ? (
               <div className="h-72 animate-pulse rounded-xl border border-slate-200 bg-white" />
             ) : workspaceError || !workspace ? (
               <div className="rounded-xl border border-red-200 bg-white p-8 text-center">

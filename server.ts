@@ -126,7 +126,12 @@ async function loadActiveProject(): Promise<ActiveProject> {
 
 function sendProjectError(res: express.Response, error: unknown): boolean {
   if (error instanceof ActiveProjectError) {
-    res.status(500).json({ error: error.message });
+    if (error.kind === 'unresolved') {
+      // 认不出当前项目：不是服务坏了，是等作者在顶栏选一本——单独给状态码和代号，界面照这个显示「请选择项目」
+      res.status(409).json({ ok: false, code: 'NO_CURRENT_PROJECT', error: error.message });
+    } else {
+      res.status(500).json({ error: error.message });
+    }
     return true;
   }
   return false;
@@ -480,7 +485,7 @@ async function startServer() {
         volumeName: identity.volumeName,
         genre: identity.genre,
         era: identity.era,
-        // 本机没设置当前项目时，说明它是怎么定下来的（唯一项目／编号最小）
+        // 本机设置没直接定下当前项目时（认了唯一的那本书），说明它是怎么定下来的
         currentProjectNote: current.note,
         // 界面拼路径只认这几条，不在前端再按目录名推一遍
         volumePlanPath: paths.planRel,
@@ -520,6 +525,7 @@ async function startServer() {
         ],
       });
     } catch (error) {
+      if (sendProjectError(res, error)) return;
       console.error('Failed to load workspace overview:', error);
       res.status(500).json({ error: '无法读取工作区概况' });
     }

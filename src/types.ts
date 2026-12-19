@@ -38,9 +38,12 @@ export interface ProjectSummary {
 export interface ProjectsResponse {
   ok: boolean;
   projects: ProjectSummary[];
-  current: ProjectSummary;
-  // 当前项目是怎么定下来的：本机设置／唯一项目／编号最小
-  source: 'setting' | 'only-one' | 'lowest-code';
+  // 认不出当前项目时为 null（见 source 的 unresolved）
+  current: ProjectSummary | null;
+  // 当前项目是怎么定下来的：本机设置／盘上只有这一本书。
+  // unresolved＝认不出（盘上不止一本书，而本机设置缺失、损坏或指向已删的书）：工作台不猜，等作者在顶栏选一本
+  source: 'setting' | 'only-one' | 'unresolved';
+  // 怎么定下来的、或为什么认不出
   note: string;
   nextCode: string;
 }

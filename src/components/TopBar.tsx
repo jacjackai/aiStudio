@@ -76,18 +76,22 @@ export const TopBar: React.FC<TopBarProps> = ({
         </nav>
 
         <div className="flex shrink-0 items-center gap-2">
-          {/* 当前项目：顶栏常驻，切到哪一页都看得见现在是哪本书 */}
-          {currentProjectDir && projects.length > 0 && (
+          {/* 当前项目：顶栏常驻，切到哪一页都看得见现在是哪本书。
+              认不出当前项目时（盘上不止一本书、本机设置缺失或指向已删的书）选择器照常在、显示「请选择项目…」并描蓝边——作者在这里选一本 */}
+          {projects.length > 0 && (
             <CellSelect
               ariaLabel="当前项目"
-              value={currentProjectDir}
+              value={currentProjectDir ?? ''}
               options={[
+                ...(currentProjectDir ? [] : [{ value: '', label: '请选择项目…' }]),
                 ...projects.map((p) => ({ value: p.dir, label: `${p.code} ${p.title}` })),
                 { value: NEW_PROJECT_OPTION, label: '＋ 新建项目…' },
               ]}
               onChange={onSwitchProject}
               className="w-44 shrink-0 sm:w-52"
-              triggerClassName="flex w-full cursor-pointer items-center justify-between gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-left text-xs text-slate-900 hover:bg-slate-50 focus:border-[#1E40AF] focus:outline-none"
+              triggerClassName={`flex w-full cursor-pointer items-center justify-between gap-1 rounded-lg border bg-white px-2.5 py-1.5 text-left text-xs hover:bg-slate-50 focus:outline-none focus:border-[#1E40AF] ${
+                currentProjectDir ? 'border-slate-200 text-slate-900' : 'border-[#1E40AF] font-medium text-[#1E40AF]'
+              }`}
             />
           )}
           <button

@@ -15,9 +15,30 @@ export interface WorkspaceProject {
 
 export interface ResolvedCurrentProject {
   project: WorkspaceProject;
-  source: 'setting' | 'only-one' | 'lowest-code';
+  source: 'setting' | 'only-one';
   note: string;
 }
+
+// 认不出当前项目：盘上不止一本书，而本机设置缺失、损坏，或指向的项目已经不在了。
+// 这时不替作者猜（猜最低编号的话，人以为在写新书，读写却落在 001 上）——报出原因，等作者在顶栏重新选一本
+export type UnresolvedReason = 'missing' | 'broken' | 'stale';
+
+export interface UnresolvedCurrentProject {
+  project: null;
+  source: 'unresolved';
+  reason: UnresolvedReason;
+  note: string;
+  // 本机设置里记的项目目录名（缺失或损坏时为 null）
+  settingDir: string | null;
+}
+
+export type CurrentProjectResolution = ResolvedCurrentProject | UnresolvedCurrentProject;
+
+// 本机当前项目设置的原样读数
+export type CurrentProjectSetting =
+  | { state: 'missing' }
+  | { state: 'broken' }
+  | { state: 'ok'; dir: string };
 
 function isNodeError(error: unknown): error is NodeJS.ErrnoException {
   return error instanceof Error && 'code' in error;
@@ -66,12 +87,12 @@ export async function listProjects(repoRoot: string): Promise<WorkspaceProject[]
   return projects;
 }
 
-export async function readCurrentProjectDir(repoRoot: string): Promise<string | null> {
+export async function readCurrentProjectSetting(repoRoot: string): Promise<CurrentProjectSetting> {
   let content: string;
   try {
     content = await readFile(join(repoRoot, CURRENT_PROJECT_FILE), 'utf8');
   } catch (error) {
-    if (isNodeError(error) && error.code === 'ENOENT') return null;
+    if (isNodeError(error) && error.code === 'ENOENT') return { state: 'missing' };
     throw error;
   }
 
@@ -79,7 +100,7 @@ export async function readCurrentProjectDir(repoRoot: string): Promise<string | 
   try {
     value = JSON.parse(content);
   } catch {
-    return null;
+    return { state: 'broken' };
   }
 
   if (
@@ -88,16 +109,33 @@ export async function readCurrentProjectDir(repoRoot: string): Promise<string | 
     Array.isArray(value) ||
     !('currentProject' in value)
   ) {
-    return null;
+    return { state: 'broken' };
   }
 
   const currentProject = (value as Record<string, unknown>).currentProject;
   return typeof currentProject === 'string' && currentProject.trim()
-    ? currentProject.trim()
-    : null;
+    ? { state: 'ok', dir: currentProject.trim() }
+    : { state: 'broken' };
 }
 
-export async function resolveCurrentProject(repoRoot: string): Promise<ResolvedCurrentProject> {
+export async function readCurrentProjectDir(repoRoot: string): Promise<string | null> {
+  const setting = await readCurrentProjectSetting(repoRoot);
+  return setting.state === 'ok' ? setting.dir : null;
+}
+
+// 本机设置没指向一个在册项目时，说明是哪一种情况
+function describeSetting(setting: CurrentProjectSetting): { reason: UnresolvedReason; short: string } {
+  if (setting.state === 'missing') return { reason: 'missing', short: '本机还没设置当前项目' };
+  if (setting.state === 'broken') {
+    return {
+      reason: 'broken',
+      short: '本机的当前项目设置损坏（' + CURRENT_PROJECT_FILE + ' 不是合法的 JSON，或缺「currentProject」一项）',
+    };
+  }
+  return { reason: 'stale', short: '本机设置指向的「' + setting.dir + '」已不存在' };
+}
+
+export async function resolveCurrentProject(repoRoot: string): Promise<CurrentProjectResolution> {
   const projects = await listProjects(repoRoot);
   if (projects.length === 0) {
     throw new Error(
@@ -105,26 +143,34 @@ export async function resolveCurrentProject(repoRoot: string): Promise<ResolvedC
     );
   }
 
-  const setting = await readCurrentProjectDir(repoRoot);
-  const selected = setting ? projects.find((project) => project.dir === setting) : undefined;
+  const setting = await readCurrentProjectSetting(repoRoot);
+  const settingDir = setting.state === 'ok' ? setting.dir : null;
+  const selected = settingDir
+    ? projects.find((project) => project.dir === settingDir)
+    : undefined;
   if (selected) {
     return { project: selected, source: 'setting', note: '' };
   }
 
+  const why = describeSetting(setting);
+
+  // 只有一本书：没有别的可选，照旧自动认它，并说明是怎么定下来的
   if (projects.length === 1) {
     return {
       project: projects[0],
       source: 'only-one',
-      note: setting
-        ? '本机设置指向的「' + setting + '」已不存在，已自动改用唯一项目'
-        : '本机还没设置当前项目，已自动改用唯一项目',
+      note: why.short + '，已自动改用唯一项目',
     };
   }
 
+  // 不止一本：不猜。报出原因，由作者在顶栏重新选一本——猜最低编号的话，
+  // 人以为在写新书，读写却落在编号最小的那本上
   return {
-    project: projects[0],
-    source: 'lowest-code',
-    note: '本机还没设置当前项目，已自动选用编号最小的项目',
+    project: null,
+    source: 'unresolved',
+    reason: why.reason,
+    note: why.short + '——盘上有 ' + projects.length + ' 本书，工作台不猜是哪一本，请在右上角重新选择',
+    settingDir,
   };
 }
 

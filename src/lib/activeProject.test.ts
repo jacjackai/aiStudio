@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { ActiveProjectError, loadActiveProjectPaths } from './activeProject.ts';
@@ -88,5 +89,45 @@ test('一个项目都没有：把原因原样报出来', async () => {
       (error: unknown) =>
         error instanceof ActiveProjectError && /没有找到任何小说项目/.test(error.message),
     );
+  });
+});
+
+test('认不出当前项目（盘上不止一本书，本机设置缺失或指向已删的书）：单独一种错、带上原因，盘上一个字不写；重选一本后照常认', async () => {
+  await withTempRepo(async (repoRoot) => {
+    await addProject(repoRoot, '001_甲书', '{}');
+    await addProject(repoRoot, '002_乙书', '{}');
+    const settingPath = join(repoRoot, 'studio.local.json');
+
+    await assert.rejects(
+      () => loadActiveProjectPaths(repoRoot),
+      (error: unknown) =>
+        error instanceof ActiveProjectError &&
+        error.kind === 'unresolved' &&
+        error.message === '还没认出当前项目：本机还没设置当前项目——盘上有 2 本书，工作台不猜是哪一本，请在右上角重新选择',
+    );
+    assert.equal(existsSync(settingPath), false);
+
+    // 作者手删了工作台正指着的那本书的文件夹
+    await writeFile(settingPath, '{"currentProject":"003_被手删的书"}\n', 'utf8');
+    await assert.rejects(
+      () => loadActiveProjectPaths(repoRoot),
+      (error: unknown) =>
+        error instanceof ActiveProjectError &&
+        error.kind === 'unresolved' &&
+        /本机设置指向的「003_被手删的书」已不存在——盘上有 2 本书/.test(error.message),
+    );
+    assert.equal(await readFile(settingPath, 'utf8'), '{"currentProject":"003_被手删的书"}\n');
+
+    await writeFile(settingPath, '{"currentProject":"002_乙书"}\n', 'utf8');
+    assert.equal((await loadActiveProjectPaths(repoRoot)).current.project.dir, '002_乙书');
+  });
+});
+
+test('盘上只有一本书：本机设置缺失也照旧自动认它', async () => {
+  await withTempRepo(async (repoRoot) => {
+    await addProject(repoRoot, '001_甲书', '{}');
+    const resolved = await loadActiveProjectPaths(repoRoot);
+    assert.equal(resolved.current.source, 'only-one');
+    assert.equal(resolved.current.project.dir, '001_甲书');
   });
 });
