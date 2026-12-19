@@ -23,9 +23,18 @@ PROJECT_SRC="${PL_PROJECT_SRC:-$REPO/projects/001_空心纪元}"
 [ -d "$PROJECT_SRC/manuscript" ] || { echo "001 源目录不完整：$PROJECT_SRC"; exit 2; }
 # 这套核对围着「第 13 章＝第一个空缺章」设计：001 快照必须是第 13–16 章清除后的 12 章（capture 拿第 12 章当夹具、
 # 批次从第 13 章起跑，C6／C7b／C11 核对「已写 12 章」）。拿别的份数来跑，要等十二分钟才在接口核对里报三处 FAIL，
-# 原因却不在被测代码——开跑前就查，不对直接拒
+# 原因却不在被测代码——开跑前就查，不对直接拒。
+# 逐章核对，不能只数份数（写手席 #14 四审 P2-3）：第 01–11 章加第 13 章，数出来也是 12 份，却既缺第 12 章夹具、第 13 章又已存在
+snapshot_bad=""
+for n in 01 02 03 04 05 06 07 08 09 10 11 12; do
+  [ -f "$PROJECT_SRC/manuscript/第一卷/第${n}章.md" ] || snapshot_bad="${snapshot_bad}、第${n}章.md 不在"
+done
+[ -e "$PROJECT_SRC/manuscript/第一卷/第13章.md" ] && snapshot_bad="${snapshot_bad}、第13章.md 已在"
 chapters_n=$(find "$PROJECT_SRC/manuscript" -type f -name '第*章.md' | wc -l | tr -d ' ')
-[ "$chapters_n" -eq 12 ] || { echo "001 快照不是 12 章（数到 ${chapters_n} 份正文）：这套核对按「第 13 章是第一个空缺章」设计。用 PL_PROJECT_SRC 指到第 13–16 章清除后的那份 001（现在是 ${PROJECT_SRC}）"; exit 2; }
+if [ -n "$snapshot_bad" ] || [ "$chapters_n" -ne 12 ]; then
+  echo "001 快照不对：这份核对要的是「第 01–12 章逐章都在、第 13 章还没有」的 001（共 12 章）；现在这份数到 ${chapters_n} 份正文${snapshot_bad}。用 PL_PROJECT_SRC 指到第 13–16 章清除后的那份 001（现在是 ${PROJECT_SRC}）"
+  exit 2
+fi
 cd "$REPO" || exit 2
 CAP="$HERE/capture-001.ts"
 mkdir -p "$HERE/logs"
@@ -71,13 +80,17 @@ echo "== unit =="
 # 那样数出来是满的、实际一份都跑不了——零单测自证时真抓到过，见 logs/run-all-failpath.txt 的探针三。
 # PL_MIN_TESTS＝最少要找到几份（默认 12＝现有测试文件的数目，少一份就说明有测试没被找到）。
 # 必须是正整数：设成非数字时 [ a -lt b ] 会报整数表达式错误、整个条件被当成假，设成 0 则直接放行——
-# 两种都会让「零单测」重新蒙混过去（写手席 #14 三审）。非法值一律报错退出，硬下限不许调成 0
+# 两种都会让「零单测」重新蒙混过去（写手席 #14 三审）。非法值一律报错退出，硬下限不许调成 0。
+# 光「全是数字」还不够（写手席 #14 四审 P2-1）：00、000 这样的全零串能过字符检查，比起来又等于 0。
+# 所以按十进制取它的数值再判（10# 前缀：不让 010 被当成八进制），不小于 1 才算数；判不出来也按不过处理
 unit_bad=0
 unit_count=0
 unit_min="${PL_MIN_TESTS:-12}"
 case "$unit_min" in
-  ''|*[!0-9]*|0) echo "PL_MIN_TESTS 必须是正整数，现在是「${unit_min}」——不许把单测下限调成 0 或非数字"; exit 2 ;;
+  ''|*[!0-9]*) echo "PL_MIN_TESTS 必须是正整数，现在是「${unit_min}」——不许把单测下限调成 0 或非数字"; exit 2 ;;
 esac
+unit_min=$((10#$unit_min))
+if ! [ "$unit_min" -ge 1 ]; then echo "PL_MIN_TESTS 必须是正整数，现在是「${PL_MIN_TESTS}」——全零串（如 00）等于 0、大到算不了的都算不合格，不许把单测下限调成 0 或非数字"; exit 2; fi
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   unit_count=$((unit_count + 1))
@@ -118,7 +131,14 @@ cat "$HERE/logs/start-window-tamper.txt"
 echo "start-window --revert-fix rc=$rc"
 [ "$rc" -eq 0 ] || exit "$rc"
 
-echo "== 检测器自证：认不出当前项目时不猜那几条，撤掉修法必须都报出来 =="
+# 撤「不猜」那一遍，写接口会真写进副本的 001（那正是缺陷的样子）——所以排在撤映射那一遍之后
+echo "== 检测器自证：认不出当前项目时四个路由的统一映射，撤掉必须都报出来 =="
+PL_WS="$V" npx tsx "$HERE/api-check.ts" project-unresolved --revert-mapping > "$HERE/logs/project-unresolved-mapping-tamper.txt" 2>&1; rc=$?
+cat "$HERE/logs/project-unresolved-mapping-tamper.txt"
+echo "project-unresolved --revert-mapping rc=$rc"
+[ "$rc" -eq 0 ] || exit "$rc"
+
+echo "== 检测器自证：认不出当前项目时不猜那几条，撤掉「不猜」必须都报出来 =="
 PL_WS="$V" npx tsx "$HERE/api-check.ts" project-unresolved --revert-fix > "$HERE/logs/project-unresolved-tamper.txt" 2>&1; rc=$?
 cat "$HERE/logs/project-unresolved-tamper.txt"
 echo "project-unresolved --revert-fix rc=$rc"
