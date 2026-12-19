@@ -10,8 +10,9 @@
 //       PL_WS=<副本根目录> npx tsx …/api-check.ts start-window [--revert-fix]
 //         只测启动窗口那几条；带 --revert-fix＝先把修法撤掉再跑一遍，那几条必须报出来——
 //         撤掉修法还全过的检查，等于测不到那段窗口（检测器自证，写手席 #14 的「验伪命令自身静默失败」）
-//       PL_WS=<副本根目录> npx tsx …/api-check.ts project-unresolved [--revert-fix]
-//         只测「认不出当前项目时不猜」那几条（作者 2026-12-19 裁定：报错，让作者自己重新选）；--revert-fix 同上
+//       PL_WS=<副本根目录> npx tsx …/api-check.ts project-unresolved [--revert-fix | --revert-mapping]
+//         只测「认不出当前项目时不猜」那几条（作者 2026-12-19 裁定：报错，让作者自己重新选）；
+//         --revert-fix＝撤掉「不猜」（恢复成猜编号最小的那本）、--revert-mapping＝撤掉四个路由里的统一映射，各自的那几条必须都报出来
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
@@ -40,14 +41,17 @@ async function get(base: string, path: string): Promise<{ status: number; body: 
   const res = await fetch(base + path);
   return { status: res.status, body: await res.json().catch(() => null) };
 }
-async function post(base: string, path: string, data: unknown): Promise<{ status: number; body: any }> {
+async function call(base: string, method: string, path: string, data?: unknown): Promise<{ status: number; body: any }> {
+  const text = data === undefined ? undefined : JSON.stringify(data);
   const res = await fetch(base + path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
+    method,
+    headers: text === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: text,
   });
   return { status: res.status, body: await res.json().catch(() => null) };
 }
+const post = (base: string, path: string, data: unknown): Promise<{ status: number; body: any }> =>
+  call(base, 'POST', path, data);
 
 const serverLogs: Record<string, string> = { new: '', base: '' };
 function startServer(root: string, port: number, key: 'new' | 'base') {
@@ -247,11 +251,12 @@ async function startWindowChecks(settingPath: string, expectBug: boolean): Promi
 }
 // 认不出当前项目（作者 2026-12-19 裁定：不许猜——报错，让作者自己重新选）：
 // 盘上不止一本书，而本机设置文件被删、被写坏，或工作台正指着的书被手删了文件夹。
-// 修法在：项目清单说「认不出」并给出原因，总览与各读接口一律拒绝并带原因，流水线启动不了，盘上一个字不写；在顶栏重选一本后恢复。
+// 修法在：项目清单说「认不出」并给出原因；凡靠当前项目的接口一律拒绝（409＋代号 NO_CURRENT_PROJECT＋原因），写接口一个字不落盘；
+// 流水线启动不了；本机设置原样留着、projects/ 一字不变；在顶栏重选一本后恢复。
 // 以前的做法是猜编号最小的那本：人以为在写新书，读写却落在 001 上。
-// expectBug=true 是检测器自证：把修法撤掉（恢复成猜），E1–E3 必须都报出来
-async function unresolvedChecks(expectBug: boolean): Promise<void> {
-  const tag = expectBug ? '〔撤掉修法〕' : '';
+// bugMode 是检测器自证：'guess'＝把「不猜」撤掉（恢复成猜），'mapping'＝把四个路由里的统一映射撤掉——各自的缺陷必须都报出来
+async function unresolvedChecks(bugMode: null | 'guess' | 'mapping'): Promise<void> {
+  const tag = bugMode ? `〔撤掉${bugMode === 'guess' ? '「不猜」' : '映射'}〕` : '';
   const settingPath = `${NEW_DIR}/studio.local.json`;
   const projectsRoot = `${NEW_DIR}/projects`;
   const settingIs = (dir: string): boolean =>
@@ -280,10 +285,28 @@ async function unresolvedChecks(expectBug: boolean): Promise<void> {
         fs.rmSync(`${projectsRoot}/${doomedDir}`, { recursive: true });
       } },
   ];
-  // 页面一打开、或切到各页时会读的接口：认不出当前项目时一个都不许给数据
-  const READS = ['/api/workspace', '/api/characters', '/api/chapters', '/api/studio/chapters', '/api/studio/beats',
-    '/api/studio/arc-checkpoint', '/api/studio/pipeline/config', '/api/studio/dev-board', '/api/studio/dev-ideas'];
+  // 凡靠当前项目的接口都在这两张单子里：页面会读的，和会写盘的。认不出时一律 409＋代号＋原因，逐个核对状态码、代号、原因
+  // （写手席 #14 四审 P2-2：只看「不是 200、错误里带原因」不够——500、400 也带原因，却不是说好的契约）
+  const READS = ['/api/workspace', '/api/characters', '/api/chapters', '/api/docs-index', '/api/studio/arc-checkpoint',
+    '/api/studio/dev-board', '/api/studio/dev-ideas', '/api/studio/beats', '/api/studio/chapters', '/api/studio/chapter/12'];
+  const WRITES: Array<{ method: string; path: string; body: unknown }> = [
+    { method: 'PUT', path: '/api/workspace/pipeline-config', body: {} },
+    { method: 'POST', path: '/api/studio/arc-checkpoint/ack', body: {} },
+    { method: 'POST', path: '/api/studio/dev-board/task-status', body: { id: 'T-1', status: 'done' } },
+    { method: 'POST', path: '/api/studio/dev-ideas', body: { text: '探针：认不出当前项目时这一条不该落盘' } },
+    { method: 'PUT', path: '/api/studio/chapter/13/card', body: { content: '探针' } },
+    { method: 'PUT', path: '/api/studio/chapter/13/draft', body: { content: '探针' } },
+    { method: 'POST', path: '/api/studio/chapter/13/prefill-constants', body: {} },
+    { method: 'POST', path: '/api/studio/chapter/13/check-card', body: {} },
+    { method: 'POST', path: '/api/studio/chapter/13/check-draft', body: {} },
+  ];
   const REASON = '还没认出当前项目';
+  const conforms = (r: { status: number; body: any }, why: string): boolean =>
+    r.status === 409 && r.body?.ok === false && r.body?.code === 'NO_CURRENT_PROJECT' &&
+    typeof r.body?.error === 'string' && r.body.error.includes(REASON) && r.body.error.includes(why);
+  // 四审点出的那四个没走统一映射的路由（想法池读、写各一条）：撤掉映射自证时，不合规的必须恰好是它们
+  const UNMAPPED = ['/api/studio/dev-board', '/api/studio/dev-board/task-status', '/api/studio/dev-ideas'];
+  const total = READS.length + WRITES.length;
 
   for (const c of cases) {
     await c.break();
@@ -291,26 +314,32 @@ async function unresolvedChecks(expectBug: boolean): Promise<void> {
     const settingBefore = settingText();
     const tree0 = treeHash(projectsRoot);
     const list = await get(NEW, '/api/projects');
-    const reads: Record<string, { status: number; body: any }> = {};
-    for (const path of READS) reads[path] = await get(NEW, path);
-    const ws = reads['/api/workspace'];
+    const reads: Array<{ path: string; status: number; body: any }> = [];
+    for (const path of READS) reads.push({ path, ...(await get(NEW, path)) });
+    const ws = reads[0];
     const start = await post(NEW, '/api/studio/pipeline/start', {});
-    if (start.status === 200) await stopBatch(); // 撤掉修法时批次真会跑起来：停掉它再往下看
+    if (start.status === 200) await stopBatch(); // 撤掉「不猜」时批次真会跑起来：停掉它再往下看
     const runState = (await get(NEW, '/api/studio/pipeline/status')).body.runState;
+    const writes: Array<{ path: string; status: number; body: any }> = [];
+    for (const w of WRITES) writes.push({ path: w.path, ...(await call(NEW, w.method, w.path, w.body)) });
     // 本机设置文件原样（坏的就让它坏着，不替作者改写或删掉）、projects/ 整棵树一字不变
     const untouched = settingText() === settingBefore && treeHash(projectsRoot) === tree0;
-    const rejected = Object.values(reads).filter((r) => r.status !== 200 && typeof r.body?.error === 'string' && r.body.error.includes(REASON));
+    const bad = [...reads, ...writes].filter((r) => !conforms(r, c.why)).map((r) => `${r.path} ${r.status}`);
     const fixed =
       list.status === 200 && list.body.current === null && list.body.source === 'unresolved' &&
       String(list.body.note).startsWith(c.why) && list.body.note.includes(`盘上有 ${c.books} 本书`) && list.body.projects.length === c.books &&
-      rejected.length === READS.length && ws.status === 409 && ws.body.code === 'NO_CURRENT_PROJECT' && String(ws.body.error).includes(c.why) &&
+      bad.length === 0 &&
       start.status === 400 && String(start.body?.error).includes(REASON) && start.body?.runState?.status !== 'running' && runState?.status !== 'running' &&
       untouched;
-    // 缺陷的样子：猜了编号最小的那本（清单、总览都认在它上面），启动也进了
-    const bug =
+    // 缺陷「猜」：清单与总览都认在编号最小的那本上，读接口全给数据，启动也进了
+    const guessed =
       list.body?.current?.dir === P1 && list.body.source !== 'unresolved' && ws.status === 200 && ws.body?.projectDir === P1 && start.status === 200;
-    rec(`${c.id}${tag} ${c.name}→说「认不出」并给出原因，${READS.length} 个读接口一律拒绝，流水线启动不了，盘上一个字不写`, expectBug ? bug : fixed,
-      `清单 ${list.status} 当前=${list.body?.current?.dir ?? '（认不出）'}｜总览 ${ws.status}｜读接口拒绝 ${rejected.length}/${READS.length}｜启动 ${start.status}｜本机设置与 projects/${untouched ? '一字未动' : '有变化'}`);
+    // 缺陷「映射没接」：清单仍然说认不出，但那四个路由回的不是 409＋代号（想法池读写各一条，所以是四条、三个路径）
+    const mappingBug = list.body?.current === null && bad.length === 4 &&
+      bad.every((item) => UNMAPPED.some((path) => item.startsWith(path + ' ')));
+    const ok = bugMode === 'guess' ? guessed : bugMode === 'mapping' ? mappingBug : fixed;
+    rec(`${c.id}${tag} ${c.name}→说「认不出」并给出原因；${READS.length} 个读接口、${WRITES.length} 个写接口一律 409＋代号＋原因；流水线启动不了；盘上一个字不写`, ok,
+      `清单 ${list.status} 当前=${list.body?.current?.dir ?? '（认不出）'}｜总览 ${ws.status}｜读写接口合规 ${total - bad.length}/${total}${bad.length ? `（不合规：${bad.join('、')}）` : ''}｜启动 ${start.status}｜本机设置与 projects/${untouched ? '一字未动' : '有变化'}`);
   }
 
   const re = await post(NEW, '/api/projects/switch', { dir: P1 });
@@ -603,7 +632,7 @@ async function main(): Promise<void> {
 
       // ---------- E. 认不出当前项目：不猜，报错让作者重选 ----------
       console.log('\n== E. 认不出当前项目时不猜 ==');
-      await unresolvedChecks(false);
+      await unresolvedChecks(null);
     } finally {
       fs.writeFileSync(cfgPath, cfgBackup, 'utf-8');
     }
@@ -659,18 +688,29 @@ async function startWindowOnly(): Promise<void> {
   console.log(`\nSUMMARY start-window${expectBug ? '（撤掉修法后的检测器自证：五条都该报出来，报出来＝PASS）' : ''}: ${fails === 0 ? 'ALL PASS' : `${fails} FAIL`}`);
 }
 
-// 只测「认不出当前项目时不猜」：在同一份副本上，修法在跑一遍；再撤掉修法跑一遍（--revert-fix），E1–E3 必须都报出来
+// 只测「认不出当前项目时不猜」：在同一份副本上，修法在跑一遍；再做两种自证——撤掉「不猜」（--revert-fix）、
+// 撤掉四个路由里的统一映射（--revert-mapping），各自的缺陷必须都报出来
 async function unresolvedOnly(): Promise<void> {
-  const expectBug = process.argv.includes('--revert-fix');
+  const revertGuess = process.argv.includes('--revert-fix');
+  const revertMapping = process.argv.includes('--revert-mapping');
+  if (revertGuess && revertMapping) throw new Error('--revert-fix 与 --revert-mapping 只能带一个');
+  const bugMode: null | 'guess' | 'mapping' = revertGuess ? 'guess' : revertMapping ? 'mapping' : null;
   assertPortsFree();
-  if (expectBug) {
-    // 撤修法＝恢复成「认不出就猜编号最小的那本」。任何一处找不到就直接停：不许静默地测了个寂寞
-    const file = `${NEW_DIR}/src/lib/projectRegistry.ts`;
-    const src = fs.readFileSync(file, 'utf-8');
-    const from = "    project: null,\n    source: 'unresolved',\n";
-    if (!src.includes(from)) throw new Error(`撤修法失败：在 ${file} 里没找到「${from.trim()}」——修法变了，这个自证要跟着改`);
-    fs.writeFileSync(file, src.replace(from, "    project: projects[0],\n    source: 'lowest-code',\n"), 'utf-8');
-    console.log('已撤掉修法：认不出当前项目时又去猜编号最小的那本（改的是副本里的代码，下次建副本会还原）');
+  if (bugMode) {
+    // 两种自证各撤一处；另一处先从被测仓库还原，免得上一种自证撤掉的修法还留在副本里。任何一处找不到就直接停：不许静默地测了个寂寞
+    const repoFile = (rel: string): string => npath.resolve(SELF_DIR, '../../../../..', rel);
+    fs.copyFileSync(repoFile('src/lib/projectRegistry.ts'), `${NEW_DIR}/src/lib/projectRegistry.ts`);
+    fs.copyFileSync(repoFile('server.ts'), `${NEW_DIR}/server.ts`);
+    const cut = bugMode === 'guess'
+      ? { file: `${NEW_DIR}/src/lib/projectRegistry.ts`, from: "    project: null,\n    source: 'unresolved',\n", to: "    project: projects[0],\n    source: 'lowest-code',\n", times: 1 }
+      : { file: `${NEW_DIR}/server.ts`, from: "      if (sendUnresolvedProject(res, error)) return;\n", to: '', times: 4 };
+    const src = fs.readFileSync(cut.file, 'utf-8');
+    const found = src.split(cut.from).length - 1;
+    if (found !== cut.times) throw new Error(`撤修法失败：在 ${cut.file} 里找到 ${found} 处「${cut.from.trim()}」，应有 ${cut.times} 处——修法变了，这个自证要跟着改`);
+    fs.writeFileSync(cut.file, src.split(cut.from).join(cut.to), 'utf-8');
+    console.log(bugMode === 'guess'
+      ? '已撤掉修法：认不出当前项目时又去猜编号最小的那本（改的是副本里的代码，下次建副本会还原）'
+      : `已撤掉修法：${cut.times} 个路由不再把「认不出当前项目」映射成 409＋代号（改的是副本里的代码，下次建副本会还原）`);
   }
   const cfgPath = `${NEW_DIR}/projects/${P1}/ledger/studio_runner_config.json`;
   const procs = [startServer(NEW_DIR, 3211, 'new')];
@@ -682,12 +722,14 @@ async function unresolvedOnly(): Promise<void> {
       const made = await post(NEW, '/api/projects', { code: '002', title: '试写书' });
       if (made.status !== 200 || made.body.projectDir !== P2) throw new Error(`建第二本书失败：${JSON.stringify(made.body)}`);
     }
-    await unresolvedChecks(expectBug);
+    await unresolvedChecks(bugMode);
   } finally {
     for (const p of procs) p.kill('SIGTERM');
     fs.writeFileSync(cfgPath, cfgBackup, 'utf-8');
   }
-  console.log(`\nSUMMARY project-unresolved${expectBug ? '（撤掉修法后的检测器自证：三条都该报出来，报出来＝PASS）' : ''}: ${fails === 0 ? 'ALL PASS' : `${fails} FAIL`}`);
+  const suffix = bugMode === 'guess' ? '（撤掉「不猜」后的检测器自证：三条都该报出来，报出来＝PASS）'
+    : bugMode === 'mapping' ? '（撤掉映射后的检测器自证：三条都该报出来，且不合规的恰好是那四个路由，报出来＝PASS）' : '';
+  console.log(`\nSUMMARY project-unresolved${suffix}: ${fails === 0 ? 'ALL PASS' : `${fails} FAIL`}`);
 }
 
 const MODE = process.argv[2] ?? 'all';
