@@ -288,8 +288,10 @@ async function unresolvedChecks(bugMode: null | 'guess' | 'mapping'): Promise<vo
   // 凡靠当前项目的接口都在这两张单子里：页面会读的，和会写盘的。认不出时一律 409＋代号＋原因，逐个核对状态码、代号、原因
   // （写手席 #14 四审 P2-2：只看「不是 200、错误里带原因」不够——500、400 也带原因，却不是说好的契约；
   //   五审 P2-1：项目级流水线配置的读与写也算「靠当前项目」，漏了就查不出「将来有人把它的映射改回 500」）
-  // 不在契约里的：/api/studio/pipeline/status（运行态接口——只读内存里的运行状态与模型清单，不认当前项目、也不落盘，
-  // 认不出当前项目时它仍按「上一个认定／空态」回答，这是设计如此）；pipeline/start／cancel 是运行操作，
+  // 运行态例外（写手席 #14 六审 P2-2 把契约说清楚）：/api/studio/pipeline/status 并非「不认当前项目」——
+  // 它内部的 loadConfig 会认当前项目，只是认不出时降级：仍回 200（页面靠它轮询运行状态，不能 409），
+  // 派生字段 fail-closed——providerConfigured=false、modelLabel=默认值、不带任何项目的配置。E1–E3 对它单独断言这套降级契约
+  // （若哪天改成复用旧项目的配置或带出别的项目的模型信息，这里就会报出来）。pipeline/start／cancel 是运行操作：
   // start 在下面单独核对（认不出时 400＋原因、批次起不来），cancel 只管停正在跑的批次
   const READS = ['/api/workspace', '/api/characters', '/api/chapters', '/api/docs-index', '/api/studio/arc-checkpoint',
     '/api/studio/dev-board', '/api/studio/dev-ideas', '/api/studio/beats', '/api/studio/chapters', '/api/studio/chapter/12',
@@ -307,19 +309,26 @@ async function unresolvedChecks(bugMode: null | 'guess' | 'mapping'): Promise<vo
     { method: 'POST', path: '/api/studio/chapter/13/check-draft', body: {} },
   ];
   const REASON = '还没认出当前项目';
-  // 检测器自证（写手席 #14 五审 P2-2）：只记文件的树哈希看不见「被拒的请求建了个空目录」——
-  // 目录与软链接计入之后，多一个空目录、多一个软链接都必须让哈希变，撤掉后必须复原
+  // 检测器自证（写手席 #14 五审 P2-2、六审 P2-1）：只记文件的树哈希看不见「被拒的请求建了个空目录」，
+  // 只记链接不记目标的看不见「同一路径改指向另一份文件」。三条探针分开做、每条做玩即清：
+  // 先做目录探针并清掉，链接探针另取基准——不然目录探针的残留会让「删掉软链接分支」的假实现也通过
   {
     const tree0 = treeHash(projectsRoot);
     fs.mkdirSync(`${projectsRoot}/.probe-dir`);
     const dirSeen = treeHash(projectsRoot) !== tree0;
+    fs.rmSync(`${projectsRoot}/.probe-dir`, { recursive: true, force: true });
+    const dirRestored = treeHash(projectsRoot) === tree0;
     fs.symlinkSync(`${P1}/ledger/pipeline_config.json`, `${projectsRoot}/.probe-link`);
     const linkSeen = treeHash(projectsRoot) !== tree0;
+    const hashLinkA = treeHash(projectsRoot);
+    fs.unlinkSync(`${projectsRoot}/.probe-link`);
+    fs.symlinkSync(`${P1}/STATUS.md`, `${projectsRoot}/.probe-link`);
+    const relinkSeen = treeHash(projectsRoot) !== hashLinkA;
     fs.rmSync(`${projectsRoot}/.probe-link`);
-    fs.rmSync(`${projectsRoot}/.probe-dir`, { recursive: true, force: true });
     const restored = treeHash(projectsRoot) === tree0;
-    rec('E0 检测器自证：整树哈希把目录与软链接也计入——多一个空目录／软链接都看得见，撤掉后复原', dirSeen && linkSeen && restored,
-      `空目录${dirSeen ? '看得见' : '看不见'}｜软链接${linkSeen ? '看得见' : '看不见'}｜撤掉后${restored ? '复原' : '没复原'}`);
+    rec('E0 检测器自证：整树哈希把目录、软链接与其目标都计入——空目录、软链接、同路径改指向都看得见，撤掉后复原',
+      dirSeen && dirRestored && linkSeen && relinkSeen && restored,
+      `空目录${dirSeen ? '看得见' : '看不见'}｜清掉后${dirRestored ? '复原' : '没复原'}｜软链接${linkSeen ? '看得见' : '看不见'}｜同路径改指向${relinkSeen ? '看得见' : '看不见'}｜全撤掉后${restored ? '复原' : '没复原'}`);
   }
   const conforms = (r: { status: number; body: any }, why: string): boolean =>
     r.status === 409 && r.body?.ok === false && r.body?.code === 'NO_CURRENT_PROJECT' &&
@@ -337,6 +346,12 @@ async function unresolvedChecks(bugMode: null | 'guess' | 'mapping'): Promise<vo
     const reads: Array<{ path: string; status: number; body: any }> = [];
     for (const path of READS) reads.push({ path, ...(await get(NEW, path)) });
     const ws = reads[0];
+    // 运行态例外的降级契约：仍 200，但派生字段 fail-closed（不认不出时它们会带当前项目的真实值）
+    const st = await get(NEW, '/api/studio/pipeline/status');
+    const stDegraded =
+      st.status === 200 && st.body?.providerConfigured === false &&
+      st.body?.modelLabel === 'Gemini · gemini-4-hydrogen' && st.body?.config === undefined &&
+      st.body?.runState && typeof st.body.runState.status === 'string';
     const start = await post(NEW, '/api/studio/pipeline/start', {});
     if (start.status === 200) await stopBatch(); // 撤掉「不猜」时批次真会跑起来：停掉它再往下看
     const runState = (await get(NEW, '/api/studio/pipeline/status')).body.runState;
@@ -348,7 +363,7 @@ async function unresolvedChecks(bugMode: null | 'guess' | 'mapping'): Promise<vo
     const fixed =
       list.status === 200 && list.body.current === null && list.body.source === 'unresolved' &&
       String(list.body.note).startsWith(c.why) && list.body.note.includes(`盘上有 ${c.books} 本书`) && list.body.projects.length === c.books &&
-      bad.length === 0 &&
+      bad.length === 0 && stDegraded &&
       start.status === 400 && String(start.body?.error).includes(REASON) && start.body?.runState?.status !== 'running' && runState?.status !== 'running' &&
       untouched;
     // 缺陷「猜」：清单与总览都认在编号最小的那本上，读接口全给数据，启动也进了
@@ -358,8 +373,8 @@ async function unresolvedChecks(bugMode: null | 'guess' | 'mapping'): Promise<vo
     const mappingBug = list.body?.current === null && bad.length === 4 &&
       bad.every((item) => UNMAPPED.some((path) => item.startsWith(path + ' ')));
     const ok = bugMode === 'guess' ? guessed : bugMode === 'mapping' ? mappingBug : fixed;
-    rec(`${c.id}${tag} ${c.name}→说「认不出」并给出原因；${READS.length} 个读接口、${WRITES.length} 个写接口（含流水线配置的读写）一律 409＋代号＋原因；流水线启动不了；盘上一个字不写`, ok,
-      `清单 ${list.status} 当前=${list.body?.current?.dir ?? '（认不出）'}｜总览 ${ws.status}｜读写接口合规 ${total - bad.length}/${total}${bad.length ? `（不合规：${bad.join('、')}）` : ''}｜启动 ${start.status}｜本机设置与 projects/${untouched ? '一字未动' : '有变化'}`);
+    rec(`${c.id}${tag} ${c.name}→说「认不出」并给出原因；${READS.length} 个读接口、${WRITES.length} 个写接口（含流水线配置的读写）一律 409＋代号＋原因；运行态接口降级（200＋fail-closed）；流水线启动不了；盘上一个字不写`, ok,
+      `清单 ${list.status} 当前=${list.body?.current?.dir ?? '（认不出）'}｜总览 ${ws.status}｜读写接口合规 ${total - bad.length}/${total}${bad.length ? `（不合规：${bad.join('、')}）` : ''}｜运行态 ${st.status} ${stDegraded ? '降级合规' : '没按降级契约答'}｜启动 ${start.status}｜本机设置与 projects/${untouched ? '一字未动' : '有变化'}`);
   }
 
   const re = await post(NEW, '/api/projects/switch', { dir: P1 });
@@ -397,7 +412,7 @@ function treeHash(dir: string): string {
   const walk = (d: string): void => {
     for (const ent of fs.readdirSync(d, { withFileTypes: true }).sort((x, y) => x.name.localeCompare(y.name))) {
       const abs = `${d}/${ent.name}`;
-      if (ent.isSymbolicLink()) acc.push(`${abs.slice(dir.length)}:link`);
+      if (ent.isSymbolicLink()) acc.push(`${abs.slice(dir.length)}:link→${fs.readlinkSync(abs)}`);
       else if (ent.isDirectory()) { acc.push(`${abs.slice(dir.length)}:dir`); walk(abs); }
       else if (ent.isFile()) acc.push(`${abs.slice(dir.length)}:${sha256(abs)}`);
     }
