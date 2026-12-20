@@ -35,15 +35,15 @@ class PlanningContractTests(unittest.TestCase):
 
     def test_hook_review_is_manual_and_semantic(self):
         text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("人工串读与语义复核", text)
+        self.assertIn("串读翻页钩链", text)
         self.assertNotIn("scripts/check_hooks.py", text)
         self.assertNotIn("同型不三连", text)
 
     def test_fifth_question_has_semantic_criteria(self):
+        # 旧「第五问语义判据」段已随 2026-12-12 精简删除；语义判据现行落在四步工作流第 4 步
         text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-        for phrase in ("下一章的具体问题", "为什么读者此刻必须知道",
-                       "不翻页会损失什么阅读体验", "已经发生的事件产生"):
-            self.assertIn(phrase, text)
+        self.assertIn("是否自然逼出下一拍的麻烦", text)
+        self.assertIn("靠巧合脱身", text)
 
     def test_required_planning_templates_exist(self):
         required = (
@@ -73,18 +73,12 @@ class PlanningContractTests(unittest.TestCase):
         import importlib.util
         import json
         import re
-        import shlex
 
-        text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-        match = re.search(
-            r"`python3 (\S*check_dispatch\.py) <章节卡路径> --config <项目>/ledger/pipeline_config\.json`",
-            text,
-        )
-        self.assertIsNotNone(
-            match,
-            "SKILL.md must document the card gate as: python3 system/review/check_dispatch.py "
-            "<章节卡路径> --config <项目>/ledger/pipeline_config.json",
-        )
+        # 卡闸命令的文档真源 2026-12-12 起在 novel-chapter-collab §1.1（spine 精简时整节移交）
+        collab = SKILL.parents[2] / "system" / "skills" / "novel-chapter-collab" / "SKILL.md"
+        collab_text = collab.read_text(encoding="utf-8")
+        self.assertIn("check_dispatch.py --config", collab_text)
+        self.assertIn("prefill_card_constants.py", collab_text)
         repo = SKILL.parents[2]
         constants_tool = repo / "system" / "review" / "prefill_card_constants.py"
         spec = importlib.util.spec_from_file_location("prefill_card_constants_under_test", constants_tool)
@@ -106,10 +100,12 @@ class PlanningContractTests(unittest.TestCase):
                 "## 红线\n\n1. 全书常驻：" + constant_line + "\n\n"
                 "## 执行边界与创作自由\n\n必须满足：无\n只规定结果：无\n背景参考：无\n",
                 encoding="utf-8")
-            argv = shlex.split(match.group(0).strip("`"))
-            argv = [sys.executable] + [str(repo / argv[1])] + [
-                item.replace("<章节卡路径>", str(card)).replace("<项目>", str(project))
-                for item in argv[2:]
+            argv = [
+                sys.executable,
+                str(repo / "system" / "review" / "check_dispatch.py"),
+                str(card),
+                "--config",
+                str(project / "ledger" / "pipeline_config.json"),
             ]
             cp = subprocess.run(argv, capture_output=True, text=True)
             self.assertIn("[PASS] 全书常驻常量", cp.stdout, cp.stdout + cp.stderr)
