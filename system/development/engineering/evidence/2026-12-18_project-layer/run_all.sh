@@ -82,15 +82,21 @@ echo "== unit =="
 # 必须是正整数：设成非数字时 [ a -lt b ] 会报整数表达式错误、整个条件被当成假，设成 0 则直接放行——
 # 两种都会让「零单测」重新蒙混过去（写手席 #14 三审）。非法值一律报错退出，硬下限不许调成 0。
 # 光「全是数字」还不够（写手席 #14 四审 P2-1）：00、000 这样的全零串能过字符检查，比起来又等于 0。
-# 所以按十进制取它的数值再判（10# 前缀：不让 010 被当成八进制），不小于 1 才算数；判不出来也按不过处理
+# 光按数值判也还不够（写手席 #14 五审 P2-3）：超长的大数在 64 位算术里会回绕——
+# 18446744073709551617 经 10# 一算成了 1，若盘上恰好只有 1 份测试文件，这 1 份就被当成够数往下跑了。
+# 所以先去前导零、按位数拦（超过 6 位直接拒，不进算术），再取数值判不小于 1——三层都不靠回绕后的结果
 unit_bad=0
 unit_count=0
 unit_min="${PL_MIN_TESTS:-12}"
 case "$unit_min" in
   ''|*[!0-9]*) echo "PL_MIN_TESTS 必须是正整数，现在是「${unit_min}」——不许把单测下限调成 0 或非数字"; exit 2 ;;
 esac
+unit_trim="${unit_min#"${unit_min%%[!0]*}"}"
+if [ -z "$unit_trim" ] || [ "${#unit_trim}" -gt 6 ]; then
+  echo "PL_MIN_TESTS 必须是正整数，现在是「${PL_MIN_TESTS}」——全零串等于 0、超过 6 位的大数在算术里会回绕，都不合格"; exit 2
+fi
 unit_min=$((10#$unit_min))
-if ! [ "$unit_min" -ge 1 ]; then echo "PL_MIN_TESTS 必须是正整数，现在是「${PL_MIN_TESTS}」——全零串（如 00）等于 0、大到算不了的都算不合格，不许把单测下限调成 0 或非数字"; exit 2; fi
+if ! [ "$unit_min" -ge 1 ]; then echo "PL_MIN_TESTS 必须是正整数，现在是「${PL_MIN_TESTS}」——不许把单测下限调成 0 或非数字"; exit 2; fi
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   unit_count=$((unit_count + 1))
