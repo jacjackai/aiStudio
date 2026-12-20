@@ -10,23 +10,23 @@ SUMMARY api: ALL PASS
 scenario=web code=/private/tmp/pl-wt8 work=/tmp/web-writer-verify
 PASS  W1 进入等待：状态仍是 running，等的是第 13 章 执笔步、写手名正确  |  status=running step=draft-write ch=13 writer=网页 ChatGPT
 PASS  W2 文案：运行阶段与章节工序都写明「等待网页交稿」  |  stage=等待网页交稿：第 13 章 · 正文执笔
-PASS  W3 料包已落盘且带元数据（运行号/章号/步骤/写手/深度/交稿协议）  |  料包 19523 字；meta={"runId":"run-1797724233258","chapter":"13","stepId":"draft-write","writer":"chatgpt","thinking":"HIGH","thinkingOn":true,"responseProtocol":"atomic"}
+PASS  W3 料包已落盘且带元数据（运行号/章号/步骤/写手/深度/交稿协议）  |  料包 19523 字；meta={"runId":"run-1797726235920","chapter":"13","stepId":"draft-write","writer":"chatgpt","thinking":"HIGH","thinkingOn":true,"responseProtocol":"atomic"}
 PASS  W4 等稿期间：执笔与后续步骤零 API 调用、正文文件未被改写  |  执笔 0 次；后续 0 次；正文 sha MISSING（之前 MISSING）
 PASS  W4b 料包目录里没有残留的 .tmp 半成品  |  files=draft-write.request.json,draft-write.request.md
 PASS  W5 交稿接口拒绝路径：运行号/章号/步骤不符→409，正文为空→400  |  [409,409,409,400]
 PASS  W6 拒绝后没写任何文件（稿件文件与元数据都不存在）  |  response.md 存在=false
 PASS  W7 取料包接口：步骤不符→404；相符→返回的全文与磁盘上的料包逐字相等  |  bad=404 ok=true equal=true
 PASS  W7b 拒绝之后仍在等待（没被误续跑）  |  webWait=true
-PASS  W8 正常交稿被接受  |  {"ok":true,"waitedMs":49}
-PASS  W9 交稿后自动续跑：批次完成、章节写完  |  终态=completed 章节=done 交稿到结束 5.4s
+PASS  W8 正常交稿被接受  |  {"ok":true,"waitedMs":73}
+PASS  W9 交稿后自动续跑：批次完成、章节写完  |  终态=completed 章节=done 交稿到结束 7.0s
 PASS  W10 正文文件＝剥壳后的稿件（引导语与空行已去掉）  |  正文 4017 字；开头="# 第13章　雪线之外\n\n「发车」两个字还在房梁"
 PASS  W11 料包与「同配置下 API 路径发给执笔模型的提示词」逐字相等  |  料包 19523 字 / 对照 19523 字 / 相等=true
 PASS  W12 调用序列＝对照组去掉执笔一步，其余一步不少一步不多  |  实际=["card-generate","card-self-review","draft-rethink","review-blind","fact-summary","object-ledger","state-change"]
-PASS  W13 证据留痕：写手、等待时长、交付模型名都记了  |  ["网页写手步骤 draft-write：写手＝网页 ChatGPT，等待 4002 毫秒，稿件 4016 字，交付模型＝沙箱模型X"]
+PASS  W13 证据留痕：写手、等待时长、交付模型名都记了  |  ["网页写手步骤 draft-write：写手＝网页 ChatGPT，等待 4007 毫秒，稿件 4016 字，交付模型＝沙箱模型X"]
 PASS  W14 证据包判定与对照组一致  |  verdict=PASS（对照 PASS）checks 相等=true
 PASS  W15 结束后等待状态已清空，料包与稿件留档  |  webWait=null files=draft-write.request.json,draft-write.request.md,draft-write.response.json,draft-write.response.md
 PASS  W16 执笔步从头到尾没经 callModel  |  执笔 API 调用 0 次
-CALLS ["card-generate","card-self-review","draft-rethink","review-blind","fact-summary","object-ledger","state-change"] 进入等待耗时 431ms
+CALLS ["card-generate","card-self-review","draft-rethink","review-blind","fact-summary","object-ledger","state-change"] 进入等待耗时 1339ms
 SUMMARY web: ALL PASS
 
 == 场景 cancel（rc=0）==
@@ -44,21 +44,21 @@ scenario=cancel-late code=/private/tmp/pl-wt8 work=/tmp/web-writer-verify
 PASS  Y1[review-blind] 选网页写手后停在该步的「等待网页交稿」  |  stage=等待网页交稿：第 13 章 · 独立读者三问盲审
 PASS  Y2[review-blind] 等稿时停止→批次「已停止」收尾（没被保护层吞掉变成继续跑或失败）  |  终态=cancelled error=—
 PASS  Y3[review-blind] 停止后零模型调用  |  停止后调用=[]
-PASS  Y4[review-blind] 没有落「未审／账本失败」之类的假结论  |  章节记录={"chapterNum":"13","title":"第13章　雪线之外","status":"needs_review","stage":"等待网页交稿时已按请求停止（正文已写，审校与台账未完成）","startedAt":"2026-12-19T23:50:44.496Z","cardCheckRc":0,"ca
+PASS  Y4[review-blind] 没有落「未审／账本失败」之类的假结论  |  章节记录={"chapterNum":"13","title":"第13章　雪线之外","status":"needs_review","stage":"等待网页交稿时已按请求停止（正文已写，审校与台账未完成）","startedAt":"2026-12-20T00:24:11.294Z","cardCheckRc":0,"ca
 PASS  Y5[review-blind] 停止时正文文件没被改写  |  sha 相等=true
 PASS  Y6[review-blind] 章节记录＝待复核（正文已写、审校与台账未完成），工序写明是等稿时停止  |  status=needs_review stage=等待网页交稿时已按请求停止（正文已写，审校与台账未完成）
 CHAPTER {"status":"needs_review","stage":"等待网页交稿时已按请求停止（正文已写，审校与台账未完成）"}
 PASS  Y1[object-ledger] 选网页写手后停在该步的「等待网页交稿」  |  stage=等待网页交稿：第 13 章 · 物件账更新
 PASS  Y2[object-ledger] 等稿时停止→批次「已停止」收尾（没被保护层吞掉变成继续跑或失败）  |  终态=cancelled error=—
 PASS  Y3[object-ledger] 停止后零模型调用  |  停止后调用=[]
-PASS  Y4[object-ledger] 没有落「未审／账本失败」之类的假结论  |  章节记录={"chapterNum":"13","title":"第13章　雪线之外","status":"needs_review","stage":"等待网页交稿时已按请求停止（正文已写，审校与台账未完成）","startedAt":"2026-12-19T23:50:47.801Z","cardCheckRc":0,"ca
+PASS  Y4[object-ledger] 没有落「未审／账本失败」之类的假结论  |  章节记录={"chapterNum":"13","title":"第13章　雪线之外","status":"needs_review","stage":"等待网页交稿时已按请求停止（正文已写，审校与台账未完成）","startedAt":"2026-12-20T00:24:14.633Z","cardCheckRc":0,"ca
 PASS  Y5[object-ledger] 停止时正文文件没被改写  |  sha 相等=true
 PASS  Y6[object-ledger] 章节记录＝待复核（正文已写、审校与台账未完成），工序写明是等稿时停止  |  status=needs_review stage=等待网页交稿时已按请求停止（正文已写，审校与台账未完成）
 CHAPTER {"status":"needs_review","stage":"等待网页交稿时已按请求停止（正文已写，审校与台账未完成）"}
 PASS  Y1[state-change] 选网页写手后停在该步的「等待网页交稿」  |  stage=等待网页交稿：第 13 章 · 人物状态变化记录
 PASS  Y2[state-change] 等稿时停止→批次「已停止」收尾（没被保护层吞掉变成继续跑或失败）  |  终态=cancelled error=—
 PASS  Y3[state-change] 停止后零模型调用  |  停止后调用=[]
-PASS  Y4[state-change] 没有落「未审／账本失败」之类的假结论  |  章节记录={"chapterNum":"13","title":"第13章　雪线之外","status":"needs_review","stage":"等待网页交稿时已按请求停止（正文已写，审校与台账未完成）","startedAt":"2026-12-19T23:50:51.215Z","cardCheckRc":0,"ca
+PASS  Y4[state-change] 没有落「未审／账本失败」之类的假结论  |  章节记录={"chapterNum":"13","title":"第13章　雪线之外","status":"needs_review","stage":"等待网页交稿时已按请求停止（正文已写，审校与台账未完成）","startedAt":"2026-12-20T00:24:22.171Z","cardCheckRc":0,"ca
 PASS  Y5[state-change] 停止时正文文件没被改写  |  sha 相等=true
 PASS  Y6[state-change] 章节记录＝待复核（正文已写、审校与台账未完成），工序写明是等稿时停止  |  status=needs_review stage=等待网页交稿时已按请求停止（正文已写，审校与台账未完成）
 CHAPTER {"status":"needs_review","stage":"等待网页交稿时已按请求停止（正文已写，审校与台账未完成）"}

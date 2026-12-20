@@ -1,19 +1,19 @@
-# 一键脚本的失败路径自证（写手席 #14 一审 P2-2、二审 P2、三审 P2-1／P2-2；四审 P2-1／P2-3；本轮加探针六、八）
+# 一键脚本的失败路径自证（写手席 #14 一审 P2-2、二审 P2、三审 P2-1／P2-2、四审 P2-1／P2-3、五审 P2-3）
 #
 # 做法是故意弄坏一处再跑 run_all.sh：必须以非零退出、停在那一步、不往下跑。
 #
-# 被测＝提交 757b4caa5170da239a19c08ac196e3d7d6109c70（干净检出 /tmp/pl-wt7）。它接在已推送的 3941c5f 之后，是四审返修的最末一个提交：
-# 0444254（四个路由认不出当前项目时统一回 409＋代号）、9b2ac25（本脚本的两处修法：PL_MIN_TESTS 按数值判、001 快照逐章核对）、757b4ca（E 组逐接口断言）。
-# 被测的 run_all.sh 与该提交里的那一份逐字节相同，sha256 234e6470db92912daa4da006b20c3bb8322c2c5d27672e4c1d893fda1f273b45。
+# 被测＝提交 535620b（五审返修的最末一个提交；干净检出 /tmp/pl-wt7）。它接在已推送的 fbcc27d 之后：
+# 64f4551（PL_MIN_TESTS 去前导零按位数拦）、535620b（E 组补流水线配置读写、整树哈希记目录与软链接）。
+# 被测的 run_all.sh 与该提交里的那一份逐字节相同，sha256 87749835df83d5ca8275edeb9e28cb41109feb646bd3f690af5b326249afc159。
 #
-# 每条探针都记了脚本自己打的「被测代码的归属」几行：HEAD 都是 757b4ca；「git status --porcelain」里列的就是探针自己
+# 每条探针都记了脚本自己打的「被测代码的归属」几行：HEAD 都是 535620b；「git status --porcelain」里列的就是探针自己
 # 故意弄出来的那处改动（放进去的失败单测／类型错误文件，或挪走的 12 份测试文件）——那正是被测的东西，不是别的未提交改动。
 # 弄完即复原：探针一、二的文件删掉；探针三至六挪走的测试文件原样放回，复原后工作区里只剩脚本自己写的 logs/tested-tree.diff。
 # 探针一至六、对照用的是主工作区那份 12 章的 001（PL_PROJECT_SRC）；探针七故意不指，拿检出里提交的那份（15 章）；
 # 探针八指到一份只有 12 个空文件的假目录（第 01–11 章、第 13 章）。
 # 探针的沙箱根另指（PL_WS=/tmp/pl-probe-ws/ws），探针都在起服务之前就停了，不占端口。
 #
-# 这份自证先后抓到过六处残留：
+# 这份自证先后抓到过七处残留：
 #   1. 单测文件早先按 'src/**/*.test.ts' 找，git 的这个通配匹配不到直接放在 src/ 下的测试文件——探针一的第一版被静默跳过、
 #      整套跑完退出 0。改成「磁盘上现存的 *.test.ts／*.test.tsx」。
 #   2. 「找得到几份」早先按 git 的索引数，测试文件被挪走但 git 还没记下删除时数出来是满的——探针三的第一版没抓住。
@@ -25,13 +25,16 @@
 #   5. 「正整数」的校验只拒字面值 0，00、000 这样的全零串能过、比起来又等于 0——四审指出（P2-1），改成按十进制取数值再判；探针六是它的自证。
 #   6. 快照检查只数份数：第 01–11 章加第 13 章也是 12 份，却既缺第 12 章夹具、第 13 章又已存在——四审指出（P2-3），
 #      改成逐章核对；探针八是它的自证。
+#   7. 按数值判仍不够：超长的大数在 64 位算术里会回绕（18446744073709551617 → 1）——五审指出（P2-3），
+#      改成去前导零后按位数拦；探针九是它的自证（改之前零测试时会以「少于要求的 1 份」退出 1，退出码与理由都错了；
+#      更糟的是盘上恰好有 1 份测试时它会把 1 份当够数继续往下跑）。
 
 
 ## 探针一：src/ 直下加一份必然失败的单测 src/zz-failpath-probe.test.ts
 
 == 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
 REPO=/tmp/pl-wt7
-HEAD=757b4caa5170da239a19c08ac196e3d7d6109c70  test(evidence): E 组逐接口断言状态码、代号、原因；加「撤掉映射必报」自证（写手席 #14 四审 P2-2）
+HEAD=535620b9e275203c0a63b8350179e8b3dacb3beb  test(evidence): E 组补上项目级流水线配置的读写两个接口；整树哈希把目录与软链接也计入（写手席 #14 五审 P2-1、P2-2）
 git status --porcelain：有未提交改动——这次测的不是纯提交，是 HEAD 加上下面这份 diff：
     ?? src/zz-failpath-probe.test.ts
     未跟踪文件（不在 diff 里，另列）：
@@ -47,7 +50,7 @@ tsc rc=0
       # Subtest: 故意失败
       not ok 1 - 故意失败
         ---
-        duration_ms: 2.723454
+        duration_ms: 4.421435
         type: 'test'
         location: '/private/tmp/pl-wt7/src/zz-failpath-probe.test.ts:4:1'
         failureType: 'testCodeFailure'
@@ -60,7 +63,7 @@ run_all 退出码＝1（停在单测那一步；后面建副本、起服务的�
 
 == 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
 REPO=/tmp/pl-wt7
-HEAD=757b4caa5170da239a19c08ac196e3d7d6109c70  test(evidence): E 组逐接口断言状态码、代号、原因；加「撤掉映射必报」自证（写手席 #14 四审 P2-2）
+HEAD=535620b9e275203c0a63b8350179e8b3dacb3beb  test(evidence): E 组补上项目级流水线配置的读写两个接口；整树哈希把目录与软链接也计入（写手席 #14 五审 P2-1、P2-2）
 git status --porcelain：有未提交改动——这次测的不是纯提交，是 HEAD 加上下面这份 diff：
     ?? src/zz-type-probe.ts
     未跟踪文件（不在 diff 里，另列）：
@@ -77,7 +80,7 @@ run_all 退出码＝1（停在类型检查那一步；单测与后面的步骤�
 
 == 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
 REPO=/tmp/pl-wt7
-HEAD=757b4caa5170da239a19c08ac196e3d7d6109c70  test(evidence): E 组逐接口断言状态码、代号、原因；加「撤掉映射必报」自证（写手席 #14 四审 P2-2）
+HEAD=535620b9e275203c0a63b8350179e8b3dacb3beb  test(evidence): E 组补上项目级流水线配置的读写两个接口；整树哈希把目录与软链接也计入（写手席 #14 五审 P2-1、P2-2）
 git status --porcelain：有未提交改动——这次测的不是纯提交，是 HEAD 加上下面这份 diff：
      D src/lib/activeProject.test.ts
      D src/lib/boardLayout.test.ts
@@ -106,7 +109,7 @@ run_all 退出码＝1（停在单测那一步：只找到 0 份测试文件，�
 
 == 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
 REPO=/tmp/pl-wt7
-HEAD=757b4caa5170da239a19c08ac196e3d7d6109c70  test(evidence): E 组逐接口断言状态码、代号、原因；加「撤掉映射必报」自证（写手席 #14 四审 P2-2）
+HEAD=535620b9e275203c0a63b8350179e8b3dacb3beb  test(evidence): E 组补上项目级流水线配置的读写两个接口；整树哈希把目录与软链接也计入（写手席 #14 五审 P2-1、P2-2）
 git status --porcelain：有未提交改动——这次测的不是纯提交，是 HEAD 加上下面这份 diff：
      D src/lib/activeProject.test.ts
      D src/lib/boardLayout.test.ts
@@ -135,7 +138,7 @@ run_all 退出码＝2（停在单测那一步：PL_MIN_TESTS 必须是正整数�
 
 == 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
 REPO=/tmp/pl-wt7
-HEAD=757b4caa5170da239a19c08ac196e3d7d6109c70  test(evidence): E 组逐接口断言状态码、代号、原因；加「撤掉映射必报」自证（写手席 #14 四审 P2-2）
+HEAD=535620b9e275203c0a63b8350179e8b3dacb3beb  test(evidence): E 组补上项目级流水线配置的读写两个接口；整树哈希把目录与软链接也计入（写手席 #14 五审 P2-1、P2-2）
 git status --porcelain：有未提交改动——这次测的不是纯提交，是 HEAD 加上下面这份 diff：
      D src/lib/activeProject.test.ts
      D src/lib/boardLayout.test.ts
@@ -155,7 +158,7 @@ diff 已存 logs/tested-tree.diff（3277 行）sha256=95eeded5074c6b8612327735c5
 == tsc ==
 tsc rc=0
 == unit ==
-PL_MIN_TESTS 必须是正整数，现在是「0」——全零串（如 00）等于 0、大到算不了的都算不合格，不许把单测下限调成 0 或非数字
+PL_MIN_TESTS 必须是正整数，现在是「0」——全零串等于 0、超过 6 位的大数在算术里会回绕，都不合格
 run_all 退出码＝2（停在单测那一步：PL_MIN_TESTS 必须是正整数）
 
 ## 探针六：测试文件全部挪走，PL_MIN_TESTS=00
@@ -164,7 +167,7 @@ run_all 退出码＝2（停在单测那一步：PL_MIN_TESTS 必须是正整数�
 
 == 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
 REPO=/tmp/pl-wt7
-HEAD=757b4caa5170da239a19c08ac196e3d7d6109c70  test(evidence): E 组逐接口断言状态码、代号、原因；加「撤掉映射必报」自证（写手席 #14 四审 P2-2）
+HEAD=535620b9e275203c0a63b8350179e8b3dacb3beb  test(evidence): E 组补上项目级流水线配置的读写两个接口；整树哈希把目录与软链接也计入（写手席 #14 五审 P2-1、P2-2）
 git status --porcelain：有未提交改动——这次测的不是纯提交，是 HEAD 加上下面这份 diff：
      D src/lib/activeProject.test.ts
      D src/lib/boardLayout.test.ts
@@ -184,7 +187,7 @@ diff 已存 logs/tested-tree.diff（3277 行）sha256=95eeded5074c6b8612327735c5
 == tsc ==
 tsc rc=0
 == unit ==
-PL_MIN_TESTS 必须是正整数，现在是「00」——全零串（如 00）等于 0、大到算不了的都算不合格，不许把单测下限调成 0 或非数字
+PL_MIN_TESTS 必须是正整数，现在是「00」——全零串等于 0、超过 6 位的大数在算术里会回绕，都不合格
 run_all 退出码＝2（停在单测那一步：PL_MIN_TESTS 必须是正整数）
 
 ## 探针七：拿错 001——不指 PL_PROJECT_SRC，脚本用了检出里提交的那份（第 13–16 章清除前的 15 章）
@@ -198,14 +201,43 @@ run_all 退出码＝2（停在开跑前：类型检查都还没跑，直接拒�
 
 # 四审 P2-3：改之前只数份数，这一份数出来也是 12，能过
 
-001 快照不对：这份核对要的是「第 01–12 章逐章都在、第 13 章还没有」的 001（共 12 章）；现在这份数到 12 份正文、第12章.md 不在、第13章.md 已在。用 PL_PROJECT_SRC 指到第 13–16 章清除后的那份 001（现在是 /tmp/project-layer-verify/failpath-r8/hole）
+001 快照不对：这份核对要的是「第 01–12 章逐章都在、第 13 章还没有」的 001（共 12 章）；现在这份数到 12 份正文、第12章.md 不在、第13章.md 已在。用 PL_PROJECT_SRC 指到第 13–16 章清除后的那份 001（现在是 /tmp/project-layer-verify/failpath-r10/hole）
 run_all 退出码＝2（停在开跑前：点出第12章.md 不在、第13章.md 已在）
+
+## 探针九：测试文件全部挪走，PL_MIN_TESTS=18446744073709551617（去前导零后 20 位）
+
+# 五审 P2-3：改之前 10# 一算回绕成 1，零测试时会以「只找到 0 份，少于要求的 1 份」退出 1（退出码与理由都错了）；盘上恰好有 1 份测试时会把 1 份当够数继续往下跑
+
+== 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
+REPO=/tmp/pl-wt7
+HEAD=535620b9e275203c0a63b8350179e8b3dacb3beb  test(evidence): E 组补上项目级流水线配置的读写两个接口；整树哈希把目录与软链接也计入（写手席 #14 五审 P2-1、P2-2）
+git status --porcelain：有未提交改动——这次测的不是纯提交，是 HEAD 加上下面这份 diff：
+     D src/lib/activeProject.test.ts
+     D src/lib/boardLayout.test.ts
+     D src/lib/devBoardLogic.test.ts
+     D src/lib/githubIssues.test.ts
+     D src/lib/pipelineLogic.test.ts
+     D src/lib/projectIdentity.test.ts
+     D src/lib/projectPrompts.test.ts
+     D src/lib/projectRegistry.test.ts
+     D src/lib/projectScaffold.test.ts
+     D src/lib/studioRules.test.ts
+     D src/lib/webWriter.test.ts
+     D src/lib/workspaceParser.test.ts
+diff 已存 logs/tested-tree.diff（3277 行）sha256=95eeded5074c6b8612327735c5ee488d6924162aa961d59bf0bd000d6124ac91
+改动前代码目录＝/tmp/project-layer-verify/base-code（代码树摘要 387aeb5c55242e32447ad7ee6063637acb0497ce0112cb34919e053d94e6f869）
+001 快照来源＝/Users/jack/myProject/aiStudio/projects/001_空心纪元
+== tsc ==
+tsc rc=0
+== unit ==
+PL_MIN_TESTS 必须是正整数，现在是「18446744073709551617」——全零串等于 0、超过 6 位的大数在算术里会回绕，都不合格
+run_all 退出码＝2（停在单测那一步：PL_MIN_TESTS 必须是正整数——超过 6 位的大数在算术里会回绕，不靠算术结果判）
 
 ## 对照：测试文件都在（12 份），PL_MIN_TESTS=13（要求多于现有的）
 
 == 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
 REPO=/tmp/pl-wt7
-HEAD=757b4caa5170da239a19c08ac196e3d7d6109c70  test(evidence): E 组逐接口断言状态码、代号、原因；加「撤掉映射必报」自证（写手席 #14 四审 P2-2）
+HEAD=535620b9e275203c0a63b8350179e8b3dacb3beb  test(evidence): E 组补上项目级流水线配置的读写两个接口；整树哈希把目录与软链接也计入（写手席 #14 五审 P2-1、P2-2）
 git status --porcelain：干净（被测＝HEAD 这一个提交）
 改动前代码目录＝/tmp/project-layer-verify/base-code（代码树摘要 387aeb5c55242e32447ad7ee6063637acb0497ce0112cb34919e053d94e6f869）
 001 快照来源＝/Users/jack/myProject/aiStudio/projects/001_空心纪元
