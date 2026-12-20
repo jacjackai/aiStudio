@@ -136,8 +136,14 @@ function buildChapterSteps(ch: ChapterRunRecord): ChapterStepItem[] {
       detail: typeof ch.draftChars === 'number' ? `${ch.draftChars} 字` : undefined,
     },
     {
+      key: 'dialogue',
+      label: '对话审查',
+      matched: stage.includes('对话审查'),
+      ok: typeof ch.dialogueReviewNote === 'string' && ch.dialogueReviewNote.length > 0,
+    },
+    {
       key: 'rethink',
-      label: '写后反省四问',
+      label: '写后反省六问',
       matched: stage.includes('写后反省'),
       ok: typeof ch.rethinkNote === 'string' && ch.rethinkNote.length > 0,
     },
