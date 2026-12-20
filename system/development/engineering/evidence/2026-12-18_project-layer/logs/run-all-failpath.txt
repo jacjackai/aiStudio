@@ -2,16 +2,18 @@
 #
 # 做法是故意弄坏一处再跑 run_all.sh：必须以非零退出、停在那一步、不往下跑。
 #
-# 被测＝提交 535620b（五审返修的最末一个提交；干净检出 /tmp/pl-wt7）。它接在已推送的 fbcc27d 之后：
-# 64f4551（PL_MIN_TESTS 去前导零按位数拦）、535620b（E 组补流水线配置读写、整树哈希记目录与软链接）。
-# 被测的 run_all.sh 与该提交里的那一份逐字节相同，sha256 87749835df83d5ca8275edeb9e28cb41109feb646bd3f690af5b326249afc159。
+# 被测＝提交 8978f17e2a114c66be139c0e8a1c16dbe9fea73a（六审返修的最末一个提交；干净检出 /tmp/pl-wt7）。它接在已推送的 cb50e5f 之后：
+# 本轮只改 api-check.ts（软链接哈希记目标、E0 三条探针分开做、运行态接口的降级契约核进 E 组）；
+# run_all.sh 与 535620b 里那一份逐字节相同，sha256 87749835df83d5ca8275edeb9e28cb41109feb646bd3f690af5b326249afc159——
+# 本轮没改它，九条探针加对照按惯例重新绑定到新提交再做了一遍，结果与前一轮一致。
 #
-# 每条探针都记了脚本自己打的「被测代码的归属」几行：HEAD 都是 535620b；「git status --porcelain」里列的就是探针自己
+# 每条探针都记了脚本自己打的「被测代码的归属」几行：HEAD 都是 8978f17；「git status --porcelain」里列的就是探针自己
 # 故意弄出来的那处改动（放进去的失败单测／类型错误文件，或挪走的 12 份测试文件）——那正是被测的东西，不是别的未提交改动。
 # 弄完即复原：探针一、二的文件删掉；探针三至六挪走的测试文件原样放回，复原后工作区里只剩脚本自己写的 logs/tested-tree.diff。
 # 探针一至六、对照用的是主工作区那份 12 章的 001（PL_PROJECT_SRC）；探针七故意不指，拿检出里提交的那份（15 章）；
 # 探针八指到一份只有 12 个空文件的假目录（第 01–11 章、第 13 章）。
-# 探针的沙箱根另指（PL_WS=/tmp/pl-probe-ws/ws），探针都在起服务之前就停了，不占端口。
+# 探针的沙箱根另指（PL_WS=/tmp/pl-probe-ws/ws），探针都在起服务之前就停了，不占端口；这一轮是顺序跑的，没有与全套复跑并行
+# （上一轮并行时，C9 那条自证被机器负载打乱过一次节奏——探针不受影响，自证对时序敏感）。
 #
 # 这份自证先后抓到过七处残留：
 #   1. 单测文件早先按 'src/**/*.test.ts' 找，git 的这个通配匹配不到直接放在 src/ 下的测试文件——探针一的第一版被静默跳过、
@@ -34,7 +36,7 @@
 
 == 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
 REPO=/tmp/pl-wt7
-HEAD=535620b9e275203c0a63b8350179e8b3dacb3beb  test(evidence): E 组补上项目级流水线配置的读写两个接口；整树哈希把目录与软链接也计入（写手席 #14 五审 P2-1、P2-2）
+HEAD=8978f17e2a114c66be139c0e8a1c16dbe9fea73a  test(evidence): 软链接哈希记目标、E0 三条探针分开做；把运行态接口的降级契约核进 E 组（写手席 #14 六审 P2-1、P2-2）
 git status --porcelain：有未提交改动——这次测的不是纯提交，是 HEAD 加上下面这份 diff：
     ?? src/zz-failpath-probe.test.ts
     未跟踪文件（不在 diff 里，另列）：
@@ -50,7 +52,7 @@ tsc rc=0
       # Subtest: 故意失败
       not ok 1 - 故意失败
         ---
-        duration_ms: 4.421435
+        duration_ms: 4.189176
         type: 'test'
         location: '/private/tmp/pl-wt7/src/zz-failpath-probe.test.ts:4:1'
         failureType: 'testCodeFailure'
@@ -63,7 +65,7 @@ run_all 退出码＝1（停在单测那一步；后面建副本、起服务的�
 
 == 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
 REPO=/tmp/pl-wt7
-HEAD=535620b9e275203c0a63b8350179e8b3dacb3beb  test(evidence): E 组补上项目级流水线配置的读写两个接口；整树哈希把目录与软链接也计入（写手席 #14 五审 P2-1、P2-2）
+HEAD=8978f17e2a114c66be139c0e8a1c16dbe9fea73a  test(evidence): 软链接哈希记目标、E0 三条探针分开做；把运行态接口的降级契约核进 E 组（写手席 #14 六审 P2-1、P2-2）
 git status --porcelain：有未提交改动——这次测的不是纯提交，是 HEAD 加上下面这份 diff：
     ?? src/zz-type-probe.ts
     未跟踪文件（不在 diff 里，另列）：
@@ -80,7 +82,7 @@ run_all 退出码＝1（停在类型检查那一步；单测与后面的步骤�
 
 == 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
 REPO=/tmp/pl-wt7
-HEAD=535620b9e275203c0a63b8350179e8b3dacb3beb  test(evidence): E 组补上项目级流水线配置的读写两个接口；整树哈希把目录与软链接也计入（写手席 #14 五审 P2-1、P2-2）
+HEAD=8978f17e2a114c66be139c0e8a1c16dbe9fea73a  test(evidence): 软链接哈希记目标、E0 三条探针分开做；把运行态接口的降级契约核进 E 组（写手席 #14 六审 P2-1、P2-2）
 git status --porcelain：有未提交改动——这次测的不是纯提交，是 HEAD 加上下面这份 diff：
      D src/lib/activeProject.test.ts
      D src/lib/boardLayout.test.ts
@@ -109,7 +111,7 @@ run_all 退出码＝1（停在单测那一步：只找到 0 份测试文件，�
 
 == 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
 REPO=/tmp/pl-wt7
-HEAD=535620b9e275203c0a63b8350179e8b3dacb3beb  test(evidence): E 组补上项目级流水线配置的读写两个接口；整树哈希把目录与软链接也计入（写手席 #14 五审 P2-1、P2-2）
+HEAD=8978f17e2a114c66be139c0e8a1c16dbe9fea73a  test(evidence): 软链接哈希记目标、E0 三条探针分开做；把运行态接口的降级契约核进 E 组（写手席 #14 六审 P2-1、P2-2）
 git status --porcelain：有未提交改动——这次测的不是纯提交，是 HEAD 加上下面这份 diff：
      D src/lib/activeProject.test.ts
      D src/lib/boardLayout.test.ts
@@ -138,7 +140,7 @@ run_all 退出码＝2（停在单测那一步：PL_MIN_TESTS 必须是正整数�
 
 == 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
 REPO=/tmp/pl-wt7
-HEAD=535620b9e275203c0a63b8350179e8b3dacb3beb  test(evidence): E 组补上项目级流水线配置的读写两个接口；整树哈希把目录与软链接也计入（写手席 #14 五审 P2-1、P2-2）
+HEAD=8978f17e2a114c66be139c0e8a1c16dbe9fea73a  test(evidence): 软链接哈希记目标、E0 三条探针分开做；把运行态接口的降级契约核进 E 组（写手席 #14 六审 P2-1、P2-2）
 git status --porcelain：有未提交改动——这次测的不是纯提交，是 HEAD 加上下面这份 diff：
      D src/lib/activeProject.test.ts
      D src/lib/boardLayout.test.ts
@@ -167,7 +169,7 @@ run_all 退出码＝2（停在单测那一步：PL_MIN_TESTS 必须是正整数�
 
 == 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
 REPO=/tmp/pl-wt7
-HEAD=535620b9e275203c0a63b8350179e8b3dacb3beb  test(evidence): E 组补上项目级流水线配置的读写两个接口；整树哈希把目录与软链接也计入（写手席 #14 五审 P2-1、P2-2）
+HEAD=8978f17e2a114c66be139c0e8a1c16dbe9fea73a  test(evidence): 软链接哈希记目标、E0 三条探针分开做；把运行态接口的降级契约核进 E 组（写手席 #14 六审 P2-1、P2-2）
 git status --porcelain：有未提交改动——这次测的不是纯提交，是 HEAD 加上下面这份 diff：
      D src/lib/activeProject.test.ts
      D src/lib/boardLayout.test.ts
@@ -201,7 +203,7 @@ run_all 退出码＝2（停在开跑前：类型检查都还没跑，直接拒�
 
 # 四审 P2-3：改之前只数份数，这一份数出来也是 12，能过
 
-001 快照不对：这份核对要的是「第 01–12 章逐章都在、第 13 章还没有」的 001（共 12 章）；现在这份数到 12 份正文、第12章.md 不在、第13章.md 已在。用 PL_PROJECT_SRC 指到第 13–16 章清除后的那份 001（现在是 /tmp/project-layer-verify/failpath-r10/hole）
+001 快照不对：这份核对要的是「第 01–12 章逐章都在、第 13 章还没有」的 001（共 12 章）；现在这份数到 12 份正文、第12章.md 不在、第13章.md 已在。用 PL_PROJECT_SRC 指到第 13–16 章清除后的那份 001（现在是 /tmp/project-layer-verify/failpath-r15/hole）
 run_all 退出码＝2（停在开跑前：点出第12章.md 不在、第13章.md 已在）
 
 ## 探针九：测试文件全部挪走，PL_MIN_TESTS=18446744073709551617（去前导零后 20 位）
@@ -210,7 +212,7 @@ run_all 退出码＝2（停在开跑前：点出第12章.md 不在、第13章.md
 
 == 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
 REPO=/tmp/pl-wt7
-HEAD=535620b9e275203c0a63b8350179e8b3dacb3beb  test(evidence): E 组补上项目级流水线配置的读写两个接口；整树哈希把目录与软链接也计入（写手席 #14 五审 P2-1、P2-2）
+HEAD=8978f17e2a114c66be139c0e8a1c16dbe9fea73a  test(evidence): 软链接哈希记目标、E0 三条探针分开做；把运行态接口的降级契约核进 E 组（写手席 #14 六审 P2-1、P2-2）
 git status --porcelain：有未提交改动——这次测的不是纯提交，是 HEAD 加上下面这份 diff：
      D src/lib/activeProject.test.ts
      D src/lib/boardLayout.test.ts
@@ -237,7 +239,7 @@ run_all 退出码＝2（停在单测那一步：PL_MIN_TESTS 必须是正整数�
 
 == 被测代码的归属（写手席 #14 P1-3：日志要能证明测的是哪份代码） ==
 REPO=/tmp/pl-wt7
-HEAD=535620b9e275203c0a63b8350179e8b3dacb3beb  test(evidence): E 组补上项目级流水线配置的读写两个接口；整树哈希把目录与软链接也计入（写手席 #14 五审 P2-1、P2-2）
+HEAD=8978f17e2a114c66be139c0e8a1c16dbe9fea73a  test(evidence): 软链接哈希记目标、E0 三条探针分开做；把运行态接口的降级契约核进 E 组（写手席 #14 六审 P2-1、P2-2）
 git status --porcelain：干净（被测＝HEAD 这一个提交）
 改动前代码目录＝/tmp/project-layer-verify/base-code（代码树摘要 387aeb5c55242e32447ad7ee6063637acb0497ce0112cb34919e053d94e6f869）
 001 快照来源＝/Users/jack/myProject/aiStudio/projects/001_空心纪元
