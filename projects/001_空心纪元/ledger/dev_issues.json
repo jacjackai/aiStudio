@@ -8,15 +8,6 @@
   "note": "写作系统未决问题与已知边界单一真源：每轮验收由经手席位更新，开发面板只渲染本文件。",
   "issues": [
     {
-      "id": "I-001",
-      "title": "第 16 章三版定稿",
-      "detail": "三版并存于 .history 可对照：①5.4 开推理版 3424 字（作者评「不怎么样」）②agnes 版 2534 字（全 PASS 但低于软目标带）③deepseek-v4.1-flash-1214 版 3717 字（全机检过、盲审 PASS、待复核仅 2 处良性回指命中）。作者亲读定稿后，未选版本可清理。",
-      "status": "open",
-      "severity": "high",
-      "owner": "作者",
-      "source": "受控验证 run-1797525692606 / run-1797526820001"
-    },
-    {
       "id": "I-002",
       "title": "写手默认档决策",
       "detail": "质量档执笔（glm-5.4 开推理）被作者亲读否决，速度档恢复默认；是否长期固定速度档、或另行试验（如百度千帆 deepseek-v4）待作者定。",
@@ -60,15 +51,6 @@
       "severity": "medium",
       "owner": "zcode",
       "source": "验收轮看门狗三连坑"
-    },
-    {
-      "id": "I-007",
-      "title": "deepseek-v4.1-flash-1214 写手候选已试（待作者定稿）",
-      "detail": "deepseek-v4.1-flash-1214 首稿完成（模型身份称呼，千帆仅为其服务线路）：3717 字达标带内、盲审 PASS、总耗时 444s／约 12.6 万令牌。路由要点：dsh 千帆密钥为 Token 计划密钥，必须走 /v2/tokenplan/team（标准 /v2 会 401）。",
-      "status": "open",
-      "severity": "low",
-      "owner": "作者",
-      "source": "供应商接入 42ea806"
     }
   ]
 }

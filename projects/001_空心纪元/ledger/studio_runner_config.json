@@ -1,7 +1,7 @@
 {
-  "startChapter": 16,
-  "endChapter": 16,
-  "mode": "draft-only",
+  "startChapter": 13,
+  "endChapter": 13,
+  "mode": "full",
   "workMode": "standalone",
   "arcCheckpointPolicy": "auto-calibrate",
   "backupBeforeOverwrite": true,
@@ -38,16 +38,28 @@
           "maxTokens": 8192,
           "thinking": "MEDIUM"
         },
+        "character-card-create": {
+          "profileId": "agnes-agnes-3-0-flash",
+          "temperature": 0.4,
+          "maxTokens": 8192,
+          "thinking": "MEDIUM"
+        },
         "draft-write": {
           "profileId": "baidu-qianfan-deepseek-v4-1-flash-1214",
           "temperature": 0.8,
-          "maxTokens": 8192,
+          "maxTokens": 16384,
           "thinking": "HIGH"
+        },
+        "dialogue-review": {
+          "profileId": "bigmodel-glm-5-4",
+          "temperature": 0.2,
+          "maxTokens": 4096,
+          "thinking": "LOW"
         },
         "draft-rethink": {
           "profileId": "bigmodel-glm-5-3-flash",
           "temperature": 0.3,
-          "maxTokens": 4096,
+          "maxTokens": 8192,
           "thinking": "HIGH"
         },
         "draft-revise": {
@@ -123,12 +135,25 @@
           "maxTokens": 8192,
           "thinking": "MEDIUM"
         },
+        "character-card-create": {
+          "profileId": "bigmodel-glm-5-4",
+          "temperature": 0.4,
+          "maxTokens": 16384,
+          "thinking": "HIGH",
+          "allowThinkingFallback": false
+        },
         "draft-write": {
           "profileId": "bigmodel-glm-5-4",
           "temperature": 0.8,
           "maxTokens": 32768,
           "thinking": "HIGH",
           "allowThinkingFallback": false
+        },
+        "dialogue-review": {
+          "profileId": "agnes-agnes-3-0-flash",
+          "temperature": 0.2,
+          "maxTokens": 4096,
+          "thinking": "LOW"
         },
         "draft-rethink": {
           "profileId": "bigmodel-glm-5-4",
@@ -238,6 +263,17 @@
       "maxTokens": 8192,
       "id": "baidu-qianfan-deepseek-v4-pro-0813",
       "name": "百度千帆 · deepseek-v4-pro-0813"
+    },
+    {
+      "provider": "web",
+      "presetId": "web-chatgpt",
+      "modelId": "chatgpt",
+      "baseUrl": "https://chatgpt.com",
+      "apiKeyEnvVar": "",
+      "temperature": 0,
+      "maxTokens": 8192,
+      "id": "web-chatgpt",
+      "name": "网页 ChatGPT"
     }
   ],
   "providers": {

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "project_id": "projects/001_空心纪元",
   "plan_version": 2,
-  "last_arc_checkpoint_chapter": 13,
+  "last_arc_checkpoint_chapter": 9,
   "arc_checkpoint_interval": 4,
   "author_constraints": [
     {
@@ -103,27 +103,6 @@
       "status": "accepted_fact",
       "claim": "魏铭率治安兵与两头失控机械犬破开红砖院前门，宋也驾驶改装重卡撞垮后墙冲进背巷；扑上尾挡板的机械犬锁定何欢时光学眼乱闪卡顿半拍，被陈好静与孙可可趁隙踹落车尾。梅姨将地下蓄电库铁门锁死并放油合闸，电池堆连锁爆燃掀翻青砖墙将追兵、机械犬与魏铭隔死镇内，梅姨生死未卜。重卡强行撞碎停电卡死的白水镇北闸栏杆冲出雪线荒原，车头右前角凹陷、散热水箱撕裂慢渗防冻液，何欢左手被碎玻璃划伤，罗医生在震荡中气息微弱垂危。",
       "source_ref": "outline/章节卡/第12章.md"
-    },
-    {
-      "fact_id": "F013",
-      "claim_type": "event",
-      "status": "accepted_fact",
-      "claim": "重卡在盐道外围背风盐坎开锅熄火，孙可可单手指导宋也用耐油胶垫、冷焊膏、退火铁丝临时堵住水箱焊缝裂口并化雪水补足循环液；清晨五点四十罗医生在车斗平稳停呼吸，众人在零下十度碱地敲开冻土掩埋老人，何欢在雪水洼洗净染血白大褂后接过黄铜扳手与《白水镇留观站七年血型暨冷链缺口备录》，重卡限速四十以下继续向北进发。",
-      "source_ref": "outline/章节卡/第13章.md"
-    },
-    {
-      "fact_id": "F015",
-      "claim_type": "event",
-      "status": "accepted_fact",
-      "claim": "重卡沿盐道行进，可可发现三公里外琥珀色旋转灯按十七下间隔两秒发出民用求援信号。宋也认出是盐道北段调度纳迪娅的车队呼号，并指出其编队人数与登记份额严重不符。可可下令切入盐道主脊，两队刹停会合。纳迪娅自报身份并打开领头拖车车斗：铺位大半空置，遗留啃剩的日块，登记册被人硬裁去数页。纳迪娅报称登记九十三人、存活五十八、三十五人无任何转运或死亡记录。可可掌伤仍在渗血，位置由驾驶室变为立于盐道碱尘中，她掏出硬壳笔记本翻至标有白水镇等七个小三角的坐标页，在碱尘中持页未合。琥珀求援灯持续闪烁。",
-      "source_ref": "projects/001_空心纪元/outline/章节卡/第15章.md"
-    },
-    {
-      "fact_id": "F014",
-      "claim_type": "event",
-      "status": "accepted_fact",
-      "claim": "车队停车塔基取电瓶甘油；孙可可左手旧伤被铁架毛刺刮裂，三角巾多次撕开渗血。废弃履带机体从塔架阴影盲扫接近，可可拽陈好静右臂沿斜撑滑入值班室躲避，机体扫过门洞未锁定后南移休眠。宋也将染血存储芯接锂芯与金属管激出数据：盐道沿线七组坐标，白水镇为首个“慢缩样本点”，每三年核减一次，上次为2505年。何欢出示备录封底2505年字条，笔迹与可可硬壳本末页“慢缩”记零同一只手。可可决定一小时后完成倒电，弃盐道主脊改贴碱壳背风侧赶核减窗口前水点；硬壳本与金属管收回其内兜，陈好静持撬棍负责监视履带体，小黑栖于塔顶。",
-      "source_ref": "projects/001_空心纪元/outline/章节卡/第14章.md"
     }
   ],
   "artifacts": [
@@ -405,81 +384,6 @@
         "reviewed_by": "novel-chapter-planner",
         "source_ref": "outline/第一卷规划.md 拍 12"
       }
-    },
-    {
-      "artifact_id": "chapter-card-13",
-      "chapter": "13",
-      "plan_version": 2,
-      "status": "active",
-      "dependencies_complete": true,
-      "fact_dependencies": [
-        {
-          "fact_id": "F011",
-          "relation": "requires"
-        },
-        {
-          "fact_id": "F012",
-          "relation": "requires"
-        }
-      ],
-      "dependency_audit": {
-        "start_state": true,
-        "core_events": true,
-        "redlines": true,
-        "end_state": true,
-        "reviewed_by": "novel-chapter-planner",
-        "source_ref": "outline/第一卷规划.md 拍 13"
-      }
-    },
-    {
-      "artifact_id": "chapter-card-14",
-      "chapter": "14",
-      "plan_version": 2,
-      "status": "active",
-      "dependencies_complete": true,
-      "fact_dependencies": [
-        {
-          "fact_id": "F012",
-          "relation": "requires"
-        },
-        {
-          "fact_id": "F013",
-          "relation": "requires"
-        }
-      ],
-      "dependency_audit": {
-        "start_state": true,
-        "core_events": true,
-        "redlines": true,
-        "end_state": true,
-        "reviewed_by": "novel-chapter-planner",
-        "source_ref": "outline/第一卷规划.md 第14章"
-      }
-    },
-    {
-      "artifact_id": "chapter-card-15",
-      "chapter": "15",
-      "plan_version": 2,
-      "status": "active",
-      "dependencies_complete": true,
-      "fact_dependencies": [
-        {
-          "fact_id": "F012",
-          "relation": "requires"
-        },
-        {
-          "fact_id": "F013",
-          "relation": "requires"
-        }
-      ],
-      "dependency_audit": {
-        "start_state": true,
-        "core_events": true,
-        "redlines": true,
-        "end_state": true,
-        "reviewed_by": "novel-chapter-planner",
-        "source_ref": "outline/第一卷规划.md 第15章"
-      }
     }
   ],
   "decisions": [],
@@ -489,6 +393,5 @@
       "date": "2026-12-12",
       "note": "按作者令彻底清除旧档与废稿，重建新版大纲、核心人物卡与第 01—03 章；完成系统极简护航版改造并续推进第 04—06 章"
     }
-  ],
-  "last_arc_memo": "①好静双臂伤+可可掌伤未愈，拆电瓶戏须写疼着干的代价感，禁满血重启；②宋也连四章当技术功能人，解码段给一句自我认知裂缝的内心独白；③何欢对机械体近失的恐惧借火堆闲话带出，不独白不点破，留卷二扣"
+  ]
 }

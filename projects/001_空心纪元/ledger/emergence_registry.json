@@ -1,26 +1,5 @@
 {
   "schema_version": 1,
   "project_id": "projects/001_空心纪元",
-  "entries": [
-    {
-      "emergence_id": "EM-15-01",
-      "project_id": "projects/001_空心纪元",
-      "chapter_id": "15",
-      "prose_ref": "manuscript/第一卷/第15章.md",
-      "prose_version": "ebade48416ce3ddae0b069e3beb543564f5a7e8032fe8f2bb638ce563fcaee4c",
-      "source_locator": "正文「不是撕的，是硬裁的，裁刀压痕还在纸边上」段",
-      "assessment_record_path": null,
-      "assessment_record_version": null,
-      "lifecycle_status": "draft_candidate",
-      "verdict": null,
-      "impact_scope": "volume",
-      "related_fact_ids": [],
-      "related_entities": [],
-      "review_status": "not_reviewed",
-      "recheck_trigger": null,
-      "evidence_needed": null,
-      "summary": "登记册缺页系硬裁而非撕毁，裁刀压痕暗示人为掩饰",
-      "discovery_review_id": "review-run-1797396547453-ch15"
-    }
-  ]
+  "entries": []
 }
