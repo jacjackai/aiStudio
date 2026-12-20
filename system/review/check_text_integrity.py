@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """正文文本完整性闸：抓「生成事故」级别的字面损伤，不判文学质量。
 
-查五类（双席审计 #5 A10 后续＋验收 FAIL P1-4 返工）：
+查六类（双席审计 #5 A10 后续＋验收 FAIL P1-4 返工；R6 2026-12-20 作者定）：
   R1 人名被夹杂打断：规范名中间插入了拉丁/下划线/数字串（如「陈好_statically静」「何123欢」）；
   R2 非法姓名组合：白名单姓氏 × 三字以上人物名的名字片段拼出了不存在的人名（如「陈可可」）；
   R3 带下划线的拉丁 token（几乎必然是生成事故；允许清单可豁免）；
@@ -10,6 +10,9 @@
      单字符拉丁（如「X射线」「A型」的 X/A）按设计不报：中文常用单字母词太多，报了全是误报。
   R5 乱码替换字符 U+FFFD。边界声明：只认替换字符这一种形态，不识别无替换字符的 mojibake——
      那需要编码探测，超出本闸范围。
+  R6 引号体例：全书对话与引述统一用「」（内层『』）。弯引号“”、弯单引号‘’、英文直引号 "
+     都算体例外；「」或『』数目不配对也算（微调/返修的半截稿常先断在引号上，直引号混入
+     还会让对话形状定位数出 0 轮）。
 
 失败关闭：--config 给了但读不了/解析失败＝检查失败（rc 3），不允许静默按「无允许清单」放行——
 否则存量正文里的合法技术码会被批量误报（验收 FAIL C1）。
@@ -118,6 +121,22 @@ def check_text(
     for m in re.finditer(re.escape(REPLACEMENT_CHAR), text):
         hits.append({"rule": "R5-replacement-char", "msg": "存在乱码替换字符 U+FFFD", "line": line_of(m.start())})
 
+    # R6 引号体例（2026-12-20 作者定：全书统一「」，内层『』）
+    offenders = {"“": "弯双引号", "”": "弯双引号", "‘": "弯单引号", "’": "弯单引号", '"': "英文直引号"}
+    found_marks = [(ch, text.count(ch)) for ch in sorted(offenders) if text.count(ch) > 0]
+    if found_marks:
+        detail = "、".join(f"{offenders[ch]}{ch}×{n}" for ch, n in found_marks)
+        first_pos = min(text.find(ch) for ch, _ in found_marks)
+        hits.append(
+            {"rule": "R6-quote-style", "msg": f"引号体例：全书统一「」（内层『』），发现 {detail}", "line": line_of(first_pos)}
+        )
+    for pair in ("「」", "『』"):
+        open_n, close_n = text.count(pair[0]), text.count(pair[1])
+        if open_n != close_n:
+            hits.append(
+                {"rule": "R6-quote-style", "msg": f"引号体例：{pair[0]}{pair[1]}不配对（{pair[0]}×{open_n}、{pair[1]}×{close_n}）", "line": line_of(text.find(pair[0]))}
+            )
+
     return hits
 
 
@@ -137,6 +156,11 @@ def self_test() -> int:
         ("R4 汉字后接拉丁·不在清单", "屏上跳出DIAG红字。", {"R4-latin-adjacent"}, True),
         ("R4 汉字后接拉丁·在清单", "残码ORIG-04直接贴着汉字也放行。", set(), False),
         ("R5 替换字符", "这句话中间有个\ufffd乱码。", {"R5-replacement-char"}, True),
+        ("R6 弯双引号", "他说“别动”。", {"R6-quote-style"}, True),
+        ("R6 英文直引号", '屏幕上闪出"停"字。', {"R6-quote-style"}, True),
+        ("R6 弯单引号", "她心里念着‘快走’。", {"R6-quote-style"}, True),
+        ("R6 「」不配对", "他开口：「还没说完", {"R6-quote-style"}, True),
+        ("R6 正样本（「」加内层『』不报）", "她低声说：「把『备录』收好。」", set(), False),
     ]
     problems: list[str] = []
     for label, sample, want, should_hit in cases:

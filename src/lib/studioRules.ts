@@ -90,6 +90,23 @@ export function stripAsciiWs(text: string): string {
   return text.replace(/[ \t\r\n\f\v]/g, '');
 }
 
+// 机检没过时把脚本的原话摘出来：只取判死的行（[BLOCKED]／[FAIL]／[ERROR]），警告不算；
+// 一行判死的都没有，就退回第一段非 PASS 的话（脚本报错、文件读不了这类）。
+// 卡检诊断行以前只留一个数字，人工复核时无从下手（2026-12-19 副本真跑实证：deps=2，查不到是哪一条在拦）。
+export function summarizeCheckFailure(output: string, maxChars = 240): string {
+  const lines = output
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const fatal = lines.filter((s) => /^\[(BLOCKED|FAIL|ERROR)\]/.test(s));
+  const picked =
+    fatal.length > 0
+      ? fatal
+      : lines.filter((s) => !s.startsWith('[WARN]') && !/^PASS\b/.test(s) && s !== 'BLOCKED' && s !== 'FAIL');
+  const joined = picked.join('；');
+  return joined.length > maxChars ? `${joined.slice(0, maxChars)}…` : joined;
+}
+
 export function lintChapterDraft(params: {
   text: string;
   charMin: number;
@@ -311,6 +328,8 @@ export function extractUncardedCast(
     const s = rawLine.trim();
     if (!s.startsWith('-')) continue;
     const item = s.replace(/^-+/, '').trim();
+    // 「视角安排」是出场栏的栏目行，不是人：出卡模型把它写成了列表项（带「-」）时不能当新人物送去立卡
+    if (/^视角安排[:：]/.test(item)) continue;
     if (item.includes('不出场') || item.includes(CHARACTER_CARD_SKIP_MARK)) continue;
     const name = item
       .split(CAST_DASH_SPLIT_RE)[0]

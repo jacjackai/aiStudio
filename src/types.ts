@@ -307,6 +307,10 @@ export interface ChapterRunRecord {
   cardSelfReviewed?: boolean;
   cardRevised?: boolean;
   draftCheckRc?: number;
+  // 按反省微调之前的初稿备份路径（开启覆盖前备份时才有）
+  draftSnapshotPath?: string;
+  // 对话审查（第 28 步）总评与可琢磨之处条数；只出线索，改不改由写后反省定
+  dialogueReviewNote?: string;
   rethinkNote?: string;
   revised?: boolean;
   arcCalibrated?: boolean;

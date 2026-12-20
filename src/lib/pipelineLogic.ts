@@ -19,7 +19,7 @@ import type {
 } from '../types';
 import type { BookIdentity } from './projectIdentity.ts';
 import { ensureWebWriterProfiles, findWebWriter, isWebWriterProfile } from './webWriter.ts';
-import { CHARACTER_CARD_SKIP_MARK } from './studioRules.ts';
+import { CHARACTER_CARD_SKIP_MARK, stripAsciiWs } from './studioRules.ts';
 
 export interface LlmPreset {
   id: string;
@@ -598,6 +598,9 @@ export interface ModelStepDef {
     maxTokens: number;
     thinking: PipelineThinkingLevel;
   };
+  // 旧配置里没有本步骤时的缺省归属：跟着哪个兄弟步骤的档案走（如判官类步骤不跟所属阶段的写手）；
+  // 不写＝跟主模型
+  follows?: string;
 }
 
 export const MODEL_STEP_CATALOG: ModelStepDef[] = [
@@ -634,14 +637,27 @@ export const MODEL_STEP_CATALOG: ModelStepDef[] = [
   {
     id: 'draft-write',
     stage: 'draft',
-    description: '把章节卡写成完整正文',
-    recommended: { temperature: 0.8, maxTokens: 8192, thinking: 'HIGH' },
+    description: '把章节卡写成完整正文；回话被输出上限掐断＝半截稿不落盘、重写一次，仍被掐断就暂停待复核',
+    // 写手动笔前先思考，思考和正文共用这个上限：8192 时思考用掉六七千、正文写到一千七百字就被掐断
+    // （2026-12-20 千帆 deepseek-v4.1-flash 实测），默认留到 16384
+    recommended: { temperature: 0.8, maxTokens: 16384, thinking: 'HIGH' },
+  },
+  {
+    // 判官≠写手：本步骤晚于两套方案入库，旧配置里没有它。物化时若按所属阶段兜底会落到写手头上，
+    // 所以用 follows 指明「缺省时跟谁」——跟审校侧的盲审（见 normalizeWritingProfile）。
+    id: 'dialogue-review',
+    stage: 'draft',
+    description: '审全章对话像不像活人在来往，只出线索',
+    recommended: { temperature: 0.2, maxTokens: 4096, thinking: 'LOW' },
+    follows: 'review-blind',
   },
   {
     id: 'draft-rethink',
     stage: 'draft',
     description: '挑阻力/重复/POV/口癖问题',
-    recommended: { temperature: 0.3, maxTokens: 4096, thinking: 'HIGH' },
+    // 反省的思考长（glm-5.3-flash 实测 1.0–1.6 万令牌，思考与结论共用「上限＋思考余量 12288」）：
+    // 上限 4096 时总额度 16384，偶尔被思考吃光、结论写一半被截断——提到 8192 留足结论的份
+    recommended: { temperature: 0.3, maxTokens: 8192, thinking: 'HIGH' },
   },
   {
     id: 'draft-revise',
@@ -855,6 +871,11 @@ export function normalizeWritingProfile(
     : {}) as Record<string, unknown>;
 
   const steps: WritingProfile['steps'] = {};
+  // 先收齐作者已显式写的指派，供 follows 查「兄弟步骤用的是谁」
+  const explicitProfileOf = (stepId: string): string => {
+    const own = normalizeStepAssign(rawSteps[stepId]);
+    return own?.profileId || '';
+  };
   for (const step of MODEL_STEP_CATALOG) {
     const own = normalizeStepAssign(rawSteps[step.id]);
     if (own) {
@@ -864,8 +885,19 @@ export function normalizeWritingProfile(
     }
     const stageBase = normalizeStepAssign(rawStages[step.stage]);
     const override = normalizeStepAssign(rawOverrides[step.id]);
+    // 判官类步骤缺省时不跟本阶段的写手：跟着 follows 指定的兄弟步骤（它也没显式指派才退回主模型）
+    const followProfileId =
+      override?.profileId || stageBase?.profileId
+        ? ''
+        : step.follows
+          ? explicitProfileOf(step.follows)
+          : '';
     steps[step.id] = {
-      profileId: override?.profileId || stageBase?.profileId || fallbackProfileId,
+      profileId:
+        override?.profileId ||
+        stageBase?.profileId ||
+        followProfileId ||
+        fallbackProfileId,
       temperature: override?.temperature ?? stageBase?.temperature ?? step.recommended.temperature,
       maxTokens: override?.maxTokens ?? stageBase?.maxTokens ?? step.recommended.maxTokens,
       thinking: override?.thinking ?? stageBase?.thinking ?? step.recommended.thinking,
@@ -1090,6 +1122,9 @@ export interface RethinkResult {
   summary: string;
   issues: string[];
   plan: string;
+  // false＝没解析出结论（多半是思考把输出额度用光、结论被截断，或没按约定格式回话）。
+  // 这时的 needsRevise／issues 是空壳，不代表「认为不用改」——调用方必须看这个标记。
+  parseOk: boolean;
 }
 
 export function parseRethinkJson(rawText: string): RethinkResult {
@@ -1109,9 +1144,10 @@ export function parseRethinkJson(rawText: string): RethinkResult {
         : [];
       return {
         needsRevise: Boolean(parsed.needsRevise) && issues.length > 0,
-        summary: String(parsed.summary ?? '').trim() || '已完成写后四问核查。',
+        summary: String(parsed.summary ?? '').trim() || '（模型没给总评）',
         issues,
         plan: String(parsed.plan ?? '').trim(),
+        parseOk: true,
       };
     } catch {
       // fall through
@@ -1120,10 +1156,66 @@ export function parseRethinkJson(rawText: string): RethinkResult {
 
   return {
     needsRevise: false,
-    summary: cleaned.slice(0, 180) || '写后四问完成，未解析出需修清单。',
+    summary: `（没解析出结论：模型输出被截断或没按约定格式回话）${cleaned ? `｜回话开头：${cleaned.slice(0, 120)}` : ''}`,
     issues: [],
     plan: '',
+    parseOk: false,
   };
+}
+
+// 「必须交出结论」的 JSON 步骤（写后反省）：读不出来就再叫一次，最多两次。
+// parsed=null 表示两次都没交出结论——调用方必须把这一章拦下待复核，
+// 不许当成「认为不用改」往下走（2026-12-19 副本真跑实证：反省把输出额度全花在思考上，
+// 结论写到一半被截断，曾按「没问题」继续走，对话审查线索全丢、这一章没微调直接进盲审）。
+// failedRaw＝没解析出来那几次的回话开头，留给诊断行事后查。
+export async function callJsonStepWithRetry<T extends { parseOk: boolean }>(
+  call: () => Promise<string>,
+  parse: (raw: string) => T,
+): Promise<{ parsed: T | null; attempts: number; failedRaw: string[] }> {
+  const failedRaw: string[] = [];
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const raw = await call();
+    const parsed = parse(raw);
+    if (parsed.parseOk) return { parsed, attempts: attempt, failedRaw };
+    failedRaw.push(raw.trim().slice(0, 160));
+  }
+  return { parsed: null, attempts: 2, failedRaw };
+}
+
+// 模型回话＝文字＋「是不是被输出上限掐断」。半截稿从文字上看不出来（写到一半戛然而止也是一段合法文字），
+// 只有接口自己知道——它明说「写到额度上限才停」才算掐断：
+// OpenAI 兼容口说 length、Gemini 说 MAX_TOKENS、Anthropic 说 max_tokens；
+// 正常收尾（stop／STOP）、拒答、出错都不算。
+export interface ModelReply {
+  text: string;
+  truncated: boolean;
+}
+
+export function isOutputCapFinish(finishReason: string | null | undefined): boolean {
+  const reason = (finishReason ?? '').trim().toUpperCase();
+  return reason === 'LENGTH' || reason === 'MAX_TOKENS';
+}
+
+// 半截稿不落盘，但断在哪儿要留痕：去了空白后的字数＋末尾一小段
+export function describeCutOff(text: string): string {
+  const clean = text.trim();
+  return `共 ${stripAsciiWs(clean).length} 字，末尾「${clean.slice(-30).replace(/\s+/g, ' ')}」`;
+}
+
+// 交整章正文的步骤（执笔）：回话被输出上限掐断就不算数——半截稿不落盘，原样再叫一次；
+// 两次都被掐断就交回 reply=null，调用方必须把这一章拦下待复核，不许拿半截稿往下走
+// （2026-12-19 副本真跑实证：初稿写到「数到四十多」戛然而止，曾照常落盘、靠反省微调才补全；作者 2026-12-19 定）。
+// cutOffs＝每一次被掐断的回话断在哪儿，留给诊断行事后查。
+export async function callWholeTextStepWithRewrite(
+  call: () => Promise<ModelReply>,
+): Promise<{ reply: ModelReply | null; attempts: number; cutOffs: string[] }> {
+  const cutOffs: string[] = [];
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const reply = await call();
+    if (!reply.truncated) return { reply, attempts: attempt, cutOffs };
+    cutOffs.push(describeCutOff(reply.text));
+  }
+  return { reply: null, attempts: 2, cutOffs };
 }
 
 export interface ArcMemoParseResult {
@@ -1395,7 +1487,7 @@ export function buildArcCalibrationPrompt(params: {
 }): string {
   // 类型口径有就带上（读项目配置的「类型」），没有就只说是哪本书
   const genreClause = params.book.genre ? `（${params.book.genre}）` : '';
-  return `你现在担任小说《${params.book.title}》${genreClause}的【宏观与中观校准编辑（novel-spine-architect）】。
+  return `你现在担任小说《${params.book.title}》${genreClause}的【宏观与中观校准编辑】。
 我们即将推进第 ${params.chapterNum} 章，距离上次幕间巡检（第 ${String(params.lastCheckpointChapter).padStart(2, '0')} 章）已到周期。
 请对照《${params.book.volumeName}规划》与最近几章事实记录，跑一次轻量化「幕间五问巡检」：
 
@@ -1416,64 +1508,59 @@ ${params.volumePlanText}
 
 // 出卡提示词的技能真源（单一真源）：卡面结构与写法照技能的唯一规范卡模板与规划师技能条款执行。
 // 运行时读文件拼进提示词，不在代码里手抄——手抄本会随技能改动走样（第 14–16 章卡即先例）。
-export const CARD_SKILL_SOURCES = {
-  cardTemplateRel: 'system/skills/novel-chapter-collab/templates/dispatch-sheet.md',
-  plannerSkillRel: 'system/skills/novel-chapter-planner/SKILL.md',
-} as const;
+// ==================== 卡模板（编排器自己的模板文件，不读技能） ====================
+// 作者 2026-12-19 裁定：步骤不调用任何技能；步骤要用的模板文件统一放 system/templates/。
+// 出卡用的三段文字（规划师条款／出卡规矩／卡面骨架）都在这个文件里，启动时读一次；缺文件、缺段即拦停。
+// 文件里的三段 2026-12-19 从技能原文逐字搬入（只按作者令把「使用 system/skills/… 生成章节卡」改成
+// 「按文末的卡模板生成章节卡」）；以后要改卡面体例就改那个文件，技能文件夹里那份各改各的。
+export const CARD_TEMPLATE_REL = 'system/templates/chapter-card-template.md';
 
-export interface CardSkillSources {
+// 字段名与 buildCardGenerationPrompt 的入参一一对应，读出来直接展开进提示词
+export interface CardTemplate {
+  plannerCardRules: string;
   cardTemplateRules: string;
   cardTemplateSkeleton: string;
-  plannerCardRules: string;
 }
 
-// 规划师技能只取写卡直接相关的两节：「章节卡标准结构（唯一模板）」与「规划铁律」。
-// 出卡前读什么、跑哪条校验命令是席位会话的操作步骤，不进提示词。两节缺一即拦停。
-export function extractPlannerCardRules(plannerSkillMarkdown: string): string {
-  const SECTION_RE = /^##\s+[\d.]*\s*(章节卡标准结构|规划铁律)/;
-  const kept: string[] = [];
-  const found = new Set<string>();
-  let keeping: string | null = null;
-  for (const line of plannerSkillMarkdown.split(/\r?\n/)) {
-    if (/^##\s/.test(line)) {
-      const m = SECTION_RE.exec(line);
-      keeping = m ? m[1] : null;
-      if (keeping) found.add(keeping);
+const CARD_TEMPLATE_SECTIONS = ['planner-rules', 'template-rules', 'skeleton'] as const;
+// 报错时说人话：缺的那段叫什么、标记行长什么样（照着把标记行补回去就行）
+const CARD_TEMPLATE_SECTION_LABELS: Record<(typeof CARD_TEMPLATE_SECTIONS)[number], string> = {
+  'planner-rules': '规划师条款',
+  'template-rules': '出卡规矩',
+  skeleton: '卡面骨架',
+};
+
+// 文件靠独占一行的「<!-- section: 名字 -->」标记分段（标记行必须一字不差，写在句子里的不算）。
+// 三段缺任何一段都拦停并说明缺哪段——出卡提示词按这三段原文拼装，不拿残缺的模板顶上。
+export function parseCardTemplate(markdown: string): CardTemplate {
+  const found = new Map<string, string[]>();
+  let current: string | null = null;
+  for (const line of markdown.split(/\r?\n/)) {
+    const m = /^<!--\s*section:\s*([a-z-]+)\s*-->$/.exec(line.trim());
+    if (m) {
+      current = m[1];
+      if (!found.has(current)) found.set(current, []);
+      continue;
     }
-    if (keeping) kept.push(line);
+    if (current) found.get(current)!.push(line);
   }
-  const missing = ['章节卡标准结构', '规划铁律'].filter((title) => !found.has(title));
+  const section = (name: (typeof CARD_TEMPLATE_SECTIONS)[number]): string =>
+    (found.get(name) ?? []).join('\n').trim();
+  const missing = CARD_TEMPLATE_SECTIONS.filter((name) => !section(name));
   if (missing.length > 0) {
+    const why = markdown.trim()
+      ? `里缺这几段（空的也算缺）：${missing
+          .map((name) => `「${CARD_TEMPLATE_SECTION_LABELS[name]}」（标记行 <!-- section: ${name} -->）`)
+          .join('、')}`
+      : '不存在或是空的';
     throw new Error(
-      `CARD_SKILL_SOURCE_MISSING:规划师技能（${CARD_SKILL_SOURCES.plannerSkillRel}）里找不到「${missing.join('」「')}」节（出卡提示词按这两节原文拼装）`,
+      `CARD_TEMPLATE_MISSING:编排器卡模板（${CARD_TEMPLATE_REL}）${why}——出卡提示词按这三段原文拼装`,
     );
   }
-  return kept.join('\n').trim();
-}
-
-// 卡模板分两层喂给模型：出卡规矩写在紧随机器元数据块之后的头注里，转成正文；骨架去掉注释只留结构。
-// 头注之后零散的模板维护脚注（如「旧派工单已退役」）不是卡面规矩，不喂——喂了会让模型把现行规划
-// 误当成「旧版」写进资料指针（2026-12-18 沙盘真出卡实证）。
-// planning-dependencies 机器元数据块不是规矩，留在骨架里（由调用方按本章填实）。
-export function splitCardTemplate(templateMarkdown: string): { rules: string; skeleton: string } {
-  let rules = '';
-  const skeleton = templateMarkdown.replace(
-    /<!--([\s\S]*?)-->/g,
-    (whole: string, body: string) => {
-      if (/^\s*planning-dependencies:/.test(body)) return whole;
-      const text = body.trim();
-      if (text && !rules) rules = text;
-      return '';
-    },
-  );
   return {
-    rules,
-    skeleton: skeleton
-      .split(/\r?\n/)
-      .map((line) => line.trimEnd())
-      .join('\n')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim(),
+    plannerCardRules: section('planner-rules'),
+    cardTemplateRules: section('template-rules'),
+    cardTemplateSkeleton: section('skeleton'),
   };
 }
 
@@ -1524,7 +1611,9 @@ export function resolveAuthorRedlinesSource(
 // 下游各步（自省、修卡、执笔、反省、盲审、机检定位）都「按卡上写的走」：每场只有一个视角人物，场内不越视角。
 export type PovArrangementKind = 'single' | 'single-multi-scene' | 'scene-switch' | 'objective';
 export function readPovArrangement(cardMarkdown: string): { kind: PovArrangementKind; declared: boolean; text: string } {
-  const m = /^\s*视角安排[:：]\s*(.*)$/m.exec(cardMarkdown);
+  // 行首带不带列表符号都认：出卡提示词要求这一行不带「-」，出卡模型偶有带上的——
+  // 只认不带「-」的写法，「- 视角安排：按场景切换…」会被当成卡面没写、按单视角走（2026-12-19 副本真跑实证）
+  const m = /^\s*[-*•]?\s*视角安排[:：]\s*(.*)$/m.exec(cardMarkdown);
   if (!m) return { kind: 'single', declared: false, text: '' };
   const text = m[1].trim();
   let kind: PovArrangementKind = 'single';
@@ -1668,8 +1757,213 @@ export function applyAuthorRedlinesToSkeleton(skeleton: string, redlines: string
   return out.join('\n');
 }
 
+// 卡上那行机检标记（planning-dependencies）整行都是程序才知道的事：章号、规划版本、依赖哪些事实，
+// 模型只是照抄——抄走样（版本号写错、标记行出现两次、JSON 写坏）卡检就拦停，卡的内容其实没事
+// （2026-12-19/20 真跑实证：版本号 2 被写成 3 一遍、依赖检查偶发不过一遍；作者 2026-12-20 定「由程序盖回去」）。
+function cardDependenciesJson(params: {
+  chapterNum: string;
+  planVersion: number;
+  priorFactIds: string[];
+  volumePlanRel: string;
+}): string {
+  return JSON.stringify({
+    artifact_id: `chapter-card-${params.chapterNum}`,
+    chapter: params.chapterNum,
+    plan_version: params.planVersion,
+    dependencies_complete: true,
+    fact_dependencies: params.priorFactIds.map((id) => ({
+      fact_id: id,
+      relation: 'requires',
+    })),
+    dependency_audit: {
+      start_state: true,
+      core_events: true,
+      redlines: true,
+      end_state: true,
+      reviewed_by: 'novel-chapter-planner',
+      source_ref: `${params.volumePlanRel} 第${params.chapterNum}章`,
+    },
+  });
+}
+
+export function buildCardDependenciesLine(params: {
+  chapterNum: string;
+  planVersion: number;
+  priorFactIds: string[];
+  volumePlanRel: string;
+}): string {
+  return `<!-- planning-dependencies: ${cardDependenciesJson(params)} -->`;
+}
+
+// 卡面注释一律不进卡（机器标记行由 pinCardDependenciesLine 单独写回）：模型有时把模板头注、
+// 分段标记一并抄进卡面，直接清掉——注释不是内容，删了不伤正文（作者 2026-12-20 定）。
+export function stripCardHtmlComments(cardMarkdown: string): string {
+  return cardMarkdown
+    .replace(/<!--[\s\S]*?-->\n?/g, '')
+    .replace(/\n{3,}/g, '\n\n');
+}
+
+// 卡的标题行由程序重建（作者 2026-12-20 定）：模型只管起题，章号前缀、全角空格、尖括号都由代码统一。
+// 标题文字取模型写的（剥掉它自己带的「第N章」前缀与尖括号，尾注保留）；一行标题都没有就补一行占位。
+export function normalizeCardTitleLine(cardMarkdown: string, chapterNum: string): string {
+  const lines = cardMarkdown.split(/\r?\n/);
+  const idx = lines.findIndex((l) => /^#\s/.test(l));
+  if (idx === -1) return [`# 第${chapterNum}章　未定标题`, '', ...lines].join('\n');
+  const title = lines[idx]
+    .replace(/^#\s+/, '')
+    .replace(/^第?\s*0*\d+\s*章[\s　]*/, '')
+    .replace(/[〈〉]/g, '')
+    .trim();
+  lines[idx] = title ? `# 第${chapterNum}章　${title}` : `# 第${chapterNum}章　未定标题`;
+  return lines.join('\n');
+}
+
+// 红线第 1 行（全书常驻）由程序兜底：模型漏写就补上占位行（其余编号行顺延），
+// prefill 随后按配置填实——提示词不再交代这一行怎么写（作者 2026-12-20 定）。
+export function ensureCardConstantsLine(cardMarkdown: string): string {
+  const lines = cardMarkdown.split(/\r?\n/);
+  // 「全书常驻」行已经在：一个字不动
+  let inRedlines = false;
+  for (const line of lines) {
+    const h = /^##\s*(.+)$/.exec(line);
+    if (h) inRedlines = /^红线/.test(h[1].trim());
+    else if (inRedlines && /^\s*\d+\.\s*全书常驻/.test(line)) return cardMarkdown;
+  }
+  const out: string[] = [];
+  let redlinesOpen = false;
+  let sawSection = false;
+  let inserted = false;
+  let seq = 0;
+  let lastSectionEnd = -1;
+  for (const line of lines) {
+    const h = /^##\s*(.+)$/.exec(line);
+    if (h) {
+      if (redlinesOpen) lastSectionEnd = out.length;
+      redlinesOpen = /^红线/.test(h[1].trim());
+      if (redlinesOpen) sawSection = true;
+    }
+    const m = redlinesOpen ? /^(\s*)(\d+)(\.\s*)(.*)$/.exec(line) : null;
+    if (m) {
+      seq += 1;
+      if (!inserted) {
+        inserted = true;
+        out.push(`${m[1]}1. 全书常驻：〈废名旧名清单〉`);
+      }
+      out.push(`${m[1]}${seq + 1}${m[3]}${m[4]}`);
+      continue;
+    }
+    out.push(line);
+  }
+  if (redlinesOpen) lastSectionEnd = out.length;
+  if (sawSection && !inserted && lastSectionEnd !== -1) {
+    // 红线段里一条编号行都没有：把占位行补在段末
+    out.splice(lastSectionEnd, 0, '1. 全书常驻：〈废名旧名清单〉');
+  }
+  return out.join('\n');
+}
+
+// 模型偶尔把整份回话裹进 Markdown 代码块（```markdown … ```）——剥掉外壳，内容一字不动。
+// 只认「首行是栅栏、末行也是栅栏」的成对包裹；不成对不动。
+export function stripMarkdownFence(text: string): string {
+  const lines = text.trim().split(/\r?\n/);
+  if (lines.length >= 2 && /^```/.test(lines[0]) && /^```\s*$/.test(lines[lines.length - 1])) {
+    return lines.slice(1, -1).join('\n').trim();
+  }
+  return text;
+}
+
+// 第一行 # 标题之前的内容当客套话删掉（「好的，以下是…」这类，作者 2026-12-20 定）；
+// 没有 # 标题行就退回 null，交调用方按各自的路子兜底。
+export function stripBeforeTitle(text: string): string | null {
+  const lines = text.split(/\r?\n/);
+  const idx = lines.findIndex((l) => /^#\s/.test(l));
+  return idx === -1 ? null : lines.slice(idx).join('\n');
+}
+
+// 卡面账本编号（O03 这类）由代码剥掉（作者 2026-12-20 定）：纯机器代号，写手用不上；
+// 「编号O03」连带「编号」一起剥，免得剩下「编号的金属管」。物件名字本体不动。
+export function stripObjectCodeTokens(cardMarkdown: string): string {
+  return cardMarkdown
+    .replace(/(?:账本)?编号\s*[（(\[〔]?O\d{2}[）)\]〕]?/g, '')
+    .replace(/[（(\[〔]? ?(?<![A-Za-z0-9])O\d{2}(?![A-Za-z0-9])[）)\]〕]? ?/g, '')
+    .replace(/、、+/g, '、')
+    .replace(/，，+/g, '，');
+}
+
+// 正文杂务由代码统一（作者 2026-12-20 定，照引号的办法）：代码栅栏剥壳、标题行当锚（标题之前的
+// 客套话一律删）、标题前缀重建、引号统一、HTML 注释删除、第一行之外独立成行的章号标题删、
+// 文末「全文完」一类杂行删。「第X章」三个字出现在句子里的不动——对话里可能真在说章节，删了误伤。
+export function normalizeDraftText(draftText: string, chapterNum: string): string {
+  const text = normalizeQuoteMarks(stripMarkdownFence(draftText));
+  const lines = text.split(/\r?\n/);
+  const h1 = lines.findIndex((l) => /^#\s/.test(l));
+  let body: string[];
+  let titleLineIdx: number;
+  if (h1 !== -1) {
+    // 标题行当锚：它之前的东西（客套话、解释）不是正文
+    body = lines.slice(h1);
+    titleLineIdx = 0;
+  } else {
+    const firstContent = lines.findIndex((l) => l.trim() !== '');
+    if (
+      firstContent !== -1 &&
+      lines[firstContent].trim().length <= 30 &&
+      !/[。！？；」』”]$/.test(lines[firstContent].trim())
+    ) {
+      // 模型忘了加 #：第一行是个短行就当标题用
+      body = lines;
+      titleLineIdx = firstContent;
+    } else {
+      body = [`# 第${chapterNum}章　未定标题`, '', ...lines];
+      titleLineIdx = 0;
+    }
+  }
+  const title = body[titleLineIdx]
+    .replace(/^#+\s*/, '')
+    .replace(/^第?\s*0*\d+\s*章[\s　]*/, '')
+    .replace(/[〈〉]/g, '')
+    .trim();
+  body[titleLineIdx] = `# 第${chapterNum}章　${title || '未定标题'}`;
+  const withoutComments = body
+    .join('\n')
+    .replace(/<!--[\s\S]*?-->\n?/g, '')
+    .split(/\r?\n/);
+  const cleaned = withoutComments.filter(
+    (line, i) => i === 0 || !/^#{0,3}\s*第\s*\d+\s*章\s*$/.test(line.trim()),
+  );
+  return cleaned
+    .join('\n')
+    .replace(/\s+$/, '')
+    // 先掐掉尾部空白再认「全文完」这类杂行：真稿末尾常挂着换行，顺序反了就漏
+    .replace(/\n(?:（?全文完）?|（完）|完)$/i, '')
+    .replace(/\s+$/, '');
+}
+
+// 事实摘要剥壳（作者 2026-12-20 定）：模型有时给它裹上代码块、「摘要：」头或成对引号，落账前去掉——
+// 只剥一层壳，摘要正文不动。
+export function stripSummaryShell(text: string): string {
+  let t = stripMarkdownFence(text).trim();
+  t = t.replace(/^(?:以下是?\s*第\s*\d+\s*章[^\n：:]{0,12}[：:]|第\s*\d+\s*章摘要[：:]|摘要[：:])\s*/, '');
+  t = t.replace(/^["'「“『]+/, '').replace(/["'」”』]+$/, '');
+  return t.trim();
+}
+
+// 把卡上的机检标记行换成程序算好的那行：原有的标记行（哪怕有好几行）全部抹掉，再把这一行放回标题之下；
+// 卡面其余内容一字不动。没有闭合的坏标记（少了 -->）不在这里救——那种卡整张都坏在注释里，留给卡检拦。
+const CARD_DEPS_MARKER_RE = /<!--\s*planning-dependencies:[\s\S]*?-->\n?/g;
+export function pinCardDependenciesLine(cardMarkdown: string, depsLine: string): string {
+  const lines = cardMarkdown.replace(CARD_DEPS_MARKER_RE, '').split(/\r?\n/);
+  const hasTitle = /^#\s/.test(lines[0] ?? '');
+  if (!hasTitle) return [depsLine, '', ...lines].join('\n');
+  const rest = lines.slice(1);
+  while (rest.length > 0 && rest[0].trim() === '') rest.shift();
+  return [lines[0], '', depsLine, '', ...rest].join('\n');
+}
+
 export function buildCardGenerationPrompt(params: {
   chapterNum: string;
+  // 规划版本取自项目账本（planning_state 的 plan_version）：以前这里写死 2，账本升过版的项目出卡必被依赖检查拦
+  planVersion: number;
   beatHint: string;
   prevFactSummary: string;
   prevChapterEnding: string;
@@ -1683,69 +1977,45 @@ export function buildCardGenerationPrompt(params: {
   activeObjectsSummary?: string;
   sourcePaths: string[];
   authorRedlines: string[];
+  // 三段来自编排器自己的卡模板文件（见 parseCardTemplate）
   cardTemplateRules: string;
   cardTemplateSkeleton: string;
   plannerCardRules: string;
   book: BookIdentity;
 }): string {
-  const depsJson = JSON.stringify({
-    artifact_id: `chapter-card-${params.chapterNum}`,
-    chapter: params.chapterNum,
-    plan_version: 2,
-    dependencies_complete: true,
-    fact_dependencies: params.priorFactIds.map((id) => ({
-      fact_id: id,
-      relation: 'requires',
-    })),
-    dependency_audit: {
-      start_state: true,
-      core_events: true,
-      redlines: true,
-      end_state: true,
-      reviewed_by: 'novel-chapter-planner',
-      source_ref: `${params.book.volumePlanRel} 第${params.chapterNum}章`,
-    },
-  });
-
-  // 模板骨架的标题行与机器元数据行按本章填实，免得模型照抄模板里的示例占位值
+  // 骨架给模型看之前：标题行按本章填实；机器标记行整行不展示——它由程序写回（作者 2026-12-20 定），
+  // 模型不写也不管；红线第 1 行的占位照旧保留在骨架里（写法由程序兜底，模型漏了也有救）。
   const skeleton = params.cardTemplateSkeleton
     .split(/\r?\n/)
-    .map((line, idx) => {
-      if (idx === 0 && /^#\s/.test(line)) return `# 第${params.chapterNum}章　〈工作标题〉`;
-      if (/^<!--\s*planning-dependencies:/.test(line)) {
-        return `<!-- planning-dependencies: ${depsJson} -->`;
-      }
-      return line;
-    })
+    .filter((line) => !/^<!--\s*planning-dependencies:/.test(line))
+    .map((line, idx) => (idx === 0 && /^#\s/.test(line) ? `# 第${params.chapterNum}章　〈工作标题〉` : line))
     .join('\n');
   const skeletonWithRedlines = applyAuthorRedlinesToSkeleton(skeleton, params.authorRedlines);
   const authorRedlineNote =
     params.authorRedlines.length > 0
-      ? `\n## 作者红线（已拼进文末骨架的红线段）\n红线段里作者的常驻红线（共 ${params.authorRedlines.length} 条）逐字原样保留、不改写不删减；你只写「本章专属」那一行（或几行），不要自行增删任何常驻红线。\n`
+      ? `\n## 全书常驻红线\n红线段里作者的常驻红线（共 ${params.authorRedlines.length} 条）逐字原样保留、不改写不删减；你只写「本章专属」那一行（或几行），不要自行增删任何常驻红线。\n`
       : '';
 
-  return `你现在是小说规划师（novel-chapter-planner），请为《${params.book.title}》第 ${params.chapterNum} 章产出标准 Markdown 章节卡（v2）。
-卡面的段落结构、各段写法与体例，一律以文末的「规划师技能条款」和「卡模板」为准：照模板的段落写，不要另创小标题清单或字段式写法。
+  return `你现在是小说规划师，请为《${params.book.title}》第 ${params.chapterNum} 章产出标准 Markdown 章节卡（v2）。
+卡面的段落结构、各段写法与体例，一律以文末的「规划师条款」和「卡模板」为准：照模板的段落写，不要另创小标题清单或字段式写法。
 
-## 脚本与下游机检依赖项（必须 100% 满足）
-1. 第一行标题格式：\`# 第${params.chapterNum}章　<工作标题>\`（注意全角空格，标题 2–6 字，不要尖括号）。
-2. 标题行之下保留文末骨架里那行 \`<!-- planning-dependencies: ... -->\` 注释块，原样照抄、不要修改字段（这是全文唯一允许出现的 HTML 注释）：
-\`<!-- planning-dependencies: ${depsJson} -->\`
-3. 红线第 1 行**原样保留占位符** \`1. 全书常驻：〈废名旧名清单〉\`（检查脚本会按配置自动填入废名防线；严禁自行把它替换成具体名字，否则卡检必失败）。
-4. 除红线第 1 行外，**绝对不能**出现废名（${params.forbidNames.join('、')}）或占位符 \`〈\` \`〉\`（骨架里的尖括号占位一律替换成实内容）。
+## 卡面格式约束
+1. 标题 2–6 字（章号格式系统会统一，你只管起题）。
+2. 除红线第 1 行外，**绝对不能**出现废名（${params.forbidNames.join('、')}）或占位符 \`〈\` \`〉\`（骨架里的尖括号占位一律替换成实内容）。
+3. 保留骨架中已有的全书常驻红线，不自行增删改；只补写本章专属红线。
 
 ## 出场栏（在模板基础上加严的三条）
 - **出场栏第一行写明本章视角安排**（单独一行、不带「-」、不用「——」），四选一：\`视角安排：单视角\`／\`视角安排：单视角跨场景\`／\`视角安排：按场景切换（场1 人物甲／场2 人物乙）\`／\`视角安排：客观视角\`。默认用单视角；卷规划拍点、幕间备忘或本章情形明确需要时才用另外三种——同一视角人物跨几个场景用「单视角跨场景」；视角人物不在场、耳目到不了的事又必须当场呈现，才用「按场景切换」，并在括号里列出每一场的视角人物；刻意抽离、只看不入的过场章才用「客观视角」。
 - 视角人物在人物行里标注（例如「人物名——主角视角，…」；按场景切换的章，每个视角人物都标出他管哪几场）。凡不是当前场景视角人物的人，一律只写可观察动作与台词，**严禁写进他们的内心活动**；客观视角的章，所有人都不写内心。任何安排下，视角人物此刻不知道的事不得被要求提前写出（越视角泄底）。
 - 在册人物（有人物卡的）：${params.allCharacterNames.join('、')}；本章确需首现的新人物照样列入，按模板标（首现）。
-- 在册之外的新人物：有故事性、会影响主角选择、以后还会出场的，正常列入——卡定稿后系统会自动给他立人物卡；只是过场路人的（只出场一次、没有故事），在该行末尾标「（${CHARACTER_CARD_SKIP_MARK}）」。没有名字的群像（「众人」「押车队员」之类）不要单列出场行。
+- 在册之外的新人物：有故事性、会影响主角选择、以后还会出场的，正常列入出场栏；只是过场路人的（只出场一次、没有故事、对情节无影响），在该行末尾标「（${CHARACTER_CARD_SKIP_MARK}）」。没有名字的群像（「众人」「押车队员」之类）不要单列出场行。
 - 不出场的关键角色单独一行写 \`- 角色名不出场\`（只写名字，不要加括号说明，也不得出现任何本章出场人物的名字）。
 
 ## 活跃关键物件
-凡本章取用、转移或损毁「当前活跃关键物件」，须在卡面交代清楚该物件的去向与结果，不能留到后章凭空出现。写法：揉进梗概或本章专属红线那几句话里（如用一句话交代「某件关键物件本章落到谁手里、是留是弃」）；**不单列物件清单、卡面不出现账本编号（O01 这类代号）、不写成逐步动作清单**——卡是给写手读的故事指令，不是对账单。
+凡本章取用、转移或损毁「当前活跃关键物件」，须在卡面交代清楚该物件的去向与结果，不能留到后章凭空出现。写法：揉进梗概或本章专属红线那几句话里（如用一句话交代「某件关键物件本章落到谁手里、是留是弃」）；**不单列物件清单、不写成逐步动作清单**——卡是给写手读的故事指令，不是对账单；只写物件名称，不填写物件代号。
 
 ## 模板填写说明不进卡
-卡模板里尖括号〈〉内的文字（如世界观锚点那行的「抄作品层底盘表 1—2 行正向样例…」）是写给规划师的填写指引：按它的意思写出本章内容即可，指引原句不得出现在卡面——世界观锚点直接写 1—2 行本章用得上的具体世界物件与场景，不带「抄…样例」之类的括注。
+卡模板里尖括号〈〉内的文字是写给规划师的填写指引：按它的意思写出本章内容即可，指引原句不得出现在卡面——世界观锚点直接写 1—2 行本章用得上的具体世界物件与场景，不带「从摘录中选取」之类的括注。
 
 ## 规划真源参考
 - 对应${params.book.volumeName}规划拍点：
@@ -1763,14 +2033,14 @@ ${params.activeObjectsSummary || '（暂无活跃跨章物件登记）'}
 ${params.arcMemo ? `- 本轮幕间巡检纠偏备忘（务必吃入《规划依据》）：\n${params.arcMemo}\n` : ''}
 - 世界观物质质感摘录：
 ${params.worldAnchorSnippet}
-- 现行真源路径（「资料指针」按此填；这些是现行文件，不是旧版——「勿引旧版」指已退役的旧稿、旧规划与废名）：
+- 资料指针从以下路径中按用途选填；「勿引旧版」只填写已退役的旧稿、旧规划或废名来源：
 ${params.sourcePaths.map((p) => `  ${p}`).join('\n')}
 ${authorRedlineNote}
-## 规划师技能条款（novel-chapter-planner 原文，节选「章节卡标准结构」「规划铁律」两节）
+## 规划师条款（章节卡标准结构与规划铁律）
 ${params.plannerCardRules}
 
-## 卡模板（唯一规范卡模板）
-出卡规矩（模板维护说明原文；其中「运行脚本」「跑校验」一类操作由编排器执行，你不用做）：
+## 卡模板
+按以下卡面内容与格式规则生成章节卡；不要在卡面输出运行脚本、校验步骤或流程说明。
 ${params.cardTemplateRules}
 
 卡面骨架（标题与机器标记已按本章填好；其余尖括号占位替换成实内容，说明性括注删去）：
@@ -1786,7 +2056,7 @@ export function buildCardSelfReviewPrompt(params: {
   nextBeatHint: string;
   activeObjectsSummary: string;
 }): string {
-  return `你现在担任小说规划审校（novel-chapter-planner §3.5），请在章节卡交给写手前执行「卡面自省五问」与「视角安排自洽审查」。
+  return `你现在担任小说规划审校，请在章节卡交给写手前执行「卡面自省五问」与「视角安排自洽审查」。
 判据一句话：**卡面里每出现一个「于是」，都要能回答「凭什么」。**
 
 请逐条严格核对以下 6 项，答案必须落在卡面或前章结尾里：
@@ -1843,9 +2113,8 @@ ${params.activeObjectsSummary}
 ${params.nextBeatHint}
 
 ## 格式底线（不可破坏）
-- 保留首行 \`# 第${params.chapterNum}章　标题\` 与第二行完整 \`<!-- planning-dependencies: ... -->\` 注释块。
+- 保留原章节标题文字，不另拟标题。
 - 保留四个二级标题（\`## 梗概\` 160–240 字、\`## 出场\`、\`## 红线（≤4 行）\`、\`## 执行边界与创作自由\`）。
-- 红线段第 1 行「全书常驻：…」整行按原文保留，不要改写它，也不要把它替换成具体名字。
 - 除红线第 1 行外不得出现废名（${params.forbidNames.join('、')}）或占位符 \`〈\` \`〉\`。
 
 ## 原章节卡
@@ -1898,6 +2167,61 @@ export function stripGlobalRedlinesForWriter(cardMarkdown: string): string {
     .trim();
 }
 
+// 引号体例由代码统一（作者 2026-12-20 定：写手爱用什么引号都行，落盘前代码直接换——
+// 不进提示词、不交修文模型）。弯双引号有方向直接换；英文直引号只配自己开的层（记栈区分，
+// 不会把「」里嵌的直引号错当成外层收口）；引文里再套一律『』；弯单引号按内层处理。
+// 换完仍配不成对的（半截稿断在引号上）不硬造，留给机检的「不配对」去拦。
+export function normalizeQuoteMarks(text: string): string {
+  const stack: Array<'corner' | 'straight'> = [];
+  const out: string[] = [];
+  for (const ch of text) {
+    switch (ch) {
+      case '「':
+      case '『':
+        stack.push('corner');
+        out.push(ch);
+        break;
+      case '」':
+      case '』':
+        if (stack.length > 0) stack.pop();
+        out.push(ch);
+        break;
+      case '“': {
+        const inner = stack.length > 0;
+        stack.push('corner');
+        out.push(inner ? '『' : '「');
+        break;
+      }
+      case '”':
+        if (stack.length > 0) stack.pop();
+        out.push(stack.length === 0 ? '」' : '』');
+        break;
+      case '‘':
+        stack.push('corner');
+        out.push('『');
+        break;
+      case '’':
+        if (stack.length > 0) stack.pop();
+        out.push('』');
+        break;
+      case '"': {
+        const top = stack[stack.length - 1];
+        if (top === 'straight') {
+          stack.pop();
+          out.push(stack.length === 0 ? '」' : '』');
+        } else {
+          stack.push('straight');
+          out.push(stack.length > 1 ? '『' : '「');
+        }
+        break;
+      }
+      default:
+        out.push(ch);
+    }
+  }
+  return out.join('');
+}
+
 export function buildDraftWritePrompt(params: {
   chapterNum: string;
   cardMarkdown: string;
@@ -1916,18 +2240,22 @@ export function buildDraftWritePrompt(params: {
   const maxChars = params.charMax ?? 5200;
   const absentLine =
     params.absentKeywords.length > 0
-      ? `\n7. **本章不出场回避词**（以下角色/词条本章未出场，严禁提前写出）：${params.absentKeywords.join('、')}`
+      ? `\n本章不出场回避词（以下角色/词条本章未出场，严禁提前写出）：${params.absentKeywords.join('、')}。`
       : '';
 
-  return `你现在是小说正文作者（novel-chapter-writer），只负责把第 ${params.chapterNum} 章章节卡写成鲜活、紧凑、人物像真人的完整正文。
+  // 写手只背「事前不知道就会写错」的硬线，外加一段创作总授权；写法上的要求（章末同质化、
+  // 主角是否自己动了、段末旁白复述、对话活人感）全归写完以后的反省与对话审查（作者 2026-12-19 定稿）。
+  return `你现在是小说正文作者，只负责把第 ${params.chapterNum} 章章节卡写成完整正文。
 
 ## 核心写作纪律
-1. 第一行标题为 \`# 第${params.chapterNum}章　<本章标题>\`（全角空格，可基于卡面标题微调）。
+1. 第一行给本章起标题，可基于卡面标题微调；不要自行添加或改动章号。
 2. 正文去空白字数目标 **${params.targetWordRange} 字**（硬区间 ${minChars}–${maxChars} 字，汉字饱满、绝不缩水成提纲）。
-3. **视角按卡面「视角安排」执行**（卡面没写的按单视角）：单视角／单视角跨场景＝全程只贴紧卡面指定的那个视角人物的感官与认知（跨场景可以跳切，人不变），其余在场角色只写可观察的动作、神态与台词，绝不切进旁人内心；按场景切换＝每场只有一个视角人物，换视角必须另起一场（场景之间空一行），场内同样不写旁人内心；客观视角＝全章不进任何人内心，只写看得见听得见的。任何安排下，视角人物此刻不知道的事不得提前写出。
-4. **人物声线落到句法上**：不靠「冷峻/暴躁」等抽象标签，而是用各人不同的称呼习惯、句长节奏、先给结论还是先铺条件、回避或打断方式体现差异；熟人之间允许行动互动与口语试探，避免全员同一腔调、避免问答推进对话。
-5. 严格承接上一章末尾的人物位置、伤势（不可满血重启）、手头物件与未散情绪；行动与危机戏短句快切，演完不再讲旁白总结。
-6. 全部使用中文全角引号「」与『』；正文中不得出现「第X章」字样、自查表或注释。${absentLine}
+3. **视角按卡上写的执行**：一场戏里只写视角人物自己看见、听见、想到的，别的人物只写外表和言行；换视角就另起一段。
+4. 严格承接上一章末尾的人物位置、伤势（不可满血重启）、手头物件与未散情绪。
+5. 正文中不得出现「第X章」字样、自查表或注释。${absentLine}
+
+## 创作总授权
+卡只管本章的结果、人物动机、在场名单和红线。除此之外都归你：按事件逻辑和人物性格自由发挥创作。你只对一件事负责：读者爱不爱看。不用为了怕违背哪条检查、或为了把任务写完，写得干瘪保守、只图省事。现场发现更好的路，只要不碰硬约束和前文事实，可以直接写出彩。
 
 ## 本章章节卡
 ${writerCard}
@@ -1947,37 +2275,85 @@ ${params.prevChapterText}
 请直接输出第 ${params.chapterNum} 章完整正文全文。`;
 }
 
+export interface DialogueReviewResult {
+  // 空串＝对话没挑出值得改的地方
+  summary: string;
+  issues: string[];
+  parseOk: boolean;
+}
+
+// 判据一句话总括、直接写在这里，不读 novel-dialogue 技能文件，也不举例、不列豁免清单
+//（作者 2026-12-19 定：调不调技能文件是作者说了算，豁免那句不要、让写手自己把握）。
+export function buildDialogueReviewPrompt(params: {
+  chapterNum: string;
+  draftText: string;
+  // 在场人物的整张人物卡（不是只摘声线那一栏）
+  characterProfiles: string;
+}): string {
+  return `你现在担任对话审查员，只审第 ${params.chapterNum} 章正文里的对话，别的都不管。
+看全章对话像不像活人在来往：每个人是不是按自己的心思开口，有没有现场感，几个人的腔调分不分得开。
+
+## 在场人物档案
+${params.characterProfiles || '（无在场人物档案）'}
+
+## 第 ${params.chapterNum} 章正文
+${params.draftText}
+
+请只返回 JSON（不要多余解释）：
+{
+  "summary": "一句话总评全章对话（像不像活人、哪一场最好、哪一场最弱）；没有可改之处就写「对话自然，无需修改」",
+  "issues": ["可琢磨之处1（带正文位置或原句）", "可琢磨之处2"]
+}
+你只挑毛病，不下「必须改」的结论，改不改由后面的写后反省决定。没有可改之处时 issues 返回 []。`;
+}
+
+export function parseDialogueReviewJson(rawText: string): DialogueReviewResult {
+  const parsed = parseRethinkJson(rawText);
+  const summary = parsed.summary.trim();
+  const rawIssues = (parsed as unknown as { issues?: unknown }).issues;
+  const issues = Array.isArray(rawIssues)
+    ? rawIssues.map((item) => String(item).trim()).filter(Boolean)
+    : [];
+  return { summary, issues, parseOk: parsed.parseOk };
+}
+
 export function buildDraftRethinkPrompt(params: {
   chapterNum: string;
   draftText: string;
   prevChapterEnding: string;
   cardMarkdown: string;
   diagnosticSignals?: string[];
+  dialogueReview?: DialogueReviewResult | null;
 }): string {
   const signalBlock =
     params.diagnosticSignals && params.diagnosticSignals.length > 0
       ? `\n## 机检定位器参考信号（定位非判官，仅作复核线索）\n${params.diagnosticSignals.map((s) => `- ${s}`).join('\n')}\n`
       : '';
+  // 对话审查只出线索：改不改由反省决定（作者 2026-12-19：对话反思是反思的一部分，结果投喂给反省而不是直接投喂给写手）
+  const dialogueBlock =
+    params.dialogueReview && params.dialogueReview.issues.length > 0
+      ? `\n## 对话审查线索（定位非判官，改不改由你定）\n总评：${params.dialogueReview.summary}\n${params.dialogueReview.issues.map((s) => `- ${s}`).join('\n')}\n`
+      : '';
 
-  return `你现在担任写后冷静反省编辑，请对刚刚写出的第 ${params.chapterNum} 章初稿逐一回答「写后反省四问」并核查「卡面合规底线」：
+  return `你现在担任写后冷静反省编辑，请对刚刚写出的第 ${params.chapterNum} 章初稿逐一回答「写后反省六问」并核查「卡面合规底线」：
 1. 阻力够硌牙吗？（关键情报、道具或退路是不是白送或脚边捡到？）
 2. 手艺撞车了吗？（和前文比有没有再用同一人＋同一套手段破局？配角有没有变工具人？）
-3. 节奏有呼吸和反差吗？（是否全程硬赶过场，对话是否沦为连续问答/电报串，或章末套路收尾？）
+3. 节奏有呼吸和反差吗？（是否全程硬赶过场，对话是否沦为连续问答/电报串，或章末套路收尾？动作和台词已经说清楚的事，有没有在段末又用旁白复述一遍？）
 4. 字面口癖扎堆了吗？（比如单章连用 4 个以上「猛地 / 死死 / 硬生生 / 一下子」，或者出现时间线口误/错字？）
 5. **视角与卡面必满足核对**：正文是否照卡面「视角安排」写的——该单视角（或客观视角）的有没有写进旁人内心；按场景切换的是不是每场只有一个视角、换视角是否换了场；有没有视角人物还不知道的事被提前写出？卡面「必须满足」的核心事实、伤势折旧与关键物件交接是否全部真实落地？
+6. **主角自己动了吗？** 主角碰上事情，有没有当场做出一个让局面变了的选择？还是只看了看、忍了忍、想着以后再说，事情就自己过去了？
 
 ## 章节卡要求
 ${params.cardMarkdown}
 
 ## 上一章末尾承接参照
-${params.prevChapterEnding}
-${signalBlock}
+${params.prevChapterEnding}${dialogueBlock}${signalBlock}
 ## 本章初稿
 ${params.draftText}
 
 请只返回 JSON：
 {
-  "needsRevise": true或false（仅当存在明确平顺点、机械重复、POV越界、卡面必满足遗漏、时间线硬伤或高频口癖堆叠时才为 true；初稿鲜活过关则为 false，避免过度磨冷）,
+  "needsRevise": true或false（仅当存在明确平顺点、主角遇事只看不动、机械重复、POV越界、卡面必满足遗漏、时间线硬伤或高频口癖堆叠时才为 true；对话审查线索里的问题，你判断确实伤了活人感、且外科改得动的，才计为要改；初稿鲜活过关则为 false，避免过度磨冷）,
   "summary": "一句话总结初稿质量",
   "issues": ["具体问题1（带原文片段定位）", "具体问题2"],
   "plan": "若 needsRevise=true，写出具体外科微调方案；否则留空"
@@ -2025,7 +2401,7 @@ ${params.prevChapterEnding}
 ${params.activeObjectsSummary}
 
 ## 必须守住的硬底线
-- 保持首行 \`# 第${params.chapterNum}章　标题\`，中文全角引号「」；去空白字数保持在 **${params.targetWordRange}**（硬区间 ${minChars}–${maxChars}）。
+- 保留原章节标题文字，不另拟标题；去空白字数保持在 **${params.targetWordRange}**（硬区间 ${minChars}–${maxChars}）。
 ${verifyFixLine}${absentFixLine}
 ## 待微调正文
 ${params.draftText}
@@ -2038,7 +2414,7 @@ export function buildFactSummaryPrompt(params: {
   draftText: string;
   book: BookIdentity;
 }): string {
-  return `请用 90–140 字的客观事件摘要，概括《${params.book.title}》第 ${params.chapterNum} 章实际发生的核心推进、人物伤势/位置变化与关键物件流向（供 \`planning_state.json\` 的 \`facts\` 登记使用）。只输出这一段摘要文字本身，不要标题或引号包裹。
+  return `请用 90–140 字的客观事件摘要，概括《${params.book.title}》第 ${params.chapterNum} 章实际发生的核心推进、人物伤势/位置变化与关键物件流向（供 \`planning_state.json\` 的 \`facts\` 登记使用）。
 
 ${params.draftText}`;
 }
@@ -2048,7 +2424,7 @@ export function buildObjectLedgerUpdatePrompt(params: {
   currentObjectsSummary: string;
   draftText: string;
 }): string {
-  return `请对照第 ${params.chapterNum} 章正文，抽取本章中**位置、持有者或完好度发生明确变化的关键跨章物件**，以及**本章新出现并带向后续章节的核心物件**（供 \`ledger/objects.json\` 跨章连续性检查使用）。
+  return `请对照第 ${params.chapterNum} 章正文，抽取本章中**位置、持有者或完好度发生明确变化的关键跨章物件**，以及**本章新出现并带向后续章节的核心物件**（供后续章节承接关键物件状态）。
 只记录有明确文本依据的物件变化；没发生变化的原有物件不要重复输出；若某物件已明确遗留/毁灭且不再跟随队伍（如随塌方建筑留在原地），将 \`action\` 设为 \`"remove"\`。
 
 ## 本章前活跃物件账
@@ -2097,14 +2473,15 @@ export function buildStandaloneReaderReviewPrompt(params: {
   book: BookIdentity;
 }): string {
   return `你现在以独立普通读者与盲审把关人的视角（只审不改），审读《${params.book.title}》第 ${params.chapterNum} 章正文，完成三项核查：
-1. **顺不顺（阻力与节奏）**：这章推进有没有靠巧合白送过关？节奏有没有卡顿或注水？
+1. **顺不顺（阻力与节奏）**：对照章节卡梗概与核心事件，这章有没有靠巧合白送过关——主角有没有付出真实代价才撬动局面？节奏有没有卡顿或注水？
 2. **人活不活（声线与视角）**：主要人物说话像不像各自本人？视角是否照卡面「视角安排」写的——该单视角（或客观视角）的章有没有写进旁人内心；按场景切换的章，一场里有没有出现两个视角、换视角有没有换场；有没有视角人物还不知道的事被提前写出？
-3. **勾不勾人（章末变化与记忆点）**：这一章打完后，局势发生了什么不可逆变化？最让人记住的一幕是什么？
+3. **勾不勾人（章末变化与记忆点）**：这一章打完后，局势发生了什么不可逆变化（有没有只是重复上一章已经结束的状态）？最让人记住的一幕是什么（非空洞警句）？
+（本章若是全书第 1 章，额外加看一问：前 300–500 字第一屏内，是否已有陌生读者可感的利害或反常异象入眼。）
 
 ## 判级口径（严格区分）
 - **PASS**：读感过关、无硬伤。
 - **WARN**（S 级提醒）：仅存在轻微节奏/文风/表达可再琢磨处，**不构成硬伤，不需要改稿**。
-- **F_REWORK**（F 级硬伤）：仅当出现明确硬伤时使用，例如：严重违反红线、角色瞬移/伤势莫名归零/物件凭空消失、明显违背卡面视角安排（该单视角或客观视角的章写进了旁人内心；按场景切换的章一场里出现两个视角）、核心拍点缺失。
+- **F_REWORK**（F 级硬伤）：仅当出现明确硬伤时使用，例如：严重违反红线、角色瞬移/伤势莫名归零/物件凭空消失、明显违背卡面视角安排（该单视角或客观视角的章写进了旁人内心；按场景切换的章一场里出现两个视角）、核心拍点缺失、章末没有任何有效局面变化。
 
 ## 涌现登记（emergences）
 - 若正文中自然长出了章节卡原本未写死的新线索/新道具/新人物关系/新规则边界，且对后文有承重影响，请记入 \`emergences\`；没有则填 \`[]\`。
@@ -2160,10 +2537,15 @@ export function parseReaderReviewResult(
             ? 'WARN'
             : 'PASS';
       const summary = String(parsed.summary ?? '').trim() || '已完成独立读者盲审';
-      const fixPlan = String(parsed.fixPlan ?? '').trim();
+      // 判级字段归一化（GPT 审计 #15 建议，作者 2026-12-20 批）：不是 F 级就清掉硬伤清单与修补方案
+      // ——模型多嘴的字段不落进审稿记录；判级对不对是判断题，代码只管字段间的条件关系
+      const normFixPlan = String(parsed.fixPlan ?? '').trim();
+      const fixPlan = verdict === 'F_REWORK' ? normFixPlan : '';
+      const fIssuesNorm = verdict === 'F_REWORK' ? fIssues : [];
 
       const seenIds = new Set<string>();
       const emergences: ReaderReviewEmergence[] = [];
+      let emSeq = 0;
       if (Array.isArray(parsed.emergences)) {
         for (const rawItem of parsed.emergences) {
           if (!rawItem || typeof rawItem !== 'object') continue;
@@ -2187,23 +2569,10 @@ export function parseReaderReviewResult(
               : sugRaw === 'ACCEPT' || sugRaw === 'REJECT' || sugRaw === 'HOLD'
                 ? sugRaw
                 : 'HOLD';
-          let eid =
-            typeof r.emergence_id === 'string'
-              ? r.emergence_id.trim().replace(/[^A-Za-z0-9._-]/g, '')
-              : '';
-          if (
-            !eid ||
-            eid.includes('..') ||
-            !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(eid) ||
-            seenIds.has(eid)
-          ) {
-            let seq = emergences.length + 1;
-            do {
-              eid = `EM-${padChapter}-${String(seq).padStart(2, '0')}`;
-              seq += 1;
-            } while (seenIds.has(eid));
-          }
-          seenIds.add(eid);
+          // 涌现编号一律由代码按本章顺序重排（GPT 审计 #15 建议，作者 2026-12-20 批）——
+          // 模型自报的 ID 无论合法与否都不采纳，账本编号是程序的事
+          emSeq += 1;
+          const eid = `EM-${padChapter}-${String(emSeq).padStart(2, '0')}`;
           emergences.push({
             emergence_id: eid,
             summary: emSummary,
@@ -2217,7 +2586,7 @@ export function parseReaderReviewResult(
       return {
         verdict,
         summary,
-        fIssues,
+        fIssues: fIssuesNorm,
         fixPlan,
         emergences,
         parseOk: true,
@@ -2301,7 +2670,7 @@ export function buildStateChangePrompt(params: {
           .join('\n')
       : '（本章暂无待处置涌现条目）';
 
-  return `你现在担任小说规划与状态审计席，请对照《${params.book.title}》第 ${params.chapterNum} 章带行号的正文，梳理本章真正发生并已落入正文的「7 类人物与世界状态变化」，用于写入 \`ledger/state_changes/chapter-${params.chapterNum}.md\` 与全书状态快照 \`outline/state-snapshot.json\`。
+  return `你现在担任小说规划与状态审计席，请对照《${params.book.title}》第 ${params.chapterNum} 章带行号的正文，梳理本章真正发生并已落入正文的「7 类人物与世界状态变化」，供后续章节查询、承接和核对本章已发生的状态变化及涌现处置。
 
 ## 7 个状态类别（必须逐项判定）
 - \`knowledge\`：角色新获知的情报/真相/误判纠正
@@ -2315,7 +2684,7 @@ export function buildStateChangePrompt(params: {
 ## 状态判定与条目规则
 1. 每一类状态必须是 \`"有变化"\`、\`"无变化"\`、\`"不确定"\` 或 \`"不适用"\` 之一；只要写 \`"有变化"\`，\`changes\` 里必须至少有一条对应变化；写 \`"无变化"\` 则 \`changes\` 里不得有该类条目。
 2. \`changes[].line\` 必须是下方带行号正文中的真实正整数行号（例如第 18 行写 \`18\`）。
-3. 不可使用 \`|\` 字符，保持陈述客观紧凑（15–60 字）。
+3. 保持陈述客观紧凑（15–60 字）。
 
 ## 本章待处置涌现条目
 ${emSection}
@@ -2649,9 +3018,9 @@ export interface PipelineStepDescriptor {
   other?: string;
 }
 
-// 全流水线 41 步唯一真源（设置页步骤表直接渲染此表）。
+// 全流水线 42 步唯一真源（设置页步骤表直接渲染此表）。
 // 编号 = runner 执行顺序：0＝批次初始化（整批一次）；1–2 每章动笔前；3–6 幕间巡检（到期才触发）；
-// 7–40 按序每章执行。界面按大阶段分组展示，故展示顺序 ≠ 编号顺序（出卡段挂着 0–2）。
+// 7–41 按序每章执行。界面按大阶段分组展示，故展示顺序 ≠ 编号顺序（出卡段挂着 0–2）。
 export const PIPELINE_STAGE_STEPS: PipelineStepDescriptor[] = [
   // 统筹巡检（幕间闸门与五问校准）
   { no: 3, stage: 'arc', title: '计算幕间巡检是否到期', detail: '间隔到期或有未处理涌现即到期', actorKey: 'code', actorLabel: '代码' },
@@ -2669,12 +3038,12 @@ export const PIPELINE_STAGE_STEPS: PipelineStepDescriptor[] = [
   { no: 10, stage: 'card', title: '读取并格式化物件账', detail: '生成活跃物件摘要', actorKey: 'code', actorLabel: '代码' },
   { no: 11, stage: 'card', title: '判断是否生成章节卡', detail: 'full / card-only 模式、卡为空、或指定章强制重出时生成', actorKey: 'code', actorLabel: '代码' },
   { no: 12, stage: 'card', title: '条件备份已有章节卡', detail: '开启覆盖前备份时先备份', actorKey: 'code', actorLabel: '代码', other: '覆盖前快照开关见上方「方案全局策略」' },
-  { no: 13, stage: 'card', title: '提取已接受事实并构建提示词', detail: '提取 priorFactIds、近几章脉络与在场人物卡全文；读卡模板、规划师技能条款与作者红线文件（技能文件缺则拦停；红线文件缺则按系统默认模板生成），组装出卡提示词', actorKey: 'code', actorLabel: '代码' },
+  { no: 13, stage: 'card', title: '提取已接受事实并构建提示词', detail: '提取 priorFactIds、近几章脉络与在场人物卡全文；读作者红线文件（缺则按系统默认模板生成）；卡模板与规划师条款取自编排器自己的模板文件 system/templates/chapter-card-template.md（不读技能文件），组装出卡提示词', actorKey: 'code', actorLabel: '代码' },
   { no: 14, stage: 'card', title: '生成章节卡', detail: '按提示词生成卡面', actorKey: 'model', actorLabel: '规划模型', stepId: 'card-generate' },
-  { no: 15, stage: 'card', title: '写入章节卡文件', detail: '把生成结果写回章节卡', actorKey: 'code', actorLabel: '代码' },
+  { no: 15, stage: 'card', title: '写入章节卡文件', detail: '把生成结果写回章节卡；标题行、注释、红线第 1 行、机检标记行由程序统一写回', actorKey: 'code', actorLabel: '代码' },
   { no: 16, stage: 'card', title: '卡面定型与第一轮卡检', detail: '填常量、同步回避词、登记 planning_state，再跑四道卡检（dispatch 结构／deps 依赖／keywords 回避词／cast 出场点名自洽）；未过不写正文', actorKey: 'check', actorLabel: '机检' },
-  { no: 17, stage: 'card', title: '卡面自省六项', detail: '五问 + 视角安排自洽', actorKey: 'model', actorLabel: '规划模型', stepId: 'card-self-review', other: '仅本轮出卡时执行（按卡写正文沿用现有卡，不重跑）' },
-  { no: 18, stage: 'card', title: '按自省结果修订章节卡', detail: 'needsRevise 时修订并写回', actorKey: 'model', actorLabel: '规划模型', stepId: 'card-revise', other: '仅自省判定 needsRevise 时执行' },
+  { no: 17, stage: 'card', title: '卡面自省六项', detail: '五问 + 视角安排自洽；两次都没交出结论＝暂停待复核', actorKey: 'model', actorLabel: '规划模型', stepId: 'card-self-review', other: '仅本轮出卡时执行（按卡写正文沿用现有卡，不重跑）' },
+  { no: 18, stage: 'card', title: '按自省结果修订章节卡', detail: 'needsRevise 时修订并写回（机检标记行照旧由程序写回）', actorKey: 'model', actorLabel: '规划模型', stepId: 'card-revise', other: '仅自省判定 needsRevise 时执行' },
   { no: 19, stage: 'card', title: '第二轮卡检', detail: '修订后重跑卡检；仍未过＝卡面闸门拦停待复核', actorKey: 'check', actorLabel: '机检', other: '仅修订后执行' },
   { no: 20, stage: 'card', title: '提取标题并更新章节记录', detail: '从卡面提取标题并更新记录', actorKey: 'code', actorLabel: '代码' },
   { no: 21, stage: 'card', title: '新人物立卡', detail: '出场栏里点了名却没有人物卡的新人物：代码查漏；模型先判是不是路人，再照现有卡的体例立卡并写入 characters/（只准用规划、本章卡与前文已有的材料）；已有的人物卡不覆盖', actorKey: 'model', actorLabel: '规划模型', stepId: 'character-card-create', other: '仅当出场栏有无卡的新人物时执行，每个新人物一次调用' },
@@ -2683,24 +3052,25 @@ export const PIPELINE_STAGE_STEPS: PipelineStepDescriptor[] = [
   // 正文写作
   { no: 23, stage: 'draft', title: '条件备份正文', detail: '开启覆盖前备份时先备份现有稿', actorKey: 'code', actorLabel: '代码' },
   { no: 24, stage: 'draft', title: '读在场人物卡与回避词', detail: '读出场人物档案全文与不出场回避清单', actorKey: 'code', actorLabel: '代码' },
-  { no: 25, stage: 'draft', title: '正文执笔', detail: '把章节卡写成完整正文', actorKey: 'model', actorLabel: '正文写手', stepId: 'draft-write' },
-  { no: 26, stage: 'draft', title: '写入正文文件', detail: '落盘正文目录/第NN章.md', actorKey: 'code', actorLabel: '代码' },
+  { no: 25, stage: 'draft', title: '正文执笔', detail: '把章节卡写成完整正文；回话被输出上限掐断＝半截稿不落盘、重写一次，仍被掐断就暂停待复核', actorKey: 'model', actorLabel: '正文写手', stepId: 'draft-write' },
+  { no: 26, stage: 'draft', title: '写入正文文件', detail: '落盘正文目录/第NN章.md；引号由代码统一成「」（内层『』），不进提示词、不交修文模型', actorKey: 'code', actorLabel: '代码' },
   { no: 27, stage: 'draft', title: '诊断三件套与接缝检查', detail: 'POV 时序/对话形状/物件流转定位 + 章间接缝候选', actorKey: 'check', actorLabel: '机检', other: '定位非判官不阻断，信号喂给写后反省' },
-  { no: 28, stage: 'draft', title: '写后反省四问', detail: '挑阻力/重复/POV/口癖问题', actorKey: 'model', actorLabel: '正文写手', stepId: 'draft-rethink' },
-  { no: 29, stage: 'draft', title: '按反省定点微调', detail: 'needsRevise 时外科修文，禁整章重写', actorKey: 'model', actorLabel: '正文写手', stepId: 'draft-revise' },
-  { no: 30, stage: 'draft', title: 'verify_chapter 机检', detail: '字数硬边界 + 退役废名 + 回避词扫描', actorKey: 'check', actorLabel: '机检' },
-  { no: 31, stage: 'draft', title: '机检失败自动返修', detail: '带机检报错定点修硬指标，重检一次', actorKey: 'model', actorLabel: '正文写手', stepId: 'draft-verify-retry' },
+  { no: 28, stage: 'draft', title: '对话审查', detail: '审全章对话像不像活人在来往，挑可琢磨之处', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'dialogue-review', other: '判官≠写手；只出线索，改不改由写后反省定' },
+  { no: 29, stage: 'draft', title: '写后反省六问', detail: '挑阻力/重复/节奏/口癖/视角/主角是否自己动了；两次都没交出结论＝暂停待复核', actorKey: 'model', actorLabel: '正文写手', stepId: 'draft-rethink', other: '对话审查与机检定位的信号一并喂入' },
+  { no: 30, stage: 'draft', title: '按反省定点微调', detail: 'needsRevise 时外科修文，禁整章重写；回话被输出上限掐断＝半截稿不落盘、重写一次，仍被掐断就暂停待复核', actorKey: 'model', actorLabel: '正文写手', stepId: 'draft-revise' },
+  { no: 31, stage: 'draft', title: 'verify_chapter 机检', detail: '字数硬边界 + 退役废名 + 回避词扫描 + 引号不配对（体例已由代码统一「」）', actorKey: 'check', actorLabel: '机检' },
+  { no: 32, stage: 'draft', title: '机检失败自动返修', detail: '带机检报错定点修硬指标，重检一次；回话被输出上限掐断＝半截稿不落盘、重写一次，仍被掐断就暂停待复核', actorKey: 'model', actorLabel: '正文写手', stepId: 'draft-verify-retry' },
 
   // 审校台账
-  { no: 32, stage: 'reviewLedger', title: '独立读者三问盲审', detail: '独立读者视角盲审（判官≠写手才有效），识别 S 级提示、F 级硬伤与剧情涌现', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'review-blind', other: '独立 / 协作模式均必跑' },
-  { no: 33, stage: 'reviewLedger', title: '盲审 F 级硬伤定点返修', detail: '仅命中 F 级硬伤时触发外科修文 + verify_chapter 复检 + 复盲审（S 级提示不改稿）', actorKey: 'model', actorLabel: '正文写手', other: '代码判定触发；修文复用第 29/31 行的模型指派，复检与复盲审为代码' },
-  { no: 34, stage: 'reviewLedger', title: '审稿记录落盘与涌现登记', detail: '代码写入审稿记录 JSON（ledger/review_records/chapter-card-NN.json），再跑 sync / check_emergence_registry 两道机检', actorKey: 'check', actorLabel: '代码＋机检', other: '记录落盘由代码完成，两道核验才是机检（作者 2026-12-18 授权两席自决采用混合标签）' },
-  { no: 35, stage: 'reviewLedger', title: '事实摘要落盘', detail: '概括本章硬事件入 planning_state', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'fact-summary' },
-  { no: 36, stage: 'reviewLedger', title: '物件账更新', detail: '抽取物件位置/持有/完好变化入 objects.json', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'object-ledger' },
-  { no: 37, stage: 'reviewLedger', title: '人物状态变化记录', detail: '按 7 类状态与涌现处置生成 ledger/state_changes/chapter-NN.md', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'state-change' },
-  { no: 38, stage: 'reviewLedger', title: '状态变化核对与全书快照更新', detail: '跑 check_state_change_record 与 update_state_snapshot 写入 outline/state-snapshot.json', actorKey: 'check', actorLabel: '机检' },
-  { no: 39, stage: 'reviewLedger', title: '终验机检与跨章查重', detail: '跑 check_names / check_ghost_reference / check_terms（配置了禁词时加 word_gravity）进硬门槛；跨章 12 字重合为候选定位，不自动判定不阻断', actorKey: 'check', actorLabel: '机检' },
-  { no: 40, stage: 'reviewLedger', title: '事件账本与 STATUS.md 归档', detail: '保存 runs/<runId>-ch<N>/evidence.json，追加 events.jsonl 投影 ledger.json 并刷新 STATUS.md', actorKey: 'code', actorLabel: '代码' },
+  { no: 33, stage: 'reviewLedger', title: '独立读者三问盲审', detail: '独立读者视角盲审（判官≠写手才有效），识别 S 级提示、F 级硬伤与剧情涌现', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'review-blind', other: '独立 / 协作模式均必跑' },
+  { no: 34, stage: 'reviewLedger', title: '盲审 F 级硬伤定点返修', detail: '仅命中 F 级硬伤时触发外科修文 + verify_chapter 复检 + 复盲审（S 级提示不改稿）；修文回话被输出上限掐断＝重写一次，仍被掐断就保留前稿、本章待复核', actorKey: 'model', actorLabel: '正文写手', other: '代码判定触发；修文复用第 30/32 行的模型指派，复检与复盲审为代码' },
+  { no: 35, stage: 'reviewLedger', title: '审稿记录落盘与涌现登记', detail: '代码写入审稿记录 JSON（ledger/review_records/chapter-card-NN.json），再跑 sync / check_emergence_registry 两道机检', actorKey: 'check', actorLabel: '代码＋机检', other: '记录落盘由代码完成，两道核验才是机检（作者 2026-12-18 授权两席自决采用混合标签）' },
+  { no: 36, stage: 'reviewLedger', title: '事实摘要落盘', detail: '概括本章硬事件入 planning_state（摘要外壳由代码剥掉）', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'fact-summary' },
+  { no: 37, stage: 'reviewLedger', title: '物件账更新', detail: '抽取物件位置/持有/完好变化入 objects.json', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'object-ledger' },
+  { no: 38, stage: 'reviewLedger', title: '人物状态变化记录', detail: '按 7 类状态与涌现处置生成 ledger/state_changes/chapter-NN.md', actorKey: 'model', actorLabel: '审校台账模型', stepId: 'state-change' },
+  { no: 39, stage: 'reviewLedger', title: '状态变化核对与全书快照更新', detail: '跑 check_state_change_record 与 update_state_snapshot 写入 outline/state-snapshot.json', actorKey: 'check', actorLabel: '机检' },
+  { no: 40, stage: 'reviewLedger', title: '终验机检与跨章查重', detail: '跑 check_names / check_ghost_reference / check_terms（配置了禁词时加 word_gravity）进硬门槛；跨章 12 字重合为候选定位，不自动判定不阻断', actorKey: 'check', actorLabel: '机检' },
+  { no: 41, stage: 'reviewLedger', title: '事件账本与 STATUS.md 归档', detail: '保存 runs/<runId>-ch<N>/evidence.json，追加 events.jsonl 投影 ledger.json 并刷新 STATUS.md', actorKey: 'code', actorLabel: '代码' },
 ];
 
 // 步骤表的大阶段展示顺序与名称（设置页与目录共用）

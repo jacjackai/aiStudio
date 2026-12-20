@@ -24,6 +24,7 @@ const OTHER = {
 
 const CARD_PARAMS = {
   chapterNum: '3',
+  planVersion: 2,
   beatHint: '拍 3',
   prevFactSummary: '上一章摘要',
   prevChapterEnding: '上一章结尾',
@@ -67,7 +68,8 @@ test('提示词里的书名、卷名、年代、类型、卷规划路径都取�
   const card = buildCardGenerationPrompt({ ...CARD_PARAMS, book: OTHER });
   assert.match(card, /请为《试写书》第 3 章产出标准 Markdown 章节卡/);
   assert.match(card, /- 对应卷一规划拍点：/);
-  assert.match(card, /"source_ref":"大纲\/卷一规划.md 第3章"/);
+  // 机器标记行整行不给模型（程序写回，2026-12-20 定）——提示词里不许出现它的任何字段
+  assert.doesNotMatch(card, /planning-dependencies/);
   assert.doesNotMatch(card, /空心纪元|第一卷/);
 
   const draft = buildDraftWritePrompt({

@@ -14,6 +14,7 @@ import {
   lintChapterDraft,
   normalizeChapterNum,
   parseVolumeOneBeats,
+  summarizeCheckFailure,
 } from './studioRules';
 
 test('normalizeChapterNum validates 01..99 and rejects unsafe input', () => {
@@ -326,6 +327,15 @@ test('extractUncardedCast：出场栏点了名却没有人物卡的人；标「�
     ),
     ['纳迪娅'],
   );
+  // 「视角安排」栏目行写成了列表项（带「-」）不是人：不当新人物送去立卡（2026-12-19 副本真跑实证：
+  // 曾白调一次立卡模型，模型答「这是叙事结构标注，并非一个角色」）
+  assert.deepEqual(
+    extractUncardedCast(
+      ['## 出场', '', '- 视角安排：单视角跨场景', '- 孙可可——主角视角', '- 梅姨不出场', ''].join('\n'),
+      ['孙可可', '梅姨'],
+    ),
+    [],
+  );
 });
 
 test('evaluateArcCheckpoint triggers on interval or pending emergences without blocking early chapters', () => {
@@ -365,4 +375,25 @@ test('evaluateArcCheckpoint triggers on interval or pending emergences without b
   });
   assert.equal(clamped.chaptersSince, 0);
   assert.equal(clamped.due, false);
+});
+
+test('summarizeCheckFailure：机检没过时摘出脚本原话——只取判死的行，警告不算', () => {
+  // 依赖闸的回话：警告在前、判死在后
+  const deps = [
+    '[WARN] 距离上次幕间巡检（第 12 章）已推进 1 章（阈值 4 章），建议先跑一次「幕间五问巡检」校准下批章节卡',
+    '[BLOCKED] 依赖事实不存在: F013',
+    'BLOCKED',
+  ].join('\n');
+  assert.equal(summarizeCheckFailure(deps), '[BLOCKED] 依赖事实不存在: F013');
+  // 多条判死用「；」连起来
+  assert.equal(
+    summarizeCheckFailure('[FAIL] 甲\n[WARN] 乙\n[FAIL] 丙\nFAIL'),
+    '[FAIL] 甲；[FAIL] 丙',
+  );
+  // 一行判死的都没有（脚本报错、文件读不了）：退回非 PASS 的话
+  assert.equal(summarizeCheckFailure('Traceback: 文件读不了'), 'Traceback: 文件读不了');
+  assert.equal(summarizeCheckFailure('PASS — 可派工'), '');
+  assert.equal(summarizeCheckFailure(''), '');
+  // 太长截断并标出来
+  assert.ok(summarizeCheckFailure(`[BLOCKED] ${'长'.repeat(300)}`).endsWith('…'));
 });

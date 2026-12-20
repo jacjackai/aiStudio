@@ -11,12 +11,18 @@
 用法：
     python3 system/review/prefill_card_constants.py <卡.md>... [--config <pipeline_config.json>]
     python3 system/review/prefill_card_constants.py <卡.md>... --check
+    python3 system/review/prefill_card_constants.py <卡.md>... --overwrite-unknown
 
 退出码：
     0  全部一致（写入模式下含已写入的卡）
     2  --check 模式：有卡的常量与当前配置不一致（不写任何文件）
-    3  拒绝处理（配置缺失或缺键、卡面没有「全书常驻」行、该行含脚本无法识别的内容）
+    3  拒绝处理（配置缺失或缺键、卡面没有「全书常驻」行；未给 --overwrite-unknown 时，
+        该行含脚本无法识别的内容也拒绝）
 拒绝处理时不写任何文件。
+
+--overwrite-unknown（编排器流水线专用，作者 2026-12-20 定「红线第 1 行由程序写死」）：
+    「全书常驻」行含无法识别内容时不再拒绝，直接按配置覆盖，被丢弃的原内容打进说明留痕。
+    席位流程（chapter_pipeline.sh 等）不带这个旗子，行为不变。
 """
 import argparse
 import hashlib
@@ -76,7 +82,7 @@ def find_line(lines):
     return None
 
 
-def plan_card(card, names, words, version):
+def plan_card(card, names, words, version, overwrite_unknown=False):
     """返回 (状态, 新行文本或 None, 说明)。状态：same / write / refuse。"""
     path = pathlib.Path(card)
     try:
@@ -98,6 +104,9 @@ def plan_card(card, names, words, version):
     if MARK in current or PLACEHOLDER_RE.match(current):
         new_line = prefix + generated + ("\r" if keep_nl else "")
         return "write", new_line, f"已按配置生成（配置版本 {version}）"
+    if overwrite_unknown:
+        new_line = prefix + generated + ("\r" if keep_nl else "")
+        return "write", new_line, f"已按配置覆盖（丢弃无法识别的原内容：{current}；配置版本 {version}）"
     return "refuse", None, (
         f"第 {idx + 1} 行「全书常驻」含脚本无法识别的内容：{current}。"
         "脚本只生成配置里的废名和禁词；请把配置之外的约束移到红线段的另一行，"
@@ -110,6 +119,11 @@ def main():
     ap.add_argument("cards", nargs="+")
     ap.add_argument("--config", help="pipeline_config.json 路径；缺省在仓库 projects/*/ledger/ 下自动查找")
     ap.add_argument("--check", action="store_true", help="只核对不写入；不一致时退出码 2")
+    ap.add_argument(
+        "--overwrite-unknown",
+        action="store_true",
+        help="「全书常驻」行含无法识别内容时按配置覆盖并留痕（流水线专用；默认拒绝）",
+    )
     args = ap.parse_args()
 
     if args.config:
@@ -128,7 +142,7 @@ def main():
 
     results = []
     for card in args.cards:
-        results.append((card,) + plan_card(card, names, words, version))
+        results.append((card,) + plan_card(card, names, words, version, args.overwrite_unknown))
 
     # 先全部判定，再写入：任何一张卡被拒绝时，所有卡都不写。
     if any(state == "refuse" for _, state, _, _ in results):

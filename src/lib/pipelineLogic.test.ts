@@ -7,25 +7,40 @@ import {
   applyObjectLedgerUpdates,
   AUTHOR_REDLINES_DEFAULT_REL,
   buildCardGenerationPrompt,
+  buildCardDependenciesLine,
+  pinCardDependenciesLine,
   buildCardRevisePrompt,
   buildDraftRevisePrompt,
   buildCardSelfReviewPrompt,
   buildChapterRange,
   buildCharacterCardPrompt,
   characterCardFileName,
+  buildDialogueReviewPrompt,
   buildDraftRethinkPrompt,
   buildDraftWritePrompt,
   buildStateChangeMarkdown,
   buildStandaloneReaderReviewPrompt,
   buildStateChangePrompt,
-  CARD_SKILL_SOURCES,
+  callJsonStepWithRetry,
+  callWholeTextStepWithRewrite,
+  describeCutOff,
+  ensureCardConstantsLine,
+  isOutputCapFinish,
+  normalizeCardTitleLine,
+  normalizeDraftText,
+  normalizeQuoteMarks,
+  stripCardHtmlComments,
+  stripMarkdownFence,
+  stripObjectCodeTokens,
+  stripBeforeTitle,
+  stripSummaryShell,
   canonicalJson,
+  CARD_TEMPLATE_REL,
   buildDefaultProfileName,
   buildProvidersFromProfiles,
   createProfileFromPreset,
   DEFAULT_LLM_CONFIG,
   DEFAULT_RUNNER_CONFIG,
-  extractPlannerCardRules,
   findCrossChapterNgramOverlaps,
   formatLlmErrorMessage,
   firstMissingChapter,
@@ -41,11 +56,13 @@ import {
   validateCharacterCard,
   parseArcMemoJson,
   parseAuthorRedlines,
+  parseDialogueReviewJson,
   resolveStepAssign,
   resolveStepLlm,
   stageModelSummaries,
   parseObjectLedgerUpdatesJson,
   parseReaderReviewResult,
+  parseCardTemplate,
   parseReaderReviewSummary,
   parseRethinkJson,
   parseStateChangeJson,
@@ -54,7 +71,6 @@ import {
   resolveAuthorRedlinesSource,
   resolveProfileById,
   resolveProjectWordRange,
-  splitCardTemplate,
   stripGlobalRedlinesForWriter,
   validateLlmBaseUrl,
   type WritingProfile,
@@ -228,7 +244,7 @@ test('buildChapterRange returns zero-padded inclusive chapter numbers', () => {
   assert.deepEqual(buildChapterRange(12, 10), ['12']);
 });
 
-test('parseRethinkJson parses fenced JSON responses and handles clean pass fallback', () => {
+test('parseRethinkJson parses fenced JSON responses；读不出结论时标 parseOk=false（不再是「视为通过」）', () => {
   const fenced = `\`\`\`json
 {
   "needsRevise": true,
@@ -241,15 +257,253 @@ test('parseRethinkJson parses fenced JSON responses and handles clean pass fallb
   assert.equal(parsed.needsRevise, true);
   assert.equal(parsed.issues.length, 2);
   assert.match(parsed.plan, /右前轮/);
+  assert.equal(parsed.parseOk, true);
 
   const emptyIssues = parseRethinkJson(
     '{"needsRevise": true, "summary": "ok", "issues": [], "plan": ""}',
   );
   assert.equal(emptyIssues.needsRevise, false);
+  assert.equal(emptyIssues.parseOk, true);
 
+  // 模型用大白话回「不用改」＝没按约定交结论：parseOk=false，总评里明说，不再伪装成通过
   const plain = parseRethinkJson('初稿通顺，可直接保留。');
   assert.equal(plain.needsRevise, false);
+  assert.equal(plain.parseOk, false);
+  assert.match(plain.summary, /没解析出结论/);
   assert.match(plain.summary, /初稿通顺/);
+
+  // 结论写到一半被输出额度截断（2026-12-19 副本真跑实证：反省推理烧到 15550 令牌，结论只剩半截）
+  const cutTail = parseRethinkJson('{"needsRevise": true, "summary": "单视角有两处越界', );
+  assert.equal(cutTail.parseOk, false);
+  const cutNested = parseRethinkJson(
+    '{"needsRevise": true, "summary": "要改", "issues": ["A", "B"], "plan": {"first": {"step": 1}',
+  );
+  assert.equal(cutNested.parseOk, false);
+  assert.equal(parseRethinkJson('').parseOk, false);
+});
+
+test('callJsonStepWithRetry：结论读不出来就再叫一次，最多两次；两次都没有返回 null 交调用方拦停', async () => {
+  const ok = '{"needsRevise": false, "summary": "过关", "issues": []}';
+  const bad = '{"needsRevise": true, "summary": "被截断';
+  // 第一次就交出结论：只叫一次
+  let calls1 = 0;
+  const first = await callJsonStepWithRetry(
+    async () => { calls1 += 1; return ok; },
+    parseRethinkJson,
+  );
+  assert.equal(calls1, 1);
+  assert.equal(first.attempts, 1);
+  assert.equal(first.parsed?.summary, '过关');
+  assert.equal(first.failedRaw.length, 0);
+  // 第一次被截断、第二次交出结论：叫两次，拿第二次的，第一次的回话开头留档
+  const replies = [bad, ok];
+  let calls2 = 0;
+  const second = await callJsonStepWithRetry(
+    async () => { calls2 += 1; return replies[calls2 - 1]; },
+    parseRethinkJson,
+  );
+  assert.equal(calls2, 2);
+  assert.equal(second.attempts, 2);
+  assert.equal(second.parsed?.summary, '过关');
+  assert.deepEqual(second.failedRaw, [bad]);
+  // 两次都被截断：parsed=null（调用方据此把这一章拦下待复核），不再叫第三次
+  let calls3 = 0;
+  const both = await callJsonStepWithRetry(
+    async () => { calls3 += 1; return bad; },
+    parseRethinkJson,
+  );
+  assert.equal(calls3, 2);
+  assert.equal(both.parsed, null);
+  assert.equal(both.attempts, 2);
+  assert.equal(both.failedRaw.length, 2);
+});
+
+test('normalizeQuoteMarks：引号体例由代码统一（作者 2026-12-20 定）——弯引号直接换，直引号按嵌套深度配对，引文里再套用『』', () => {
+  // 弯双引号有方向，直接换
+  assert.equal(normalizeQuoteMarks('他说“别动”。'), '他说「别动」。');
+  // 英文直引号按出现次序配对
+  assert.equal(
+    normalizeQuoteMarks('"给冷链箱续上。"何欢说，"能稳住几分钟？"'),
+    '「给冷链箱续上。」何欢说，「能稳住几分钟？」',
+  );
+  // 「」里再出现引号＝内层，换『』
+  assert.equal(normalizeQuoteMarks('「他说“嗨”就跑了」'), '「他说『嗨』就跑了」');
+  assert.equal(normalizeQuoteMarks('「外头喊道"回来！"」'), '「外头喊道『回来！』」');
+  // 弯单引号换内层『』
+  assert.equal(normalizeQuoteMarks('她心里念着‘快走’。'), '她心里念着『快走』。');
+  // 混用也照配对走
+  assert.equal(normalizeQuoteMarks('“一”和"二"'), '「一」和「二」');
+  // 原有「」也要计入深度：直引号出现在「」里＝内层
+  assert.equal(normalizeQuoteMarks('「外面」里"直接"说'), '「外面」里「直接」说');
+  // 配不成对的（半截稿断在引号上）不硬造右半边——留给机检的「不配对」去拦
+  assert.equal(normalizeQuoteMarks('他开口："还没说完'), '他开口：「还没说完');
+  // 纯 ASCII 单引号不动（英文所有格/缩写不是引号体例问题）
+  assert.equal(normalizeQuoteMarks("it's fine"), "it's fine");
+});
+
+test('normalizeCardTitleLine／stripCardHtmlComments／ensureCardConstantsLine：卡面三样杂务由代码统一（作者 2026-12-20 定）', () => {
+  // 标题行：剥掉模型自带的「第N章」与尖括号，前缀按本章重建，尾注保留
+  assert.equal(
+    normalizeCardTitleLine('# 第13章　雪线之外\n\n正文', '13'),
+    '# 第13章　雪线之外\n\n正文',
+  );
+  assert.equal(
+    normalizeCardTitleLine('# 13章 雪线之外\n\n正文', '13'),
+    '# 第13章　雪线之外\n\n正文',
+  );
+  assert.equal(
+    normalizeCardTitleLine('# 〈雪线之外〉（暂定）\n\n正文', '13'),
+    '# 第13章　雪线之外（暂定）\n\n正文',
+  );
+  // 一行标题都没有：补占位行
+  assert.equal(normalizeCardTitleLine('正文直接开始', '13'), '# 第13章　未定标题\n\n正文直接开始');
+  // 注释清光：模板头注、分段标记、多余的机器标记都删，连续空行并掉
+  assert.equal(
+    stripCardHtmlComments('<!-- 头注 -->\n# 第13章　雪线之外\n\n<!-- section: x -->\n<!-- planning-dependencies: {} -->\n\n\n正文'),
+    '# 第13章　雪线之外\n\n正文',
+  );
+  // 红线第 1 行漏写：补占位行，其余编号行顺延
+  assert.equal(
+    ensureCardConstantsLine('## 红线（≤4 行）\n\n1. 本章专属：不写遗言\n2. 血腥点到为止'),
+    '## 红线（≤4 行）\n\n1. 全书常驻：〈废名旧名清单〉\n2. 本章专属：不写遗言\n3. 血腥点到为止',
+  );
+  // 红线第 1 行在：原样不动
+  assert.equal(
+    ensureCardConstantsLine('## 红线（≤4 行）\n\n1. 全书常驻：〈废名旧名清单〉\n2. 本章专属：不写遗言'),
+    '## 红线（≤4 行）\n\n1. 全书常驻：〈废名旧名清单〉\n2. 本章专属：不写遗言',
+  );
+});
+
+test('normalizeDraftText：正文杂务由代码统一——标题前缀重建、引号换、注释删、独立成行的章号标题删、文末「全文完」删', () => {
+  // 标题前缀按本章重建（模型写成「13章」或忘了 # 都兜住）
+  assert.equal(normalizeDraftText('# 13章 雪线之外\n\n正文', '13'), '# 第13章　雪线之外\n\n正文');
+  assert.equal(normalizeDraftText('雪线之外\n\n正文', '13'), '# 第13章　雪线之外\n\n正文');
+  // 引号统一顺带完成
+  assert.equal(normalizeDraftText('# 雪\n\n"来。"', '13'), '# 第13章　雪\n\n「来。」');
+  // 注释删
+  assert.equal(normalizeDraftText('# 雪\n<!-- 注释 -->\n正文', '13'), '# 第13章　雪\n正文');
+  // 第一行之外独立成行的章号标题删（模型爱在结尾再挂一次）；句子里的「第十三章」不动
+  assert.equal(
+    normalizeDraftText('# 雪\n\n正文一\n\n第13章\n', '13'),
+    '# 第13章　雪\n\n正文一',
+  );
+  assert.equal(normalizeDraftText('# 雪\n\n她想起第十三章的事', '13'), '# 第13章　雪\n\n她想起第十三章的事');
+  // 文末「全文完」删（真稿末尾常挂着换行，得先掐尾空白再认）
+  assert.equal(normalizeDraftText('# 雪\n\n正文\n\n全文完', '13'), '# 第13章　雪\n\n正文');
+  assert.equal(normalizeDraftText('# 雪\n\n正文\n\n全文完\n', '13'), '# 第13章　雪\n\n正文');
+  // 首行是长句（不是标题）时不冒充标题，补占位行
+  assert.equal(
+    normalizeDraftText('雪下了一夜，风把帐篷布吹得哗啦响，谁也没睡着。', '13'),
+    '# 第13章　未定标题\n\n雪下了一夜，风把帐篷布吹得哗啦响，谁也没睡着。',
+  );
+});
+
+test('stripSummaryShell：事实摘要的外壳由代码剥掉——「摘要：」头、成对引号，只剥一层', () => {
+  assert.equal(stripSummaryShell('摘要：何欢接过了医疗担子。'), '何欢接过了医疗担子。');
+  assert.equal(stripSummaryShell('「何欢接过了医疗担子。」'), '何欢接过了医疗担子。');
+  assert.equal(stripSummaryShell('"何欢接过了医疗担子。"'), '何欢接过了医疗担子。');
+  assert.equal(stripSummaryShell('  第13章摘要：何欢接过了医疗担子。  '), '何欢接过了医疗担子。');
+  // 摘要正文里自己的引号不动（只剥首尾一层）
+  assert.equal(stripSummaryShell('何欢说了「走吧」，众人上车。'), '何欢说了「走吧」，众人上车。');
+});
+
+test('stripMarkdownFence／stripBeforeTitle／stripObjectCodeTokens：回话外壳与机器代号由代码剥掉（作者 2026-12-20 定）', () => {
+  // 代码栅栏：成对包裹才剥，不成对不动
+  assert.equal(stripMarkdownFence('```markdown\n# 第13章　雪\n\n正文\n```'), '# 第13章　雪\n\n正文');
+  assert.equal(stripMarkdownFence('```\n内容\n```'), '内容');
+  assert.equal(stripMarkdownFence('```markdown\n只有头没有尾'), '```markdown\n只有头没有尾');
+  assert.equal(stripMarkdownFence('# 雪\n\n正文'), '# 雪\n\n正文');
+  // 标题前客套话：从第一行 # 标题起算；没有标题行退 null 交调用方兜底
+  assert.equal(
+    stripBeforeTitle('好的，以下是本章内容：\n\n# 第13章　雪\n\n正文'),
+    '# 第13章　雪\n\n正文',
+  );
+  assert.equal(stripBeforeTitle('没有标题的正文'), null);
+  // 账本代号：〔O03〕、[O03]、（O03）、裸 O03 都剥；「编号O03」连带「编号」剥；名字本体与普通词不动
+  assert.equal(stripObjectCodeTokens('〔O03〕黄铜扳手随葬'), '黄铜扳手随葬');
+  assert.equal(stripObjectCodeTokens('[O03] 半截金属管'), '半截金属管');
+  assert.equal(stripObjectCodeTokens('编号O03的金属管'), '的金属管');
+  assert.equal(stripObjectCodeTokens('扳手（O07）入土'), '扳手入土');
+  assert.equal(stripObjectCodeTokens('血型底册 O06 留在铁盒旁'), '血型底册留在铁盒旁');
+  assert.equal(stripObjectCodeTokens('XO03X 不是代号，不动'), 'XO03X 不是代号，不动');
+  assert.equal(stripObjectCodeTokens('甲物件、、乙物件'), '甲物件、乙物件');
+});
+
+test('normalizeDraftText：客套话与代码栅栏也由代码兜（2026-12-20 二轮）——栅栏剥壳、标题行当锚、标题之前的一律删', () => {
+  // 整份裹在代码块里
+  assert.equal(
+    normalizeDraftText('```markdown\n# 13章 雪\n\n正文\n```', '13'),
+    '# 第13章　雪\n\n正文',
+  );
+  // 正文前有客套话：标题行当锚，之前的一律删（不再把客套话挤进正文、也不再补「未定标题」）
+  assert.equal(
+    normalizeDraftText('好的，以下是微调后的正文：\n\n# 第13章　雪\n\n正文', '13'),
+    '# 第13章　雪\n\n正文',
+  );
+  // 客套话里带 ### 小标题也不带偏（锚只认单 # 的标题行）
+  assert.equal(
+    normalizeDraftText('### 微调说明\n都改好了。\n\n# 第13章　雪\n\n正文', '13'),
+    '# 第13章　雪\n\n正文',
+  );
+  // 没有标题行时才走兜底
+  assert.equal(
+    normalizeDraftText('好的，以下是正文：雪下了一夜。', '13'),
+    '# 第13章　未定标题\n\n好的，以下是正文：雪下了一夜。',
+  );
+});
+
+test('isOutputCapFinish：只有接口明说「写到输出上限才停」才算掐断（三家接口的三种说法）', () => {
+  assert.equal(isOutputCapFinish('length'), true); // OpenAI 兼容口
+  assert.equal(isOutputCapFinish('MAX_TOKENS'), true); // Gemini
+  assert.equal(isOutputCapFinish('max_tokens'), true); // Anthropic
+  assert.equal(isOutputCapFinish(' length '), true); // 大小写与首尾空白都认
+  // 正常收尾、拒答、没给：都不算
+  for (const reason of ['stop', 'STOP', 'end_turn', 'content_filter', 'SAFETY', '', null, undefined]) {
+    assert.equal(isOutputCapFinish(reason), false, String(reason));
+  }
+});
+
+test('describeCutOff：半截稿断在哪儿要留痕（去空白字数＋末尾一小段）', () => {
+  assert.equal(
+    describeCutOff('  第一行\n\n第二行写到一半就  '),
+    '共 11 字，末尾「第一行 第二行写到一半就」',
+  );
+});
+
+test('callWholeTextStepWithRewrite：执笔被输出上限掐断＝半截稿不落盘、原样再叫一次；两次都被掐断返回 null 交调用方拦停', async () => {
+  const whole = { text: '完整的一章', truncated: false };
+  const half = { text: '写到一半', truncated: true };
+  // 没被掐断：只叫一次
+  let calls1 = 0;
+  const first = await callWholeTextStepWithRewrite(async () => {
+    calls1 += 1;
+    return whole;
+  });
+  assert.equal(calls1, 1);
+  assert.equal(first.attempts, 1);
+  assert.equal(first.reply, whole);
+  assert.deepEqual(first.cutOffs, []);
+  // 第一次被掐断、第二次完整：叫两次，交回第二次的；第一次断在哪儿留档
+  const replies = [half, whole];
+  let calls2 = 0;
+  const second = await callWholeTextStepWithRewrite(async () => {
+    calls2 += 1;
+    return replies[calls2 - 1];
+  });
+  assert.equal(calls2, 2);
+  assert.equal(second.attempts, 2);
+  assert.equal(second.reply, whole);
+  assert.deepEqual(second.cutOffs, ['共 4 字，末尾「写到一半」']);
+  // 两次都被掐断：reply=null（调用方据此把这一章拦下待复核），不再叫第三次，半截稿不交出去
+  let calls3 = 0;
+  const both = await callWholeTextStepWithRewrite(async () => {
+    calls3 += 1;
+    return half;
+  });
+  assert.equal(calls3, 2);
+  assert.equal(both.reply, null);
+  assert.equal(both.attempts, 2);
+  assert.equal(both.cutOffs.length, 2);
 });
 
 test('object ledger helpers normalize, format, parse updates, and apply upserts/removals', () => {
@@ -327,23 +581,27 @@ const BOOK_001 = {
 };
 
 test('upgraded card, self-review, draft, and rethink prompts follow the card POV arrangement, syntax voice, and object tracking', () => {
-  // 出卡提示词的技能真源：读仓库里真实的卡模板与规划师技能——技能文件改了名、模板缺了段，这里先红
+  // 出卡用的卡模板是编排器自己的文件（作者 2026-12-19：步骤不调用任何技能，模板统一放 system/templates/）——
+  // 出卡提示词不读任何技能文件，读的是这个文件里的三段
   const repoRoot = new URL('../../', import.meta.url);
   const readSkill = (rel: string) =>
     readFileSync(fileURLToPath(new URL(rel, repoRoot)), 'utf-8');
-  const template = splitCardTemplate(readSkill(CARD_SKILL_SOURCES.cardTemplateRel));
-  const cardSkill = {
-    cardTemplateRules: template.rules,
-    cardTemplateSkeleton: template.skeleton,
-    plannerCardRules: extractPlannerCardRules(readSkill(CARD_SKILL_SOURCES.plannerSkillRel)),
-  };
-  assert.match(cardSkill.cardTemplateRules, /唯一规范卡模板/);
+  const cardTemplate = parseCardTemplate(readSkill(CARD_TEMPLATE_REL));
+  assert.match(cardTemplate.cardTemplateRules, /本卡不设翻页钩/);
+  // 2026-12-20 按作者令去掉对出卡模型没用的说明：跑脚本、查校验、文件自述、验收术语、写给规划席事后用的一条
+  // （「红线第 1 行由 prefill 脚本自动填」这句留着——它告诉模型那一行别手填）
+  for (const gone of ['check_dispatch.py', 'chapter_pipeline.sh', '唯一规范卡模板。\n产出方', '验收同级核', '不替写手堵死好点子', '定义见下方']) {
+    const whole = [cardTemplate.plannerCardRules, cardTemplate.cardTemplateRules, cardTemplate.cardTemplateSkeleton].join('\n');
+    assert.ok(!whole.includes(gone), `模板里还留着「${gone}」`);
+  }
+  // 骨架的四个必需段与资料指针原样在
   for (const heading of ['## 梗概', '## 出场', '## 红线', '## 执行边界与创作自由', '**世界观锚点**', '**资料指针**']) {
-    assert.ok(cardSkill.cardTemplateSkeleton.includes(heading), `模板骨架缺 ${heading}`);
+    assert.ok(cardTemplate.cardTemplateSkeleton.includes(heading), `模板骨架缺 ${heading}`);
   }
 
   const cardPrompt = buildCardGenerationPrompt({
     book: BOOK_001,
+    planVersion: 2,
     chapterNum: '12',
     beatHint: '拍12 大门关死',
     prevFactSummary: '梅姨交托重卡',
@@ -358,19 +616,20 @@ test('upgraded card, self-review, draft, and rethink prompts follow the card POV
     activeObjectsSummary: '- [O03] 半截金属管',
     sourcePaths: ['人物卡目录＝projects/demo/characters/'],
     authorRedlines: ['不得出现狗', '不写闪回'],
-    ...cardSkill,
+    ...cardTemplate,
   });
   assert.match(cardPrompt, /\[O03\] 半截金属管/);
-  // 作者红线文件：条目拼进骨架红线段，取代模板自带的示例行，其后编号顺延
-  assert.match(cardPrompt, /## 作者红线（已拼进文末骨架的红线段）/);
+  // 作者红线文件：条目拼进骨架红线段，取代模板自带的示例行，其后编号顺延（标题 2026-12-20 去「已拼进…」自述）
+  assert.match(cardPrompt, /## 全书常驻红线/);
   assert.match(cardPrompt, /2\. 不得出现狗\n3\. 不写闪回\n4\. 本章专属/);
   assert.doesNotMatch(cardPrompt, /\n2\. 无色情描写\n/);
-  // 现行真源路径喂给出卡模型（资料指针不再靠猜路径）
+  // 现行真源路径喂给出卡模型（资料指针不再靠猜路径；路径自述句 2026-12-20 改为选填指令）
   assert.match(cardPrompt, /人物卡目录＝projects\/demo\/characters\//);
+  assert.match(cardPrompt, /资料指针从以下路径中按用途选填/);
   // 模板头注之后的维护脚注不喂（喂了会把现行规划误写成「旧版」）
   assert.doesNotMatch(cardPrompt, /旧派工单六节制已退役/);
-  // 出卡照技能真源拼装：模板（出卡规矩＋骨架）与规划师两节条款原文进提示词
-  assert.match(cardPrompt, /## 卡模板（唯一规范卡模板）/);
+  // 出卡照真源拼装：模板（出卡规矩＋骨架）与规划师两节条款原文进提示词（标题 2026-12-20 去自述）
+  assert.match(cardPrompt, /## 卡模板\n按以下卡面内容与格式规则生成章节卡/);
   assert.match(cardPrompt, /章节卡标准结构/);
   assert.match(cardPrompt, /规划铁律/);
   assert.match(cardPrompt, /本卡约束分三类/);
@@ -380,13 +639,14 @@ test('upgraded card, self-review, draft, and rethink prompts follow the card POV
   assert.doesNotMatch(cardPrompt, /严格按下面的骨架书写|160—240/);
   // 模板里的填写指引不进卡（真跑第 13 章时模型把「抄…正向样例」原句写进了世界观锚点）
   assert.match(cardPrompt, /## 模板填写说明不进卡/);
-  // 骨架的标题行与机器标记按本章填实，模板里的示例占位值不进提示词
+  // 骨架的标题行按本章填实，模板里的示例占位值不进提示词；机器标记行整行不给模型（程序写回，2026-12-20 定）
   assert.match(cardPrompt, /# 第12章　〈工作标题〉/);
-  assert.match(cardPrompt, /"artifact_id":"chapter-card-12"/);
-  assert.ok(!cardPrompt.includes('"plan_version":1'));
-  // 物件要求降为一句话：交代去向与结果即可——揉进梗概或红线，不单列清单、卡面不出账本编号
-  // （真跑第 13 章时 agnes 版照旧写法在卡上单列了一块带 O 编号的「物件去向」）
-  assert.match(cardPrompt, /不单列物件清单、卡面不出现账本编号/);
+  assert.doesNotMatch(cardPrompt, /planning-dependencies/);
+  assert.doesNotMatch(cardPrompt, /"plan_version":1/);
+  // 物件要求降为一句话：交代去向与结果即可——揉进梗概或红线，不单列清单；账本代号由代码剥掉
+  // （真跑第 13 章时 agnes 版照旧写法在卡上单列了一块带 O 编号的「物件去向」，2026-12-20 改代码统一）
+  assert.match(cardPrompt, /不单列物件清单、不写成逐步动作清单/);
+  assert.doesNotMatch(cardPrompt, /卡面不出现账本编号/);
   assert.match(cardPrompt, /卡是给写手读的故事指令，不是对账单/);
   assert.match(cardPrompt, /严禁写进他们的内心活动/);
   // 视角安排四选一写在出场栏第一行；默认单视角，确有必要才用另外三种（作者 2026-12-18「干」）
@@ -397,10 +657,13 @@ test('upgraded card, self-review, draft, and rethink prompts follow the card POV
   assert.match(cardPrompt, /默认用单视角/);
   assert.match(cardPrompt, /越视角泄底/);
   // 首现新人物：该立卡的正常列入（第 21 步自动立卡），过场路人由规划师标「（不立卡）」
-  assert.match(cardPrompt, /卡定稿后系统会自动给他立人物卡/);
+  // （「系统会自动立卡」的流程自述 2026-12-20 按作者令删——筛选标准保留）
+  assert.match(cardPrompt, /正常列入出场栏/);
+  assert.doesNotMatch(cardPrompt, /系统会自动给他立人物卡/);
   assert.match(cardPrompt, /（不立卡）/);
+  // 骨架里红线第 1 行的占位照旧保留，但怎么填不再交代（程序按配置写死＋覆盖，2026-12-20 定）
   assert.match(cardPrompt, /1\. 全书常驻：〈废名旧名清单〉/);
-  assert.match(cardPrompt, /严禁自行把它替换成具体名字/);
+  assert.doesNotMatch(cardPrompt, /严禁自行把它替换成具体名字/);
   // 出卡喂料带在场人物卡全文（人物状态衔接参考）
   assert.match(cardPrompt, /在场人物档案全文/);
   assert.match(cardPrompt, /左前臂缝合后吊在三角巾内/);
@@ -410,6 +673,7 @@ test('upgraded card, self-review, draft, and rethink prompts follow the card POV
   // 未检出在场人物时给兜底指引，不留空白段
   const fallbackPrompt = buildCardGenerationPrompt({
     book: BOOK_001,
+    planVersion: 2,
     chapterNum: '13',
     beatHint: '拍13',
     prevFactSummary: 'x',
@@ -424,15 +688,15 @@ test('upgraded card, self-review, draft, and rethink prompts follow the card POV
     activeObjectsSummary: '',
     sourcePaths: [],
     authorRedlines: [],
-    ...cardSkill,
+    ...cardTemplate,
   });
   assert.match(fallbackPrompt, /未检出明确在场人物/);
   // 没有红线文件（或作者一条也不写）时，骨架红线段保持模板原样
   assert.match(fallbackPrompt, /1\. 全书常驻：〈废名旧名清单〉\n2\. 本章专属/);
   assert.doesNotMatch(fallbackPrompt, /## 作者红线/);
-  // 技能卡模板自带的「无色情描写」已按作者令从模板里删掉（2026-12-18「改技能」）：
-  // 卡上不再出现这一行，提示词里也不替模板做任何遮掩
-  assert.doesNotMatch(readSkill(CARD_SKILL_SOURCES.cardTemplateRel), /无色情描写/);
+  // 卡模板自带的「无色情描写」已按作者令删掉（2026-12-18）；搬进编排器的这两块里同样没有这一行，
+  // 提示词里也不替模板做任何遮掩
+  assert.doesNotMatch(cardTemplate.cardTemplateRules + cardTemplate.cardTemplateSkeleton, /无色情描写/);
   assert.doesNotMatch(fallbackPrompt, /无色情描写/);
   // 作者红线：一行的说明与空行忽略、列表符容错、去重；条目插在「本章专属」前，其后编号顺延
   assert.deepEqual(
@@ -472,55 +736,123 @@ test('upgraded card, self-review, draft, and rethink prompts follow the card POV
   const redlineSection = cardPrompt.slice(cardPrompt.indexOf('## 红线'));
   assert.ok(!redlineSection.includes('1. 全书常驻：伊莲'));
 
-  // 技能真源提取器：按节取、缺节即拦停；模板拆成出卡规矩与骨架两层
-  const skill = [
-    '# Novel Chapter Planner',
-    '## 1. 出卡前读什么',
-    'READ_ME_NOT',
-    '## 2. 章节卡标准结构（唯一模板）',
-    'USE_TEMPLATE',
-    '### 2.1 子节',
-    'SUB_KEEP',
-    '## 3. 出卡校验命令',
-    'RUN_ME_NOT',
-    '## 3.5 卡面自省五问（交写手前必过）',
-    'ASK_ME_NOT',
-    '## 4. 规划铁律（防止层层加码）',
-    'NO_MICRO',
-  ].join('\n');
-  const plannerRules = extractPlannerCardRules(skill);
-  assert.match(plannerRules, /USE_TEMPLATE/);
-  assert.match(plannerRules, /SUB_KEEP/);
-  assert.match(plannerRules, /NO_MICRO/);
-  assert.doesNotMatch(plannerRules, /READ_ME_NOT|RUN_ME_NOT|ASK_ME_NOT/);
-  assert.throws(() => extractPlannerCardRules('## 1. 出卡前读什么\nx'), /CARD_SKILL_SOURCE_MISSING/);
-  assert.throws(() => extractPlannerCardRules(''), /CARD_SKILL_SOURCE_MISSING/);
+  // 编排器自己的卡模板要齐、要像样：规划师的铁律「不写微观指令」在（「不替写手堵死好点子」是写给规划席事后用的，
+  // 对出卡模型没用，2026-12-20 按作者令去掉），且不带「出卡前读什么」那类席位操作步骤；
+  // 文件里不指向技能文件夹；骨架以标题行开头、只留 planning-dependencies 这一种注释
+  assert.match(cardTemplate.plannerCardRules, /不写微观指令/);
+  assert.doesNotMatch(cardTemplate.plannerCardRules, /出卡前读什么|出卡校验命令|卡面自省五问/);
+  assert.doesNotMatch(readSkill(CARD_TEMPLATE_REL), /system\/skills\//);
+  assert.match(cardTemplate.cardTemplateSkeleton, /^# 第NN章/m);
+  assert.match(cardTemplate.cardTemplateSkeleton, /<!-- planning-dependencies: /);
+  assert.doesNotMatch(cardTemplate.cardTemplateSkeleton, /<!--(?!\s*planning-dependencies:)/, '骨架里只许留机器元数据块这一种注释');
+  // 出卡提示词原样嵌入这三段，标题不写「技能条款原文」，角色名不带技能括号
+  assert.ok(cardPrompt.includes(cardTemplate.plannerCardRules));
+  assert.ok(cardPrompt.includes(cardTemplate.cardTemplateRules));
+  assert.doesNotMatch(cardPrompt, /技能条款|原文，节选|（novel-[a-z-]+[^）]*）/);
+  // 分段标记必须独占一行：写在句子里的不算；缺哪段报哪段；文件不在报「不存在」
+  assert.deepEqual(
+    parseCardTemplate('头注\n<!-- section: planner-rules -->\nP\n<!-- section: template-rules -->\nR\n<!-- section: skeleton -->\nS\n'),
+    { plannerCardRules: 'P', cardTemplateRules: 'R', cardTemplateSkeleton: 'S' },
+  );
+  // 报错说人话：缺的那段叫什么、标记行长什么样，都写出来
+  assert.throws(
+    () => parseCardTemplate('<!-- section: planner-rules -->\nA\n'),
+    /CARD_TEMPLATE_MISSING.*「出卡规矩」（标记行 <!-- section: template-rules -->）、「卡面骨架」（标记行 <!-- section: skeleton -->）/,
+  );
+  assert.throws(() => parseCardTemplate('说明：用「<!-- section: … -->」分段'), /CARD_TEMPLATE_MISSING/);
+  assert.throws(() => parseCardTemplate(''), /CARD_TEMPLATE_MISSING:.*不存在或是空的/);
 
-  const split = splitCardTemplate(
+test('卡上机检标记行由程序写回：行由程序算，盖回时抹掉模型抄走样的（含重复的），放回标题之下，其余一字不动', () => {
+  const depsLine = buildCardDependenciesLine({
+    chapterNum: '13',
+    planVersion: 2,
+    priorFactIds: ['F011', 'F012'],
+    volumePlanRel: 'outline/第一卷规划.md',
+  });
+  assert.equal(
+    depsLine,
+    '<!-- planning-dependencies: {"artifact_id":"chapter-card-13","chapter":"13","plan_version":2,"dependencies_complete":true,"fact_dependencies":[{"fact_id":"F011","relation":"requires"},{"fact_id":"F012","relation":"requires"}],"dependency_audit":{"start_state":true,"core_events":true,"redlines":true,"end_state":true,"reviewed_by":"novel-chapter-planner","source_ref":"outline/第一卷规划.md 第13章"}} -->',
+  );
+  // 规划版本跟着账本走，不再写死 2
+  assert.match(
+    buildCardDependenciesLine({ chapterNum: '14', planVersion: 5, priorFactIds: [], volumePlanRel: 'p.md' }),
+    /"chapter":"14","plan_version":5,"dependencies_complete":true,"fact_dependencies":\[\]/,
+  );
+  const wrongLine = '<!-- planning-dependencies: {"artifact_id":"chapter-card-13","chapter":"13","plan_version":3} -->';
+  // 真跑见过的走样：版本号被写成 3；另有一份重复的标记行夹在卡中间
+  const modelCard = [
+    '# 第13章　雪线之外',
+    '',
+    wrongLine,
+    '',
+    '',
+    '> 规划依据：承接上章',
+    '> 场景发动机：水箱将漏',
+    '',
+    '## 梗概',
+    '',
+    wrongLine,
+    '梗概正文。',
+    '',
+    '## 出场',
+    '',
+    '- 何欢——主角视角',
+  ].join('\n');
+  assert.equal(
+    pinCardDependenciesLine(modelCard, depsLine),
     [
-      '# 第NN章　〈工作标题〉（标题写手可微调）',
+      '# 第13章　雪线之外',
       '',
-      '<!-- planning-dependencies: {"artifact_id":"chapter-card-NN"} -->',
+      depsLine,
       '',
-      '<!--',
-      '规则一',
-      '规则二',
-      '-->',
+      '> 规划依据：承接上章',
+      '> 场景发动机：水箱将漏',
       '',
       '## 梗概',
       '',
-      '〈占位〉',
+      '梗概正文。',
       '',
-      '<!-- 旧派工单六节制已退役 -->',
+      '## 出场',
       '',
+      '- 何欢——主角视角',
     ].join('\n'),
   );
-  // 出卡规矩只取头注；头注之后的维护脚注不是卡面规矩，不喂
-  assert.equal(split.rules, '规则一\n规则二');
-  assert.equal(
-    split.skeleton,
-    '# 第NN章　〈工作标题〉（标题写手可微调）\n\n<!-- planning-dependencies: {"artifact_id":"chapter-card-NN"} -->\n\n## 梗概\n\n〈占位〉',
+  // 模型漏了标记行：照样补回标题之下
+  const noMarker = pinCardDependenciesLine('# 第13章　雪线之外\n\n## 梗概\n\n正文', depsLine);
+  assert.equal(noMarker, `# 第13章　雪线之外\n\n${depsLine}\n\n## 梗概\n\n正文`);
+  // 首行不是标题：标记行放最前面，交给卡检去报
+  assert.ok(pinCardDependenciesLine('前言\n# 第13章', depsLine).startsWith(`${depsLine}\n\n前言\n# 第13章`));
+  // 提示词里给模型照抄的那行与盖回去的那行是同一行；版本跟着入参
+  const base = {
+    book: BOOK_001,
+    chapterNum: '13',
+    beatHint: '拍13',
+    prevFactSummary: 'x',
+    prevChapterEnding: 'y',
+    worldAnchorSnippet: 'z',
+    forbidNames: [],
+    arcMemo: '',
+    allCharacterNames: ['何欢'],
+    characterProfiles: '',
+    recentChapterBriefs: '',
+    priorFactIds: ['F012'],
+    sourcePaths: [],
+    authorRedlines: [],
+    ...parseCardTemplate(readSkill(CARD_TEMPLATE_REL)),
+  };
+  const prompt = buildCardGenerationPrompt({ ...base, planVersion: 5 });
+  // 机器标记行整行不给模型（程序写回）——提示词里不该出现；盖回的行由 buildCardDependenciesLine 算
+  assert.ok(
+    !prompt.includes(
+      buildCardDependenciesLine({
+        chapterNum: '13',
+        planVersion: 5,
+        priorFactIds: ['F012'],
+        volumePlanRel: BOOK_001.volumePlanRel,
+      }),
+    ),
   );
+});
 
   const reviewSummary = parseReaderReviewSummary(
     '{"verdict":"PASS","summary":"压迫感逐段加码，梅姨交钥匙一幕立住了。"}',
@@ -548,7 +880,8 @@ test('upgraded card, self-review, draft, and rethink prompts follow the card POV
     activeObjectsSummary: '- [O03] 半截金属管',
     nextBeatHint: '下一拍 13 雪线之外',
   });
-  assert.match(cardRevisePrompt, /红线段第 1 行「全书常驻：…」整行按原文保留/);
+  // 红线第 1 行由程序写死＋覆盖（2026-12-20 定），修卡提示词不再交代这一行怎么写
+  assert.doesNotMatch(cardRevisePrompt, /整行按原文保留/);
   assert.match(cardRevisePrompt, /发车！/);
   assert.match(cardRevisePrompt, /\[O03\] 半截金属管/);
   assert.match(cardRevisePrompt, /下一拍 13 雪线之外/);
@@ -580,7 +913,8 @@ test('upgraded card, self-review, draft, and rethink prompts follow the card POV
   assert.match(draftPrompt, /第 12 章/);
   assert.match(draftPrompt, /3500-4800 字/);
   assert.match(draftPrompt, /硬区间 2600–6000 字/);
-  assert.match(draftPrompt, /人物声线落到句法上/);
+  // 写法上的要求不进执笔提示词（归写完后的对话审查与反省）——作者 2026-12-19 定稿
+  assert.doesNotMatch(draftPrompt, /人物声线落到句法上|危机戏短句快切|演完不再讲/);
   assert.match(draftPrompt, /\[O03\] 半截金属管/);
   assert.doesNotMatch(draftPrompt, /伊莲|梅姐|全书常驻/);
   assert.match(draftPrompt, /1\. 严禁提前写出第13章雪线哨所坐标/);
@@ -594,10 +928,10 @@ test('upgraded card, self-review, draft, and rethink prompts follow the card POV
   assert.doesNotMatch(onlyGlobalStripped, /伊莲|全书常驻/);
   assert.match(onlyGlobalStripped, /全书通用禁忌交由写后机检自动兜底/);
 
-  // 执笔纪律 3：视角按卡面「视角安排」执行——每场只有一个视角人物，换视角必须换场
-  assert.match(draftPrompt, /视角按卡面「视角安排」执行/);
-  assert.match(draftPrompt, /换视角必须另起一场/);
-  assert.doesNotMatch(draftPrompt, /单章单 POV 严守/);
+  // 执笔纪律 3 缩成一句：视角按卡上写的执行，一场戏里只写视角人物的内外，别的人物只写外表和言行
+  assert.match(draftPrompt, /视角按卡上写的执行/);
+  assert.match(draftPrompt, /换视角就另起一段/);
+  assert.doesNotMatch(draftPrompt, /单章单 POV 严守|单视角跨场景＝|客观视角＝/);
 
   const rethinkPrompt = buildDraftRethinkPrompt({
     chapterNum: '12',
@@ -606,9 +940,15 @@ test('upgraded card, self-review, draft, and rethink prompts follow the card POV
     cardMarkdown: '# 第12章　大门关死',
     diagnosticSignals: ['对话形状：22轮｜润滑0｜礼貌0'],
   });
+  // 写后反省六问（作者 2026-12-19：新增第 6 问「主角自己动了吗」，第 3 问补「段末旁白复述」）
+  assert.match(rethinkPrompt, /写后反省六问/);
   assert.match(rethinkPrompt, /视角与卡面必满足核对/);
   assert.match(rethinkPrompt, /换视角是否换了场/);
+  assert.match(rethinkPrompt, /有没有在段末又用旁白复述一遍/);
+  assert.match(rethinkPrompt, /主角自己动了吗/);
   assert.match(rethinkPrompt, /对话形状：22轮/);
+  // 没给对话审查结果时不出现线索板块（判据说明那句话常驻，不算板块）
+  assert.doesNotMatch(rethinkPrompt, /## 对话审查线索/);
 
   const draftRevisePrompt = buildDraftRevisePrompt({
     chapterNum: '12',
@@ -685,13 +1025,13 @@ test('isValidApiKeyEnvVar accepts multi-account Secrets names and rejects unsafe
   assert.equal(isValidApiKeyEnvVar('BIGMODEL_API_KEY=bad'), false);
 });
 
-test('PIPELINE_STAGE_STEPS is the single 41-step source used by the settings table', async () => {
+test('PIPELINE_STAGE_STEPS is the single 42-step source used by the settings table', async () => {
   const { PIPELINE_STAGE_STEPS, PIPELINE_STAGE_ORDER, PIPELINE_STAGE_NAMES, MODEL_STEP_CATALOG } =
     await import('./pipelineLogic');
-  assert.equal(PIPELINE_STAGE_STEPS.length, 41);
-  // 编号 0..40 各出现一次（3–6 幕间巡检挂在统筹段，0–2 批次初始化挂在出卡段展示）
+  assert.equal(PIPELINE_STAGE_STEPS.length, 42);
+  // 编号 0..41 各出现一次（3–6 幕间巡检挂在统筹段，0–2 批次初始化挂在出卡段展示）
   const nos = PIPELINE_STAGE_STEPS.map((s) => s.no).sort((a, b) => a - b);
-  assert.deepEqual(nos, Array.from({ length: 41 }, (_, i) => i));
+  assert.deepEqual(nos, Array.from({ length: 42 }, (_, i) => i));
   for (const step of PIPELINE_STAGE_STEPS) {
     assert.ok(step.title.trim().length > 0);
     assert.ok(step.detail.trim().length > 0);
@@ -703,14 +1043,20 @@ test('PIPELINE_STAGE_STEPS is the single 41-step source used by the settings tab
   }
   assert.equal(counts.get('arc'), 4);
   assert.equal(counts.get('card'), 19);
-  assert.equal(counts.get('draft'), 9);
+  assert.equal(counts.get('draft'), 10);
   assert.equal(counts.get('reviewLedger'), 9);
   // 第 21 步＝新人物立卡：卡定稿（第 20 步）之后、card-only 结束判定之前（作者 2026-12-18 同意「加一行、后面顺延一号」）
   assert.equal(PIPELINE_STAGE_STEPS.find((s) => s.no === 20)?.title, '提取标题并更新章节记录');
   assert.equal(PIPELINE_STAGE_STEPS.find((s) => s.no === 21)?.stepId, 'character-card-create');
   assert.equal(PIPELINE_STAGE_STEPS.find((s) => s.no === 22)?.title, 'card-only 结束判定');
   assert.equal(PIPELINE_STAGE_STEPS.find((s) => s.stepId === 'draft-write')?.no, 25);
-  assert.equal(PIPELINE_STAGE_STEPS.find((s) => s.stepId === 'review-blind')?.no, 32);
+  // 第 28 步＝对话审查：机检定位（第 27 步）之后、写后反省（第 29 步）之前——它的线索要赶在反省定夺之前到手
+  assert.equal(PIPELINE_STAGE_STEPS.find((s) => s.no === 27)?.title, '诊断三件套与接缝检查');
+  assert.equal(PIPELINE_STAGE_STEPS.find((s) => s.no === 28)?.stepId, 'dialogue-review');
+  assert.equal(PIPELINE_STAGE_STEPS.find((s) => s.no === 29)?.stepId, 'draft-rethink');
+  assert.equal(PIPELINE_STAGE_STEPS.find((s) => s.no === 29)?.title, '写后反省六问');
+  assert.equal(PIPELINE_STAGE_STEPS.find((s) => s.stepId === 'review-blind')?.no, 33);
+  assert.equal(PIPELINE_STAGE_STEPS.find((s) => s.no === 41)?.title, '事件账本与 STATUS.md 归档');
 
   // 四个大阶段都有名称与展示顺序
   assert.deepEqual(PIPELINE_STAGE_ORDER, ['arc', 'card', 'draft', 'reviewLedger']);
@@ -728,7 +1074,7 @@ test('PIPELINE_STAGE_STEPS is the single 41-step source used by the settings tab
   // 步骤名字只存总表一份：目录每个 stepId 都能在表里查到非空名字（读屏标签用表名）
   for (const id of catalogIds) {
     const row = PIPELINE_STAGE_STEPS.find((s) => s.stepId === id);
-    assert.ok(row, `目录 stepId ${id} 在 41 步表中无对应行`);
+    assert.ok(row, `目录 stepId ${id} 在 42 步表中无对应行`);
     assert.ok(row.title.trim().length > 0);
   }
 });
@@ -790,6 +1136,160 @@ test('第 21 步新人物立卡：提示词只给三样材料与体例样例；�
   assert.equal(characterCardFileName('///'), null);
 });
 
+test('第 25/28/29 步：执笔只背硬线与创作总授权；对话审查判据一句话写死在提示词里；反省六问定夺（作者 2026-12-19 定稿）', () => {
+  // ── 执笔提示词：写法上的要求全部移出，只留「事前不知道就会写错」的硬线＋一段授权 ──
+  const draftPrompt = buildDraftWritePrompt({
+    book: BOOK_001,
+    chapterNum: '12',
+    cardMarkdown: '# 第12章　大门关死\n\n## 执行边界与创作自由\n本卡约束分三类。',
+    characterProfiles: '# 梅姨',
+    prevChapterText: '# 第11章　红砖院绝笔',
+    worldExcerpt: '2526 空而不毁',
+    targetWordRange: '2800-3800',
+    absentKeywords: ['罗医生'],
+    activeObjectsSummary: '- [O03] 半截金属管',
+  });
+  // 创作总授权：卡以外归写手、只对读者负责、不因怕违检或图省事而干瘪、允许有益偏离（已并入）
+  assert.match(draftPrompt, /## 创作总授权/);
+  assert.match(draftPrompt, /卡只管本章的结果、人物动机、在场名单和红线/);
+  assert.match(draftPrompt, /按事件逻辑和人物性格自由发挥创作/);
+  assert.match(draftPrompt, /读者爱不爱看/);
+  assert.match(draftPrompt, /写得干瘪保守、只图省事/);
+  assert.match(draftPrompt, /只要不碰硬约束和前文事实，可以直接写出彩/);
+  // 「规律」二字按作者令去掉（怕模型读成「守规矩」）
+  assert.doesNotMatch(draftPrompt, /规律/);
+  // 纪律只剩五条：标题字数／视角一句／承接上一章事实／格式与回避词（写法类要求全移出）
+  const discipline = draftPrompt.slice(
+    draftPrompt.indexOf('## 核心写作纪律'),
+    draftPrompt.indexOf('## 创作总授权'),
+  );
+  assert.match(discipline, /^3\. \*\*视角按卡上写的执行\*\*/m);
+  assert.match(discipline, /严格承接上一章末尾的人物位置、伤势（不可满血重启）/);
+  // 引号指令按作者令去掉（2026-12-20：写手爱用什么引号都行，落盘前代码统一成「」）——
+  // 纪律里不许再出现引号要求；第 5 条只剩「不得出现第X章字样」
+  assert.doesNotMatch(discipline, /引号/);
+  assert.match(discipline, /^5\. 正文中不得出现「第X章」字样/m);
+  assert.match(discipline, /本章不出场回避词.*罗医生/);
+  assert.equal((discipline.match(/^\d+\. /gm) ?? []).length, 5);
+  // 回避词不单独编号（纪律只有五条，回避词挂在格式那条后面，不冒充第六条纪律）
+  assert.doesNotMatch(discipline, /^\d+\. \*\*本章不出场回避词/m);
+  // 写法类要求不进执笔：声线句法、节奏口令、段末旁白、章末同质化、主角动作、三种 AI 腔
+  assert.doesNotMatch(
+    draftPrompt,
+    /声线|短句快切|演完不再讲|旁白复述|章末同质|改变了局面|电报腔|禅机|科普|世界异象/,
+  );
+
+  // ── 对话审查：判据一句话总括、直接写在提示词里——不读对话技能文件、不举例、不列豁免清单（作者 2026-12-19 定）──
+  const dialoguePrompt = buildDialogueReviewPrompt({
+    chapterNum: '12',
+    draftText: '「走。」\n「行。」',
+    characterProfiles: '# 陈好静\n③大嗓门',
+  });
+  assert.match(dialoguePrompt, /只审第 12 章正文里的对话/);
+  assert.match(dialoguePrompt, /像不像活人在来往/);
+  // 人物卡整张喂进去（不是只摘声线那一栏）
+  assert.match(dialoguePrompt, /## 在场人物档案\n# 陈好静\n③大嗓门/);
+  // 给判官的话只有两行：一句身份范围、一句判据——不带清单、不带例子
+  assert.equal(dialoguePrompt.split('\n## 在场人物档案')[0].trim().split('\n').length, 2);
+  assert.doesNotMatch(dialoguePrompt, /标尺|豁免|技能|novel-dialogue|比如|例如/);
+  assert.match(dialoguePrompt, /改不改由后面的写后反省决定/);
+  // 对话审查不下「要改」的结论：输出结构里只有总评与可琢磨之处，没有判级、没有修改方案
+  assert.doesNotMatch(dialoguePrompt, /"verdict"|"fixPlan"|F_REWORK|F-REWORK|退修/);
+  assert.match(dialoguePrompt, /你只挑毛病，不下「必须改」的结论/);
+
+  const parsedDialogue = parseDialogueReviewJson(
+    '```json\n{"summary":"像活人，抢话自然","issues":[" L31 好静与宋也两句功能相同可互换",""]}\n```',
+  );
+  assert.deepEqual(parsedDialogue, {
+    summary: '像活人，抢话自然',
+    issues: ['L31 好静与宋也两句功能相同可互换'],
+    parseOk: true,
+  });
+  // 模型没按 JSON 回（或 issues 不是数组）→ 当作没有可改之处，不拦流程
+  const emptyDialogue = parseDialogueReviewJson('对话自然，无需修改');
+  assert.equal(emptyDialogue.issues.length, 0);
+  // 判官没按约定格式回话＝parseOk=false（运行器据此记一行留痕），不是「审过了没问题」
+  assert.equal(emptyDialogue.parseOk, false);
+  assert.equal(parsedDialogue.parseOk, true);
+
+  // ── 反省六问：对话线索只作参考，进不进 issues 由反省定 ──
+  const withClues = buildDraftRethinkPrompt({
+    chapterNum: '12',
+    draftText: '正文',
+    prevChapterEnding: '上章结尾',
+    cardMarkdown: '# 第12章',
+    dialogueReview: parsedDialogue,
+  });
+  assert.match(withClues, /## 对话审查线索（定位非判官，改不改由你定）/);
+  assert.match(withClues, /总评：像活人，抢话自然/);
+  assert.match(withClues, /- L31 好静与宋也两句功能相同可互换/);
+  assert.match(withClues, /对话审查线索里的问题，你判断确实伤了活人感、且外科改得动的，才计为要改/);
+  const noIssues = buildDraftRethinkPrompt({
+    chapterNum: '12',
+    draftText: '正文',
+    prevChapterEnding: '上章结尾',
+    cardMarkdown: '# 第12章',
+    dialogueReview: emptyDialogue,
+  });
+  assert.doesNotMatch(noIssues, /## 对话审查线索/);
+});
+
+test('对话审查在旧配置里缺省跟盲审模型，不落到写手头上（判官≠写手）', () => {
+  const profiles = [
+    { id: 'writer-1', name: '写手', provider: 'openai-compatible', modelId: 'writer-model', baseUrl: 'https://example.com/v1', apiKeyEnvVar: 'CUSTOM_LLM_API_KEY' },
+    { id: 'judge-1', name: '判官', provider: 'openai-compatible', modelId: 'judge-model', baseUrl: 'https://example.com/v1', apiKeyEnvVar: 'CUSTOM_LLM_API_KEY' },
+  ];
+  // 旧配置：写手步骤与盲审各自显式指派，没有 dialogue-review 这一项
+  const config = normalizeRunnerConfig({
+    startChapter: 13,
+    endChapter: 13,
+    mode: 'full',
+    llmProfiles: profiles,
+    activeProfileId: 'writer-1',
+    writingProfiles: [
+      {
+        id: 'p1',
+        name: '方案',
+        steps: {
+          'draft-write': { profileId: 'writer-1' },
+          'draft-rethink': { profileId: 'writer-1' },
+          'review-blind': { profileId: 'judge-1' },
+        },
+      },
+    ],
+    activeWritingProfileId: 'p1',
+  });
+  const steps = config.writingProfiles[0].steps;
+  assert.equal(steps['dialogue-review']?.profileId, 'judge-1');
+  assert.equal(steps['dialogue-review']?.temperature, 0.2);
+  // 作者显式指派了就以作者为准（哪怕指回写手——判官≠写手由启动预检提醒，不在归一化里替作者改）
+  const explicit = normalizeRunnerConfig({
+    startChapter: 13,
+    endChapter: 13,
+    mode: 'full',
+    llmProfiles: profiles,
+    activeProfileId: 'writer-1',
+    writingProfiles: [
+      {
+        id: 'p1',
+        name: '方案',
+        steps: { 'dialogue-review': { profileId: 'writer-1' }, 'review-blind': { profileId: 'judge-1' } },
+      },
+    ],
+    activeWritingProfileId: 'p1',
+  });
+  assert.equal(explicit.writingProfiles[0].steps['dialogue-review']?.profileId, 'writer-1');
+  // 连盲审也没显式指派的更老配置：退回主模型，不留空指派
+  const oldest = normalizeRunnerConfig({
+    startChapter: 13,
+    endChapter: 13,
+    mode: 'full',
+    llmProfiles: profiles,
+    activeProfileId: 'writer-1',
+  });
+  assert.equal(oldest.writingProfiles[0].steps['dialogue-review']?.profileId, 'writer-1');
+});
+
 test('视角安排：卡面出场栏第一行四选一；没写的按单视角（旧卡都算单视角）', () => {
   const card = (line: string | null) =>
     ['## 出场', '', ...(line ? [line] : []), '', '- 孙可可——主角视角', ''].join('\n');
@@ -805,6 +1305,13 @@ test('视角安排：卡面出场栏第一行四选一；没写的按单视角�
   assert.deepEqual(readPovArrangement(card(null)), { kind: 'single', declared: false, text: '' });
   // 必须行首就是「视角安排：」；人物行里带「视角」二字不算
   assert.equal(readPovArrangement('- 孙可可——视角人物').declared, false);
+  // 出卡模型把这一行写成了列表项（带「-」）也照常读到，不当成卡面没写（2026-12-19 副本真跑实证）
+  assert.deepEqual(readPovArrangement(card('- 视角安排：单视角跨场景')), {
+    kind: 'single-multi-scene',
+    declared: true,
+    text: '单视角跨场景',
+  });
+  assert.equal(readPovArrangement(card('* 视角安排：按场景切换（场1 孙可可／场2 宋也）')).kind, 'scene-switch');
 
   // 盲审第 2 问与 F 级口径跟着卡面视角安排走，不再写死「主视角」
   const blindPrompt = buildStandaloneReaderReviewPrompt({
@@ -885,7 +1392,13 @@ test('step catalog is complete and resolveStepAssign reads concrete per-step val
   const rethink = resolveStepAssign(profile, 'draft-rethink')!;
   assert.equal(rethink.temperature, 0.3);
   assert.equal(rethink.thinking, 'HIGH');
+  // 反省的思考与结论共用「上限＋思考余量 12288」：上限 4096 时偶尔被思考吃光、结论被截断（2026-12-19 实证），默认留到 8192
+  assert.equal(rethink.maxTokens, 8192);
   assert.equal(rethink.source, 'recommended');
+  // 执笔同理：写手动笔前先思考、思考与正文共用上限，8192 时正文写到一千七百字就被掐断（2026-12-20 实证），默认留到 16384
+  const write = resolveStepAssign(profile, 'draft-write')!;
+  assert.equal(write.maxTokens, 16384);
+  assert.equal(write.source, 'recommended');
 
   assert.equal(resolveStepAssign(profile, 'nonexistent-step'), null);
 });
@@ -919,8 +1432,8 @@ test('legacy config migrates into a concrete per-step profile', () => {
   assert.equal(steps['draft-write']?.profileId, 'agnes-1');
   assert.equal(steps['draft-write']?.temperature, 0.8);
   assert.equal(steps['character-card-create']?.profileId, 'agnes-1');
-  // 全表无任何间接引用：13 步 profileId 全部非空
-  assert.equal(Object.keys(steps).length, 13);
+  // 全表无任何间接引用：14 步 profileId 全部非空
+  assert.equal(Object.keys(steps).length, 14);
   for (const step of Object.values(steps)) {
     assert.notEqual(step?.profileId, '');
   }
@@ -1062,7 +1575,8 @@ test('stageModelSummaries collects distinct models of every model step per stage
   // 单模型的阶段＝该阶段全部模型步骤共用的那家
   assert.deepEqual(summary.arc, ['agnes-3.0-flash']);
   assert.deepEqual(summary.card, ['agnes-3.0-flash']);
-  assert.deepEqual(summary.draft, ['agnes-3.0-flash']);
+  // 正文阶段现在是混合的：执笔／反省／修文归 agnes，对话审查是判官、缺省跟盲审的 judge（判官≠写手）
+  assert.deepEqual(summary.draft, ['agnes-3.0-flash', 'judge-model']);
   // 混合阶段按步骤表顺序列出两家，摘要不再只报主步骤
   assert.deepEqual(summary.reviewLedger, ['judge-model', 'agnes-3.0-flash']);
 });
@@ -1115,13 +1629,24 @@ test('parseReaderReviewResult handles F_REWORK, WARN downgrades, and strict emer
   assert.equal(rework.verdict, 'F_REWORK');
   assert.equal(rework.fIssues.length, 1);
   assert.equal(rework.emergences.length, 1);
-  assert.equal(rework.emergences[0].emergence_id, 'badidwithspaces');
+  // 涌现编号一律由代码按本章顺序重排（2026-12-20 定）：模型自报的 ID 合不合法都不采纳
+  assert.equal(rework.emergences[0].emergence_id, 'EM-13-01');
   assert.equal(rework.emergences[0].impact_scope, 'volume');
   assert.equal(rework.emergences[0].initial_suggestion, 'HOLD');
+  // F_REWORK 才带硬伤清单与修补方案；判 PASS/WARN 时模型多嘴的字段清空再落账
+  const warnNoisy = parseReaderReviewResult(
+    '{"verdict":"WARN","summary":"略","fIssues":["多嘴的一条"],"fixPlan":"多嘴的方案","emergences":[]}',
+    '13',
+  );
+  assert.equal(warnNoisy.verdict, 'WARN');
+  assert.deepEqual(warnNoisy.fIssues, []);
+  assert.equal(warnNoisy.fixPlan, '');
 
   // F_REWORK without any issues downgrades to WARN so writer isn't forced into empty rewrite
   const emptyF = parseReaderReviewResult('{"verdict":"F_REWORK","summary":"略","fIssues":[]}', '13');
   assert.equal(emptyF.verdict, 'WARN');
+  assert.deepEqual(emptyF.fIssues, []);
+  assert.equal(emptyF.fixPlan, '');
 });
 
 test('parseStateChangeJson and buildStateChangeMarkdown enforce consistency with check_state_change_record.py schema', () => {
@@ -1133,7 +1658,9 @@ test('parseStateChangeJson and buildStateChangeMarkdown enforce consistency with
     activeObjectsSummary: '- [O01] 重卡',
     chapterEmergences: [{ emergence_id: 'EM-13-01', summary: '旧信标残响' }],
   });
-  assert.match(prompt, /ledger\/state_changes\/chapter-13\.md/);
+  // 内部落账路径自述 2026-12-20 改为用途描述（文件路径模型用不上）
+  assert.match(prompt, /供后续章节查询、承接和核对/);
+  assert.doesNotMatch(prompt, /ledger\/state_changes/);
   assert.match(prompt, /EM-13-01/);
 
   const parsed = parseStateChangeJson(
