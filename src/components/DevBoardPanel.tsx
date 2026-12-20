@@ -51,6 +51,7 @@ interface PlanData {
     milestones: Array<{ id: string; deliverable: string; acceptance: string; status: string }>;
   };
   risks: { tech: string; deps: string; redlines: string };
+  diary?: { entries: Array<{ date: string; paragraphs: string[]; meta?: string }> };
 }
 interface ProblemRow {
   kind: string;
@@ -113,6 +114,7 @@ const SECTION_TITLES: Record<BoardSectionId, string> = {
   qc: 'QC',
   plan: 'Plan',
   risks: 'Risks',
+  diary: 'Diary',
 };
 
 interface DropFeedback {
@@ -1098,6 +1100,27 @@ export const DevBoardPanel: React.FC = () => {
             </ColumnCard>
           </>
         );
+      case 'diary':
+        return (
+          <ColumnCard>
+            <ColumnHead num={numberNodeFor('diary')} en="Diary" title="开发日记" {...headHandlers('diary')} />
+            <p className="ydb-diary-motto">写给自己看的。</p>
+            <div className="ydb-diary-list">
+              {(plan.diary?.entries ?? []).map((entry, i) => (
+                <article key={i} className="ydb-diary-entry">
+                  <div className="ydb-diary-date">{entry.date}</div>
+                  {entry.paragraphs.map((paragraph, j) => (
+                    <p key={j} className="ydb-diary-text">{paragraph}</p>
+                  ))}
+                  {entry.meta ? <div className="ydb-diary-meta">{entry.meta}</div> : null}
+                </article>
+              ))}
+              {(plan.diary?.entries ?? []).length === 0 ? (
+                <p style={{ color: '#8a8a86', fontSize: 13 }}>还没有日记。</p>
+              ) : null}
+            </div>
+          </ColumnCard>
+        );
       default:
         return null;
     }
@@ -1106,6 +1129,18 @@ export const DevBoardPanel: React.FC = () => {
   return (
     <div className={`ydb-root${overviewTransform ? ' ydb-overview' : ''}`}>
       <style>{`
+        /* diary（照元枢开发板的 Day One 式时间线：暖纸、衬线、一条淡竖线） */
+        .ydb-diary-motto { font-style: italic; font-family: "Iowan Old Style", "Songti SC", "STSong", "Noto Serif SC", Georgia, serif; color: #8a8a86; margin: 2px 0 4px; }
+        .ydb-diary-list { position: relative; margin: 14px 2px 2px; padding-left: 20px; }
+        .ydb-diary-list::before { content: ""; position: absolute; left: 5px; top: 8px; bottom: 8px; width: 1px; background: #c9c4b8; opacity: .7; }
+        .ydb-diary-entry { position: relative; padding-bottom: 24px; }
+        .ydb-diary-entry:last-child { padding-bottom: 2px; }
+        .ydb-diary-entry::before { content: ""; position: absolute; left: -19px; top: 5px; width: 9px; height: 9px; border-radius: 50%; background: #17181b; box-shadow: 0 0 0 3px #fbf8f1; }
+        .ydb-diary-entry + .ydb-diary-entry::before { background: #fbf8f1; border: 1px solid #c9c4b8; box-sizing: border-box; }
+        .ydb-diary-date { font-size: 12.5px; letter-spacing: .06em; color: #8a8a86; font-variant-numeric: tabular-nums; margin-bottom: 8px; }
+        .ydb-diary-text { font-family: "Iowan Old Style", "Songti SC", "STSong", "Noto Serif SC", Georgia, serif; font-size: 15px; line-height: 1.9; color: #2a2b2e; }
+        .ydb-diary-text + .ydb-diary-text { margin-top: 8px; }
+        .ydb-diary-meta { margin-top: 10px; text-align: right; font-size: 11.5px; color: #a5a29a; letter-spacing: .04em; }
         .ydb-root { background: ${PAPER}; min-height: calc(100vh - 57px); padding: 24px 0 0; color: #17181b; }
         .ydb-root.ydb-overview { overflow-x: hidden; }
         .ydb-board { display: flex; gap: 24px; overflow-x: auto; padding: 24px 17.5vw 40px; align-items: flex-start; scroll-snap-type: x mandatory; }

@@ -11,14 +11,14 @@ import {
   parseBoardNumberInput,
 } from './boardLayout';
 
-test('默认是 7 个区块各占一列，编号 01..07', () => {
+test('默认是 8 个区块各占一列，编号 01..08（Diary 2026-12-20 增补在末位）', () => {
   const groups = defaultBoardGroups();
-  assert.equal(groups.length, 7);
-  assert.deepEqual(groups.map((g) => g.length), [1, 1, 1, 1, 1, 1, 1]);
+  assert.equal(groups.length, 8);
+  assert.deepEqual(groups.map((g) => g.length), [1, 1, 1, 1, 1, 1, 1, 1]);
   const numbers = numberBoardSections(groups);
   assert.deepEqual(
     BOARD_SECTION_IDS.map((id) => numbers[id]),
-    ['01', '02', '03', '04', '05', '06', '07'],
+    ['01', '02', '03', '04', '05', '06', '07', '08'],
   );
 });
 
@@ -40,6 +40,7 @@ test('normalize 过滤重复/未知 id、删空组、补齐漏掉的区块', () 
     ['framework'],
     ['plan'],
     ['risks'],
+    ['diary'],
   ]);
   assert.deepEqual(normalizeBoardGroups(null), defaultBoardGroups());
   assert.deepEqual(normalizeBoardGroups([['junk']]), defaultBoardGroups());
@@ -53,7 +54,7 @@ test('拖到边缘＝另起一列；拖到上下半＝同列插前/插后', () =
 
   const grouped = moveBoardSection(base, 'overview', 'tasks', 'before');
   assert.deepEqual(grouped[0], ['overview', 'tasks']);
-  assert.equal(grouped.length, 6);
+  assert.equal(grouped.length, 7);
   assert.equal(numberBoardSections(grouped).overview, '01.1');
   assert.equal(numberBoardSections(grouped).tasks, '01.2');
   assert.equal(numberBoardSections(grouped).principles, '02');
@@ -93,6 +94,7 @@ test('手输编号："3" 单成一列放到第 3；"2.1" 插进第 2 组第 1 �
     ['qc'],
     ['plan'],
     ['risks'],
+    ['diary'],
   ]);
   const twoOne = moveBoardSectionByNumber(base, 'overview', '2.1');
   assert.deepEqual(twoOne[1], ['overview', 'principles']);

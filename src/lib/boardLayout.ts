@@ -10,6 +10,7 @@ export const BOARD_SECTION_IDS = [
   'qc',
   'plan',
   'risks',
+  'diary',
 ] as const;
 
 export type BoardSectionId = (typeof BOARD_SECTION_IDS)[number];
